@@ -1,0 +1,216 @@
+dialog.modal.unit-battlecard-modal {
+  width: fit-content;
+  height: fit-content;
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 0;
+  margin: auto;
+  background: transparent;
+  box-shadow: none;
+  color: #eddfbd;
+  overflow: visible;
+}
+.modal.unit-battlecard-modal > .modal-header {
+  display: none;
+}
+.modal.unit-battlecard-modal > .modal-body {
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+.unit-battlecard-modal::backdrop {
+  background: #080b0dd9;
+}
+.unit-battlecard-shell {
+  width: min(640px, calc((100dvh - 118px) * 320 / 192), calc(100vw - 24px));
+  font:
+    15px/1.35 Georgia,
+    serif;
+}
+.unit-battlecard {
+  position: relative;
+  aspect-ratio: 320/192;
+  box-shadow: 0 12px 50px #000a;
+  cursor: pointer;
+}
+.unit-battlecard-base {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.unit-battlecard-original {
+  position: absolute;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+.unit-battlecard-reconstruction {
+  box-sizing: border-box;
+  position: absolute;
+  left: 45%;
+  top: 2.083333%;
+  width: 53.75%;
+  height: 91.666667%;
+  object-fit: contain;
+  object-position: right bottom;
+  pointer-events: none;
+}
+.unit-battlecard-caption {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 10px;
+}
+.unit-battlecard-caption span {
+  flex: 1;
+}
+.unit-battlecard-caption button {
+  font: inherit;
+  min-height: 32px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+.battlecard-loading {
+  position: absolute;
+  left: 12px;
+  top: 90px;
+  max-width: 45%;
+  background: #eed8a9;
+  color: #30200e;
+  padding: 8px;
+}
+.battlecard-accessible-ratings {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.army-inspection-roster {
+  max-height: 58dvh;
+  overflow: auto;
+  display: grid;
+  gap: 6px;
+}
+.army-inspection-roster button {
+  min-height: 40px;
+  text-align: left;
+}
+.battlecard-miniature {
+  display: inline-block;
+  vertical-align: middle;
+  width: 42px;
+  height: 48px;
+  object-fit: contain;
+  margin-right: 7px;
+  filter: drop-shadow(1px 2px 2px #24130475);
+  pointer-events: none;
+}
+.unit-battlecard.battlecard-illustrated {
+  container-type: inline-size;
+  background-color: #b7c1cc;
+  background-size: cover;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #281508;
+  isolation: isolate;
+}
+.battlecard-illustrated::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: 0.6cqw solid #482516;
+  box-shadow:
+    inset 0 0 0 0.24cqw #f2cf89,
+    inset 0 0 0 0.45cqw #69421e,
+    inset 0 0 2cqw 0.4cqw #2b0d00a8;
+}
+.battlecard-illustrated::before {
+  content: '';
+  position: absolute;
+  inset: auto 5% 3% 55%;
+  height: 6%;
+  background: radial-gradient(ellipse, #36210880, transparent 70%);
+  pointer-events: none;
+}
+.battlecard-illustrated .unit-battlecard-reconstruction,
+.battlecard-illustrated .battlecard-painting {
+  position: absolute;
+  box-sizing: border-box;
+  left: 53.5%;
+  top: 5%;
+  width: 43.5%;
+  height: 89%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+  filter: drop-shadow(0.35cqw 0.45cqw 0.28cqw #24190b52);
+}
+.battlecard-parchment {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 52.5%;
+  height: 50%;
+  padding: 3% 4% 2%;
+  box-sizing: border-box;
+  background:
+    linear-gradient(100deg, #fff4d359, #fff1cf8c),
+    var(--hd-parchment) left top / 245% auto;
+  border-bottom: 0.42cqw ridge #b58b4c;
+  box-shadow: 0.5cqw 0.65cqw 1.1cqw #2710026b;
+}
+.battlecard-parchment::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 5.5%;
+  background: var(--hd-parchment) right top / auto 135%;
+}
+.battlecard-parchment strong {
+  display: block;
+  font-size: 4.65cqw;
+  line-height: 1.15;
+  color: #611f11;
+  text-shadow: 0 1px #fff3ce;
+  white-space: nowrap;
+  border-bottom: 0.18cqw solid #754424a8;
+  padding-bottom: 0.8cqw;
+}
+.unit-battlecard .battlecard-ratings {
+  position: absolute;
+  left: 4%;
+  width: 44%;
+  top: 18.5%;
+  margin: 0;
+  display: grid;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: 4cqw;
+  row-gap: 0.75cqw;
+  font-size: 3.08cqw;
+  line-height: 1.3;
+  text-shadow: 0 1px #fff5d5a1;
+}
+.unit-battlecard .battlecard-ratings > div {
+  display: flex;
+  justify-content: space-between;
+}
+.unit-battlecard .battlecard-ratings dd {
+  margin: 0;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.unit-battlecard .battlecard-bonus {
+  position: absolute;
+  left: 4%;
+  top: 55%;
+  width: 46%;
+  font-size: 3.08cqw;
+  line-height: 1.24;
+  font-weight: bold;
+  text-shadow:
+    0 1px 1px #fff3d3,
+    0 0 0.5cqw #fff;
+}

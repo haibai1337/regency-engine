@@ -1,0 +1,526 @@
+.adv-staging {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  overflow: auto;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(#110b066b, #100c08c4),
+    url('/original/images/UI/ADVPREP.PCX.png') 50% 50% / cover;
+  color: #efd9a5;
+  font:
+    16px/1.35 Georgia,
+    serif;
+}
+.adv-staging > div {
+  width: min(940px, 94vw);
+  padding: 24px 32px;
+  background:
+    linear-gradient(110deg, #261708b8, #150f0cc9),
+    url('/original/images/UI/COMBAT1A.PCX.png') 90% 15% / 210% 375%;
+  border: 1px solid #deb670;
+  outline: 1px solid #936635;
+  outline-offset: -7px;
+  box-shadow: 0 12px 64px #000;
+}
+.adv-staging a {
+  color: #ebc77e;
+  font-variant: small-caps;
+  font-size: 17px;
+}
+.adv-staging .adventure-sites {
+  padding: 0;
+  overflow: visible;
+}
+.adv-staging .adv-muster h3 {
+  font-size: 32px;
+  margin-top: 8px;
+  font-weight: 400;
+}
+.adv-muster {
+  border-bottom: 1px solid #8e6538;
+  padding-bottom: 4px;
+  margin-bottom: 12px;
+}
+.adv-muster h3 span {
+  float: right;
+  font-size: 18px;
+  color: #edce8f;
+}
+.adv-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(377px, 100%), 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.adv-choices article,
+.adv-member {
+  background:
+    linear-gradient(100deg, #1812097a, #1e1309ad),
+    url('/original/images/UI/COMBAT1A.PCX.png') 85% 22%/200% 340%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #886843;
+  box-shadow:
+    inset 0 0 0 2px #1c130d,
+    0 2px 6px #0006;
+  padding: 8px;
+  color: #f0dfc0;
+  min-width: 0;
+}
+.adv-choices article.leading,
+.adv-member.leading {
+  border-color: #f6cb6e;
+  box-shadow:
+    inset 0 0 0 2px #aa7831,
+    inset 0 0 32px #9f641e60;
+}
+.adv-choices article.ordered,
+.adv-member.ordered {
+  border-color: #8ec4c0;
+  box-shadow: inset 0 0 0 2px #437775;
+}
+.adv-face {
+  height: 74px;
+  width: 62px;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid #bd955d;
+  background: #160e09;
+}
+.adv-choices small {
+  display: block;
+  font:
+    12px/1.55 system-ui,
+    sans-serif;
+  text-transform: capitalize;
+  color: #e3d4b7;
+}
+.adv-choices strong {
+  color: #ffe7b0;
+  font:
+    17px/1.4 Georgia,
+    serif;
+}
+.adv-choose {
+  margin-left: auto;
+  display: grid;
+  gap: 4px;
+  color: #efc967;
+}
+.adv-staging button,
+.adv-choose button {
+  border: 1px solid #b79661;
+  background: linear-gradient(#684422, #412811);
+  color: #fff0c8;
+  padding: 6px 12px;
+  cursor: pointer;
+  font:
+    15px Georgia,
+    serif;
+  min-height: 32px;
+}
+.adv-staging button:hover,
+.adv-choose button:hover {
+  border-color: #ffdd97;
+  filter: brightness(1.25);
+}
+.adv-staging button:disabled,
+.adv-choose button:disabled {
+  opacity: 0.55;
+}
+.adv-staging .adventure-sites-tutorial {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.adv-staging .adventure-sites-tutorial h3 {
+  display: none;
+}
+.adv-staging :is(.adventure-sites-tutorial, .adventure-sites-columns) button {
+  font-size: 18px;
+  padding: 10px 24px;
+  margin: 4px 0 10px;
+  background: linear-gradient(#edce8a, #bf9049);
+  color: #261607;
+}
+.adv-play .bf-header {
+  padding: 6px 18px;
+  min-height: 56px;
+}
+.adv-play .bf-header h1 {
+  font-size: 22px;
+  margin-top: 0;
+}
+.adv-play .bf-toolbar {
+  min-height: 44px;
+  padding: 5px 12px;
+  gap: 6px;
+}
+.adv-play .bf-toolbar button {
+  padding: 6px 10px;
+}
+.adv-play .bf-footer {
+  display: none;
+}
+.adv-play .bf-sidebar,
+.adv-play .bf-header,
+.adv-party {
+  background:
+    linear-gradient(110deg, #211710a8, #110e0bcf),
+    url('/original/images/UI/COMBAT1A.PCX.png') 84% 20%/210% 390%,
+    #241910;
+}
+.adv-play .bf-sidebar {
+  padding: 14px 16px;
+}
+.adv-play .bf-sidebar h2 {
+  color: #f6d59a;
+}
+.adv-play .bf-sidebar p {
+  line-height: 1.4;
+  margin: 8px 0;
+}
+.adv-play .bf-sidebar summary {
+  cursor: pointer;
+  color: #daba80;
+}
+.adv-party {
+  border-top: 3px double #b5975d;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.adv-members {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.adv-member {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr auto;
+  padding: 5px;
+  flex: 1 1 0;
+  max-width: 312px;
+  gap: 3px 0;
+}
+.adv-quick {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 3px;
+  margin-left: 55px;
+}
+.adv-party .adv-quick > button {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 44px;
+  min-height: 27px;
+  padding: 2px;
+  color: #e6c58e;
+  background: linear-gradient(#594326, #352412 60%, #402d1b);
+  border: 1px solid #977445;
+  box-shadow:
+    inset 0 1px #e1ae6845,
+    inset 0 -2px #1e120c,
+    0 1px 2px #080501;
+}
+.adv-quick svg {
+  filter: drop-shadow(0 1px 1px #100905);
+}
+.adv-party .adv-quick > button[aria-pressed='true'] {
+  color: #fff2bf;
+  border-color: #ffce68;
+  background: linear-gradient(#a36826, #694014);
+  box-shadow:
+    inset 0 0 0 1px #ad792b,
+    0 0 4px #ffcf604d;
+}
+.adv-party .adv-quick > .adv-book-key {
+  background: linear-gradient(#33485a, #192633);
+  border-color: #89a9bb;
+  color: #ceebff;
+}
+.adv-party .adv-quick > button:is(:hover:enabled, :focus-visible, [aria-expanded='true']) {
+  color: #fff6d8;
+  border-color: #ffdf97;
+  filter: brightness(1.3);
+}
+.adv-quick > button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.adv-grimoire {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 17px);
+  left: 0;
+  width: min(278px, 85vw);
+  max-height: min(340px, 50vh);
+  overflow: auto;
+  padding: 10px 13px;
+  background:
+    linear-gradient(#19140fdd, #160d08f2),
+    url('/original/images/UI/COMBAT1A.PCX.png') 85% 22%/200% 340%;
+  border: 1px solid #cfa05c;
+  box-shadow:
+    inset 0 0 0 3px #24170c,
+    0 5px 24px #000b;
+  color: #f0dfc0;
+  font:
+    14px/1.45 Georgia,
+    serif;
+}
+.adv-play:has(.adv-grimoire) .bf-scene-caption {
+  visibility: hidden;
+}
+.adv-member:last-child:not(:first-child) .adv-grimoire {
+  left: auto;
+  right: 0;
+}
+.adv-grimoire header,
+.adv-grimoire > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.adv-grimoire header {
+  color: #ffd988;
+  font-size: 16px;
+}
+.adv-grimoire > div,
+.adv-grimoire p {
+  margin: 6px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid #805830;
+}
+.adv-grimoire span {
+  text-transform: capitalize;
+}
+.adv-party .adv-grimoire button {
+  padding: 4px 7px;
+  min-height: 28px;
+}
+.adv-party .adv-grimoire header button {
+  font:
+    20px/1 Georgia,
+    serif;
+  padding: 2px 7px;
+}
+@media (max-width: 1279px) {
+  .adv-quick {
+    margin-left: 0;
+    justify-content: center;
+  }
+}
+.adv-member input {
+  width: 17px;
+  height: 17px;
+  accent-color: #5a9d97;
+  cursor: pointer;
+  flex: none;
+  margin: 0 3px;
+}
+.adv-play .adv-control,
+.adv-play .adv-control[aria-pressed] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.adv-control .adv-face {
+  width: 50px;
+  height: 59px;
+}
+.adv-control > span {
+  min-width: 0;
+  flex: 1;
+}
+.adv-control strong,
+.adv-control small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adv-control strong {
+  font:
+    16px/1.25 Georgia,
+    serif;
+  color: #ffdf9a;
+}
+.adv-control small {
+  font-size: 12px;
+}
+.adv-control:hover strong {
+  color: #fff;
+}
+.adv-life {
+  display: block;
+  position: relative;
+  background: #160908;
+  box-shadow: 0 0 0 1px #885b3b;
+  margin: 4px 0;
+  height: 15px;
+  text-align: center;
+}
+.adv-life i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#cc6447, #862619 55%, #5e1e17);
+}
+.adv-life b {
+  position: absolute;
+  inset: 0;
+  color: white;
+  text-shadow: 0 1px 3px #000;
+  font: 600 12px/15px system-ui;
+}
+.adv-member.fallen {
+  filter: grayscale(1);
+}
+.adv-direct {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 4px;
+}
+.adv-direct button,
+.adv-pack button {
+  padding: 4px 8px;
+  min-height: 32px;
+}
+.adv-pack {
+  border-bottom: 1px solid #806137;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+}
+.adv-pack > div {
+  border-top: 1px solid #664d33;
+  padding-top: 6px;
+  margin-top: 5px;
+}
+.adv-pack strong {
+  display: block;
+  font:
+    16px Georgia,
+    serif;
+  color: #ebc486;
+}
+.adv-pack button {
+  margin: 4px 4px 0 0;
+}
+.adv-aim {
+  position: absolute;
+  top: 24%;
+  left: 40%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  border: 1px solid #e4c581;
+  background: #170f09ec;
+  color: #ffe1a6;
+  pointer-events: none;
+}
+.adv-enemy {
+  color: #f3be8c;
+}
+@media (max-width: 1150px) {
+  .adv-party {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .adv-members {
+    flex-basis: 100%;
+  }
+  .adv-direct {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 800px) {
+  .adv-members {
+    flex-wrap: wrap;
+  }
+  .adv-member {
+    flex: 1 1 42%;
+    max-width: none;
+  }
+  .adv-member:nth-child(even) .adv-grimoire {
+    left: auto;
+    right: 0;
+  }
+}
+.adventure-review.adv-play .bf-header {
+  min-height: 55px;
+}
+.adv-play .bf-scene-caption {
+  bottom: 10px;
+  padding: 6px 10px;
+}
+.adv-choices img.adv-face,
+.adv-party img.adv-face {
+  object-fit: cover;
+  object-position: 50% 20%;
+  flex-shrink: 0;
+}
+.adv-choices img.adv-face {
+  height: 80px;
+  width: 62px;
+}
+.adv-party img.adv-face {
+  width: 48px;
+  height: 60px;
+}
+.adv-play .adv-control strong {
+  font-size: 15px;
+}
+.adv-member input {
+  appearance: none;
+  background: #221708;
+  border: 1px solid #d5ab61;
+  box-shadow: inset 0 0 0 2px #221708;
+}
+.adv-member input:checked {
+  background: #98ccc5;
+}
+.adv-choices article.ordered {
+  border-color: #ad945e;
+  box-shadow: inset 0 0 1px 2px #825f32;
+}
+.adv-play .bf-sidebar .adv-personal summary {
+  font-size: 14px;
+}
+.adv-party .adv-direct button {
+  min-height: 31px;
+  padding: 4px 7px;
+}
+.adv-play .adv-share {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.adv-play .adv-share button {
+  width: auto;
+  padding: 5px 7px;
+  margin: 0;
+  font-size: 13px;
+  min-height: 29px;
+}
+.adv-play .adv-share small {
+  flex-basis: 100%;
+}

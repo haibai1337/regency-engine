@@ -1,0 +1,95 @@
+.sierra-connection-banner {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 0;
+  border-block: 1px solid #917041;
+}
+.sierra-connection-banner > :last-child {
+  text-align: right;
+}
+.sierra-ley-action .sierra-connection-banner {
+  color: #334b67;
+}
+.sierra-trade-action .sierra-connection-banner {
+  color: #6e431f;
+}
+.sierra-magic-commerce-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid #917041;
+  padding-bottom: 6px;
+}
+.sierra-action-content .sierra-magic-commerce-steps button {
+  min-height: 32px;
+  font-size: 13px;
+  margin: 0;
+  padding: 4px 7px;
+}
+.sierra-magic-quote {
+  border-block: 1px solid #917041;
+  padding: 4px 0;
+}
+.sierra-trade-terms,
+.sierra-spell-inputs,
+.sierra-trade-record {
+  border-top: 1px solid #917041;
+  padding-top: 5px;
+}
+.sierra-spell-inputs legend {
+  display: block !important;
+  font-size: 17px;
+  font-weight: bold;
+  color: #63371d;
+}
+.sierra-spell-checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 10px;
+}
+.sierra-spell-checks label {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid #a68a5a60;
+  padding-bottom: 4px;
+}
+.sierra-spell-checks input {
+  width: 19px;
+  flex: 0 0 19px;
+}
+.sierra-spell-reference {
+  border-block: 1px solid #917041;
+  padding: 5px 0;
+}
+.sierra-casting-province .sierra-choice-rows button {
+  min-height: 44px;
+}
+.sierra-action-content .sierra-realm-spell fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.sierra-network-records {
+  margin-top: 4px;
+}
+.sierra-holding-emblem {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+@media (max-width: 650px) {
+  .sierra-spell-checks {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sierra15 .connection-selection button {margin:0;min-height:44px}
+.sierra15 .connection-selection small {display:block}
+.sierra15 .sierra-trade-terms h3 {margin:4px 0}
+.sierra15 .sierra-trade-terms p {margin:3px 0}
+.sierra15 .sierra-spell-checks {max-height:135px; overflow:auto; overscroll-behavior:contain}

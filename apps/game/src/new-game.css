@@ -1,0 +1,306 @@
+.original-presentation .modal.new-game-dialog {
+  width: min(1190px, calc(100vw - 40px));
+  height: min(736px, calc(100dvh - 40px));
+  max-height: calc(100dvh - 40px);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border: 5px ridge #b69b68;
+  background: #e8d6ae;
+  color: #302113;
+  box-shadow:
+    0 18px 80px #0b080ccc,
+    inset 0 0 0 1px #50321a;
+  font:
+    16px/1.4 Georgia,
+    'Times New Roman',
+    serif;
+}
+.original-presentation .new-game-dialog .modal-header {
+  flex: none;
+  padding: 15px 24px;
+  background:
+    linear-gradient(#321b15b3, #25150ec9),
+    var(--hd-leather) center/230px;
+  border-bottom: 4px ridge #b89a5f;
+  box-shadow: inset 0 1px #e9c88388;
+}
+.original-presentation .new-game-dialog .modal-header h2 {
+  color: #f7e6bb;
+  font-size: 29px;
+  letter-spacing: 1.5px;
+  text-shadow: 0 2px 2px #140a07;
+}
+.original-presentation .new-game-dialog .modal-header button {
+  min-width: 42px;
+  min-height: 42px;
+  border: 1px solid #c2a773;
+  background: #24151080;
+  color: #fff0c6;
+}
+.new-game-dialog .modal-body {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+  flex: 1;
+}
+.new-game-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+  background:
+    linear-gradient(#f5e5bff5, #eedbb5f7),
+    var(--hd-parchment) center/100% auto;
+}
+
+.new-game-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, .86fr) minmax(0, 1.16fr) minmax(0, 1fr);
+  margin: 0;
+  border: none;
+  padding: 22px 26px;
+  gap: 24px;
+}
+.kingdom-picker {display:flex;flex-direction:column;min-height:0}
+.original-presentation .new-game-panel select.kingdom-list {
+  flex:1;
+  margin: 0;
+  padding: 2px;
+  overscroll-behavior:contain;
+  background:#f6e5bc66;
+  font-size: 18px;
+}
+.kingdom-list option {padding: 9px 14px; border-bottom: 1px solid #87613445}
+.kingdom-list option:hover { background:#bc894541; }
+.kingdom-list option:checked {background:linear-gradient(#6c424d,#4b293f);color:#fff2c8;}
+.new-game-panel h3 {
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid #a38557;
+  font-size: 23px;
+  color: #4d273c;
+  font-variant: small-caps;
+}
+.kingdom-picker h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.kingdom-picker h3 > span {
+  color: #84633e;
+  font-size: 16px;
+}
+.new-game-panel label {
+  display: block;
+  color: #4d351f;
+  font-size: 16px;
+  font-weight: bold;
+}
+.original-presentation .new-game-panel select,
+.original-presentation .new-game-panel input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 40px;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid #967345;
+  border-radius: 2px;
+  background: #fff2d1;
+  color: #342212;
+  font:
+    16px/1.3 Georgia,
+    'Times New Roman',
+    serif;
+  text-overflow: ellipsis;
+}
+.original-presentation .new-game-panel input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  flex: none;
+  margin: 0 6px 0 0;
+  vertical-align: middle;
+  accent-color: #593859;
+}
+.regent-preview {
+  text-align: center;
+  border-left: 1px solid #a88a5c66;
+  border-right: 1px solid #a88a5c66;
+  padding: 0 20px;
+}
+.new-game-panel .new-game-kicker {
+  margin: 0 0 4px;
+  color: #795a35;
+  font-size: 15px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.new-game-panel .regent-preview h3 {
+  border: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  font-size: 30px;
+}
+.regent-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(106px, 16vh, 142px);
+  height: clamp(120px, 18vh, 164px);
+  padding: 3px;
+  margin: 0 auto 7px;
+  border: 3px ridge #b39156;
+  background: #302722;
+  box-shadow: 0 5px 12px #4b301a55;
+}
+.regent-candidates {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.new-game-panel .regent-candidates button {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 7px 5px;
+  gap: 0;
+  border: 1px solid #a88a5c;
+  background: #efdab380;
+  color: #4d351f;
+  font:
+    15px/1.2 Georgia,
+    'Times New Roman',
+    serif;
+}
+.new-game-panel .regent-candidates button[aria-pressed='true'] {
+  border: 2px solid #704552;
+  padding: 6px 4px;
+  background: #dec19d;
+  box-shadow: inset 0 0 0 2px #f4e0b6;
+}
+.new-game-panel .regent-candidates button:hover {
+  background: #f7e6c0;
+}
+.regent-candidates strong {
+  font-size: 15px;
+  min-height: 38px;
+}
+.regent-candidates small {
+  margin-top: 5px;
+  color: #593859;
+  font-size: 15px;
+}
+.regent-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.new-game-panel .regent-preview h4 {
+  margin: 0;
+  color: #4d273c;
+  font-size: 23px;
+  line-height: 1.2;
+}
+.new-game-panel .regent-class {
+  margin: 7px 0 16px;
+  color: #62462e;
+  font-size: 16px;
+  text-transform: capitalize;
+}
+.regent-facts {
+  margin: 0;
+  border-top: 1px solid #a88a5c;
+}
+.regent-facts > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 7px 0;
+  border-bottom: 1px solid #a88a5c66;
+}
+.regent-facts dt {
+  color: #60462c;
+}
+.regent-facts dd {
+  margin: 0;
+  color: #402718;
+  font-weight: bold;
+}
+
+.campaign-setup label {
+  margin-bottom: 12px;
+}
+.new-game-panel .campaign-goal {
+  margin: 20px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #a88a5c66;
+  color: #62482e;
+  font-size: 16px;
+}
+
+.new-game-grid.campaign-details { grid-template-columns: repeat(3,minmax(0,1fr)); min-width:0 }
+.campaign-details label { margin: 16px 0; }
+.campaign-details small {display:block;margin:4px 0 0 24px; font: 15px/1.35 Georgia; color:#4e3720}
+.campaign-details button {margin-right: 8px; padding: 9px; color:#3e2315; background: #e7c68b; border: 2px ridge #bb9154}
+.new-game-footer span { margin-left:auto; text-align:right }
+.new-game-footer button:not(:last-child) { background:#e9d1a2; font-size:16px }
+.new-game-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 13px 24px;
+  border-top: 2px ridge #b49a68;
+  background: #cbb08355;
+}
+.new-game-footer strong {
+  display: block;
+  color: #4d273c;
+  font-size: 18px;
+}
+.new-game-footer small {
+  display: block;
+  color: #65482b;
+  font-size: 15px;
+}
+.new-game-footer button {
+  min-height: 48px;
+  padding: 10px 24px;
+  gap: 16px;
+  border: 2px solid #8c693c;
+  border-radius: 3px;
+  background:
+    var(--hd-scroll) center/100% 100%,
+    #ecd8ad;
+  color: #392410;
+  font:
+    bold 18px Georgia,
+    serif;
+  text-shadow: 0 1px #fff0cc;
+}
+.new-game-footer button:hover {
+  filter: brightness(1.07);
+}
+.new-game-dialog button:focus-visible,
+.new-game-dialog input:focus-visible,
+.new-game-dialog select:focus-visible,
+.new-game-dialog summary:focus-visible {
+  outline: 3px solid #693d74;
+  outline-offset: 2px;
+}
+
+
+@media (max-height:720px), (max-width:1060px) {
+  .new-game-grid {overflow:auto}
+  .kingdom-picker {min-height: 360px}
+}
+@media (max-width:900px) {
+  .new-game-grid, .new-game-grid.campaign-details {grid-template-columns:1fr}
+  .new-game-footer {flex-wrap:wrap;gap:6px;padding:8px}
+  .new-game-footer span {display:none}
+}

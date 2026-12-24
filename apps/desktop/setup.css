@@ -1,0 +1,98 @@
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+:root { color-scheme: dark; font-family: Georgia, 'Times New Roman', serif }
+body {
+  margin: 0; min-height: 100vh; display: grid; place-items: center;
+  color: #ecd395; background-color: #311a10; user-select: none;
+  background-image:
+    radial-gradient(ellipse at 50% 43%, transparent 0, #190b0550 43%, #090503dc 96%),
+    repeating-linear-gradient(90deg, #0d0705 0 2px, #e1a15e21 3px, transparent 6px 156px, #170806b0 159px 161px),
+    repeating-radial-gradient(ellipse 29% 270% at 20% 67%, transparent 0 7px, #07020122 8px, #f8b26309 10px 12px, transparent 13px 22px),
+    repeating-linear-gradient(89deg, #652b101c 1px, #b0764122 3px, #1706001c 5px, transparent 9px 23px),
+    linear-gradient(90deg, #351e13, #5c301c 32%, #3b2013 55%, #552916 81%, #29170f);
+}
+body::before, article::before {
+  content: ''; pointer-events: none; position: absolute; inset: 0;
+  background: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Cpath fill='%23fff' filter='url(%23grain)' d='M0 0h200v200H0z'/%3E%3C/svg%3E") repeat;
+  background-size: 186px; mix-blend-mode: overlay; opacity: .43;
+}
+.frame { position: fixed; inset: 22px; border: 1px solid #936732; outline: 1px solid #7b502b87; outline-offset: 5px; pointer-events: none }
+i { position: absolute; width: 66px; height: 66px; left: 5px; top: 5px; border: solid currentColor; border-width: 2px 0 0 2px; color: #a87839 }
+i::before, i::after { content: ''; position: absolute; transform: rotate(45deg); border: 1px solid; width: 24px; height: 24px; inset: 5px }
+i::after { width: 10px; height: 10px; inset: 12px; background: currentColor; box-shadow: 0 0 5px #240e02 }
+i:nth-child(even) { right: 5px; left: auto; transform: scaleX(-1) }
+i:nth-child(n+3) { top: auto; bottom: 5px; transform: scaleY(-1) }
+i:nth-child(4) { transform: scale(-1) }
+main { width: min(568px, 85vw); text-align: center; padding: 38px 0 27px; position: relative }
+header { text-shadow: 0 3px 4px #0e0502 }
+.rule,.divider { display: flex; align-items: center; justify-content: center; gap: 16px }
+.rule::before,.rule::after,.divider::before,.divider::after {
+  content: ''; height: 1px; width: 126px; background: linear-gradient(90deg, transparent, currentColor);
+}
+.rule::after,.divider::after { transform: scaleX(-1) }
+.seal {
+  display: grid; place-content: center; width: 62px; height: 62px; border-radius: 50%;
+  border: 2px ridge #cf9a43; box-shadow: 0 0 0 4px #311b0d, 0 0 0 5px #956b34, 0 4px 17px #100703;
+  background: radial-gradient(circle at 45% 28%, #844125, #501b0e 60%, #1a0804);
+  font: 39px/1 'Segoe UI Symbol', serif; color: #f8d480; padding-bottom: 4px;
+}
+h1 { margin: 16px 0 6px; font-size: 43px; font-weight: 500; letter-spacing: 6px; color: #ffe2a0 }
+.edition { margin: 0 0 25px; font-size: 13px; letter-spacing: 3px; color: #e2c289 }
+.edition span { margin: 0 6px; font-size: 10px }
+article {
+  position: relative; color: #3e210e; padding: 35px 48px;
+  border: 2px solid #61401f; outline: 2px solid #ca9751; outline-offset: 5px;
+  background:
+    radial-gradient(ellipse at 50% 46%, #fff8cc61, transparent 63%, #8a451b66 100%),
+    radial-gradient(ellipse at 20% 70%, #b3834d55, transparent 34%),
+    radial-gradient(ellipse at 68% 24%, #fff8cb77, transparent 31%), #e4c384;
+  box-shadow: inset 0 0 30px #67351096, inset 0 0 0 6px #ad743b5c, 0 0 0 6px #32180b,
+    0 0 0 9px #281409, 0 0 0 10px #886638, 0 12px 35px 12px #100602cd;
+}
+article::before { opacity: .52; mix-blend-mode: multiply }
+article > * { position: relative }
+.corner { position: absolute; inset: 9px; border: 1px solid #936336b3; pointer-events: none }
+.corner i { width: 36px; height: 36px; color: #7d441f }
+.corner i::before { width: 16px; height: 16px; inset: 3px }
+.corner i::after { width: 6px; height: 6px; inset: 8px; box-shadow: none }
+h2 { font-size: 29px; line-height: 1.2; margin: 0 0 10px; text-shadow: 0 1px #fff3bd; font-weight: 600 }
+.intro { font-size: 19px; line-height: 1.45; margin: 0 }
+.intro em { font-weight: bold }
+.divider { height: 38px; gap: 8px; font-size: 19px; color: #81512a }
+.divider::before,.divider::after { width: 110px }
+button { font: bold 18px/1.2 Georgia, serif; cursor: pointer; color: inherit; position: relative }
+article button {
+  width: min(345px, 97%); min-height: 47px; padding: 8px 18px;
+  border: 2px solid #48230e; outline: 1px solid #a17236; outline-offset: 1px;
+  background: linear-gradient(#784327, #4d2918 48%, #3b1d0d 52%, #592c14);
+  box-shadow: inset 0 0 0 1px #d5a862, inset 0 0 14px #2b1408, 0 3px 5px #51280f80;
+  text-shadow: 0 2px 2px #190802; color: #ffe9b6;
+}
+article button::before,article button::after { content: ''; width: 7px; height: 7px; transform: rotate(45deg); position: absolute; top: 18px; background: #d7a35a }
+article button::before { left: 17px }
+article button::after { right: 17px }
+.primary { background: linear-gradient(#852e18, #712011 47%, #561509 52%, #711f0f) }
+button:enabled:hover { filter: brightness(1.18) }
+button:focus-visible { outline: 3px solid #fff4bb; outline-offset: 3px }
+button:disabled { filter: saturate(.35); cursor: default; opacity: .66 }
+#state { min-height: 55px; display: grid; align-content: center; justify-items: center; padding: 6px 0 }
+#file { margin: 0; font-size: 16px; max-width: 414px; overflow-wrap: anywhere; color: #553117 }
+#notice { margin: 4px 0 8px; font: bold 15px/1.3 Georgia, serif; color: #741d0f; max-width: 395px }
+#progress { width: 345px; margin: 10px 0; color: #462910 }
+.bar { border: 2px solid #523018; background: #241508; box-shadow: 0 1px #fff5ba; padding: 2px }
+#fill { width: 0; height: 12px; background: linear-gradient(#ffed9b, #d69a36 45%, #965418 65%, #e8b34e); transition: width .22s }
+.caption { display: flex; justify-content: space-between; font-size: 15px; margin-top: 6px }
+footer { margin-top: 25px; display: flex; gap: 28px; justify-content: center }
+footer button { background: none; border: none; color: #e7c796; text-shadow: 0 1px 3px #000; padding: 8px 12px; font-weight: 400 }
+footer button:hover { color: #fff1c8 }
+.shortcut { position: fixed; bottom: 34px; right: 112px; margin: 0; color: #c9ab7d; font-size: 14px }
+@media (max-height: 705px) {
+  main { padding: 20px 0 14px }
+  .seal { width: 44px; height: 44px; font-size: 32px }
+  h1 { margin: 12px 0 3px; font-size: 36px }
+  .edition { margin-bottom: 17px }
+  article { padding-block: 25px }
+  footer { margin-top: 14px }
+  .intro { font-size: 17px }
+  .divider { height: 32px }
+}

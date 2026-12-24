@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regency Engine</title>
+  <link rel="stylesheet" href="/setup.css">
+  <script defer src="/setup.js"></script>
+</head>
+<body>
+  <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <main>
+    <header>
+      <div class="rule" aria-hidden="true"><span class="seal">&#9819;</span></div>
+      <h1>REGENCY ENGINE</h1>
+      <p class="edition">BETA 1 <span>◆</span> 0.9-b1</p>
+    </header>
+    <article>
+      <div class="corner" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <h2>Welcome to Regency Engine</h2>
+      <p class="intro">A legally obtained copy of <em>Birthright:<br>The Gorgon's Alliance</em> (1997) is required to play.</p>
+      <div class="divider" aria-hidden="true"><span>❖</span></div>
+      <input type="file" id="media" accept=".bin,.cue,.iso" hidden>
+      <button id="choose" type="button">Select Original Game Files</button>
+      <div id="state" aria-live="polite">
+        <p id="file">BIN &nbsp; · &nbsp; BIN/CUE &nbsp; · &nbsp; ISO</p>
+        <div id="progress" hidden>
+          <div class="bar" role="progressbar" aria-label="Import progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="fill"></div>
+          </div>
+          <div class="caption"><span id="label">Reading the original disc</span><strong id="percent">0%</strong></div>
+        </div>
+        <p id="notice" role="alert" hidden></p>
+      </div>
+      <button class="primary" type="button" id="begin" disabled>Import &amp; Continue</button>
+    </article>
+    <footer>
+      <button id="back" type="button" hidden>Return to Game</button>
+      <button id="exit" type="button">Exit</button>
+    </footer>
+  </main>
+  <p class="shortcut">Alt + Enter &nbsp;·&nbsp; Fullscreen</p>
+</body>
+</html>

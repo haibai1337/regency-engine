@@ -1,0 +1,101 @@
+/* Action-specific interiors within the recovered DomainAction content region. */
+.sierra-special-action h3 {
+  font-size: 17px;
+  margin: 8px 0;
+  color: #63371d;
+}
+.sierra-special-action h4 {
+  font-size: 14px;
+  text-transform: uppercase;
+}
+.sierra-special-action .sierra-target-banner {
+  border-bottom: 1px solid #8c6d44;
+  padding-bottom: 7px;
+}
+.sierra-special-action .sierra-target-banner button {
+  margin: 2px 5px 2px 0;
+}
+.sierra-special-action .sierra-selection-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.sierra-special-action .sierra-selection-columns > * {
+  min-width: 0;
+}
+.sierra-special-action .sierra-mission-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sierra-special-action .sierra-mission-buttons button {
+  min-height: 38px;
+  margin: 0;
+  border: 1px solid #8e744e;
+  border-radius: 0;
+  background: #ddc39070;
+  color: #322414;
+}
+.sierra-special-action .sierra-mission-buttons button[aria-pressed='true'] {
+  color: #861e18;
+  background: #b7945977;
+  box-shadow: inset 1px 1px #685135;
+}
+.sierra-special-action .sierra-ceremony-record {
+  border-block: 1px solid #8c6d44;
+  padding-block: 6px;
+}
+.sierra-special-action dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 5px 12px;
+  margin: 8px 0;
+}
+.sierra-special-action dt {
+  font-weight: bold;
+}
+.sierra-special-action dd {
+  margin: 0;
+}
+.sierra-special-action .sierra-relation-war {
+  color: #8a2019;
+}
+.sierra-special-action .sierra-relation-war button {
+  color: #8a2019;
+}
+.sierra-special-action .sierra-relation-dislike button {
+  color: #794600;
+}
+.sierra-special-action .sierra-relation-pact button {
+  color: #24532d;
+}
+.sierra-special-action .sierra-relation-alliance button {
+  color: #1d4d77;
+}
+.sierra-special-action .sierra-relation-vassal button {
+  color: #633477;
+}
+.sierra-special-action .sierra-relation-alliance,
+.sierra-special-action .sierra-relation-pact {
+  color: #18534a;
+}
+.sierra-special-action .sierra-choice-rows button > canvas {
+  flex: 0 0 auto;
+}
+.sierra-war-realms .sierra-choice-rows {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.sierra-war-realms .sierra-choice-rows > div {
+  min-width: 0;
+}
+.sierra-special-action .sierra-action-result {
+  border-block: 1px solid #8c6d44;
+  padding-block: 8px;
+}
+@media (max-width: 600px) {
+  .sierra-special-action .sierra-selection-columns {
+    grid-template-columns: 1fr;
+  }
+}

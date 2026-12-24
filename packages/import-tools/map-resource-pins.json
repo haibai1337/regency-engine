@@ -1,0 +1,62 @@
+{
+  "UI/CASTLE1.PCX": {
+    "archiveHash": 5785884,
+    "offset": 1583571,
+    "decodedSha256": "a4063c085656d08a69429b5638127e522da0cfb03b3f5a366243723a913af072"
+  },
+  "UI/CASTLE2.PCX": {
+    "archiveHash": 5988168,
+    "offset": 1584432,
+    "decodedSha256": "d90306c5c96ebb13e31874c30698d0d9d314e8f0e46c349126a9e0b8f60c8f52"
+  },
+  "UI/CASTLE3.PCX": {
+    "archiveHash": 5919364,
+    "offset": 1585715,
+    "decodedSha256": "b9c8e15de9189013915f0745e0f6518020e1aecf367d47e0f689079d369a184c"
+  },
+  "UI/CASTLE4.PCX": {
+    "archiveHash": 6124512,
+    "offset": 1587467,
+    "decodedSha256": "08af2b6728ca15122d85f6b720bfb503cbe346064e3b1b43a53137c56a0a9be2"
+  },
+  "UI/FELLPORT.PCX": {
+    "archiveHash": 8368881,
+    "offset": 2348861,
+    "decodedSha256": "2d3256516c9739a8ce660ed546be25d2e30ca72062530e087604a00dd9bc4704"
+  },
+  "UI/PORT.PCX": {
+    "archiveHash": 8128871,
+    "offset": 4484770,
+    "decodedSha256": "92526bf5773d6071e66f382efcffede27d0da2345b86f220b850297808c0f6bf"
+  },
+  "UI/RHUANOCH.PCX": {
+    "archiveHash": 6408859,
+    "offset": 4946206,
+    "decodedSha256": "f2dbd159eb6d3ce603260e1cf3ae8c045a84a7dc036ca113208740f639e04900"
+  },
+  "UI/SEAPORT.PCX": {
+    "archiveHash": 2826564,
+    "offset": 4983008,
+    "decodedSha256": "59b47d6d061cf3525d07373e76cbd26c709b02541f874c8384f614b6ae4a82e2"
+  },
+  "UI/SEAPORT2.PCX": {
+    "archiveHash": 1662027,
+    "offset": 4984576,
+    "decodedSha256": "aed36a197ce49d39af650ca78a382b74c1e1e1be9bb031f7b5a16a123441d70e"
+  },
+  "UI/SPIDERFL.PCX": {
+    "archiveHash": 7758158,
+    "offset": 5019768,
+    "decodedSha256": "1dca0ef85a555bdb93a68f0d508a4ec73c08b3417e27eafa7a02bbc6b2e0342e"
+  },
+  "UI/VILLAGE.PCX": {
+    "archiveHash": 3762540,
+    "offset": 5252040,
+    "decodedSha256": "46ebb18addfe1343883166be9fb1548063eebe2b3ea167faa707076d0115ad26"
+  },
+  "UI/WIZTOWER.PCX": {
+    "archiveHash": 8012262,
+    "offset": 5279062,
+    "decodedSha256": "5d3a02de4f30a458a2daa9b2bd62e56f602d5338686eb5183b795a5409a9da9c"
+  }
+}

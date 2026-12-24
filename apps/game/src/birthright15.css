@@ -1,0 +1,823 @@
+.br15-game.classic-game {
+  --council-width: 258px;
+  grid-template-rows: minmax(0, 1fr) 72px;
+  font:
+    16px/1.4 Georgia,
+    'Times New Roman',
+    serif;
+}
+.br15-game .br15-council {
+  gap: 8px;
+  padding: 14px 32px 14px 14px;
+}
+.br15-council h1 {
+  font-size: 24px;
+  margin: 0;
+}
+.br15-council p {
+  margin: 3px 0;
+}
+.br15-council small {
+  font-size: 13px;
+}
+.br15-portrait {
+  max-height: 110px;
+  width: auto;
+  align-self: center;
+  object-fit: contain;
+}
+.br15-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.br15-person > .br15-portrait {
+  width: 70px;
+  height: 110px;
+  flex: none;
+}
+.br15-picker > label {
+  flex: 1;
+  min-width: 0;
+}
+.br15-picker > .character-portrait {
+  width: 42px;
+  height: 66px;
+  object-fit: contain;
+  flex: none;
+}
+.br15-council dl {
+  margin: 4px 0;
+}
+.br15-council dd {
+  margin: 0 0 8px;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+}
+.br15-game.classic-game .br15-inspector {
+  width: min(540px, calc(100% - 30px));
+  max-width: none;
+  top: 96px;
+  bottom: 20px;
+  right: 20px;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  background: #e8d4a8 var(--original-parchment) center/cover;
+  color: #2d1d0e;
+}
+.br15-panel-body {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 12px 16px;
+}
+.br15-panel-body fieldset {
+  border: 1px solid #8c6b3e;
+  padding: 10px;
+  min-width: 0;
+}
+.br15-panel-body fieldset:disabled {
+  opacity: 0.75;
+}
+.br15-panel-body legend {
+  font-weight: bold;
+}
+.br15-panel-body label {
+  display: block;
+  margin: 10px 0;
+}
+.br15-panel-body select,
+.br15-panel-body input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 34px;
+  color: #2a1c0e;
+  background: #f6e9cb;
+  border: 1px solid #87673c;
+  padding: 5px 7px;
+  font: inherit;
+}
+.br15-panel-body select[multiple] {
+  min-height: 96px;
+}
+.br15-game button {
+  min-height: 34px;
+  font-size: 15px;
+}
+.br15-panel-body button {
+  margin: 4px 6px 4px 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.br15-panel-body small {
+  display: block;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.br15-panel-body p {
+  overflow-wrap: anywhere;
+}
+.br15-panel-body [role='alert'] {
+  border: 1px solid #8b2721;
+  padding: 8px;
+  color: #721d17;
+  background: #f6dfc4;
+}
+.br15-order-result,
+.br15-funding-line {
+  border: 1px solid #9b7947;
+  padding: 9px;
+  margin: 10px 0;
+  background: #fff5dc70;
+}
+.br15-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.br15-panel-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.br15-panel-body th,
+.br15-panel-body td {
+  text-align: left;
+  padding: 7px 5px;
+  border-bottom: 1px solid #ab8c5f;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.br15-panel-body details {
+  padding: 10px 0;
+}
+.br15-panel-body summary {
+  cursor: pointer;
+  font-weight: bold;
+}
+.br15-game.classic-game .br15-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 7px 12px;
+}
+.br15-game.classic-game .br15-toolbar > button {
+  min-height: 36px;
+  border-width: 6px 12px;
+  font-size: 15px;
+}
+.br15-toolbar > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.br15-toolbar select {
+  max-width: 130px;
+  min-height: 34px;
+}
+.br15-muted {
+  font-size: 14px;
+}
+.br15-game.sierra15 {
+  --council-width: clamp(322px, 23vw, 364px);
+  grid-template-rows: minmax(0, 1fr) 60px;
+}
+.sierra15 .sierra-council {
+  gap: 5px;
+  padding: 8px 24px 8px 10px;
+}
+.sierra-council > * {
+  flex-shrink: 0;
+}
+.sierra-identity {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 2px 8px;
+  align-items: center;
+}
+.sierra-identity h1 {
+  grid-column: 2;
+  font-size: 22px;
+  line-height: 1.1;
+}
+.sierra-identity .br15-portrait {
+  grid-column: 1;
+  grid-row: 1 / 4;
+  width: 52px;
+  max-height: 84px;
+}
+.sierra-identity > div {
+  grid-column: 2;
+  line-height: 1.1;
+}
+.sierra-identity small {
+  display: block;
+  margin-top: 1px;
+}
+.sierra-resources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.sierra-resources button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 28px;
+  padding: 1px 3px;
+  background: #eddbb4a8;
+  border: 1px solid #8c6a36;
+  box-shadow: inset 0 1px #fff1c7, 0 1px 2px #40260c44;
+}
+.sierra-resources .strategic-image {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.sierra-resources .cropped-art {
+  width: 32px;
+  height: 16px;
+}
+.sierra-resources strong {
+  font: bold 15px/1.1 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.sierra-turn {
+  display: grid;
+  line-height: 1.25;
+  font-size: 14px;
+  padding: 4px 0;
+  border-block: 1px solid #9e7b48;
+}
+.sierra-turn strong {
+  font-size: 16px;
+}
+.sierra15 .sierra-caption {
+  margin: 2px 0 0;
+  font-size: 17px;
+}
+.sierra-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.sierra-actions button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 2px 4px;
+  border: 1px solid #8b6834;
+  background: linear-gradient(#ffebbcde,#ddba82be),var(--hd-parchment) left bottom/400% auto;
+  color: #2b1c0c;
+  text-align: left;
+  font:
+    bold 15px/1.15 Georgia,
+    serif;
+  box-shadow:
+    inset 0 1px #fff1c7,
+    0 1px 2px #40260c44;
+}
+.sierra-action-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 40px;
+  height: 38.333px;
+  background-size: 200% auto;
+  background-repeat: no-repeat;
+}
+.sierra-actions button[aria-pressed='true'],
+.sierra-page-tabs button[aria-pressed='true'],
+.sierra-map-controls button[aria-pressed='true'] {
+  background-color: #d1ad6e;
+  outline: 2px solid #77501b;
+  outline-offset: -2px;
+}
+.sierra-actions button:disabled {
+  opacity: 0.55;
+}
+.sierra-diplomatic-realms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.sierra-diplomatic-realms button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 8px;
+  text-align: left;
+  background: #e1c89e80;
+  border: 1px solid #916f3f;
+  border-left: 5px solid #776343;
+}
+.sierra-diplomatic-realms .diplomatic-pact {
+  border-left-color: #42752b;
+}
+.sierra-diplomatic-realms .diplomatic-alliance {
+  border-left-color: #355e9b;
+}
+.sierra-diplomatic-realms .diplomatic-vassal {
+  border-left-color: #805694;
+}
+.sierra-diplomatic-realms .diplomatic-war {
+  border-left-color: #a1372b;
+}
+.sierra-diplomatic-realms span {
+  font-size: 14px;
+}
+.sierra-diplomatic-ruler {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+}
+.sierra-diplomatic-ruler img {
+  width: 64px;
+  max-height: 88px;
+  object-fit: contain;
+}
+.sierra-diplomatic-ruler p {
+  margin-bottom: 0;
+}
+.sierra-diplomatic-assets {
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 3px;
+  border-block: 1px solid #916f3f;
+}
+.sierra-diplomatic-assets label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 7px 0;
+}
+.sierra-diplomatic-assets input[type='checkbox'] {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+.sierra-diplomatic-assets small {
+  display: block;
+  font-size: 14px;
+}
+.sierra-diplomatic-summary {
+  padding-left: 22px;
+  margin: 8px 0;
+}
+.sierra-diplomatic-summary li {
+  margin: 5px 0;
+}
+.sierra-other-actions {
+  font-size: 14px;
+}
+.sierra-other-actions summary {
+  cursor: pointer;
+  padding: 3px 0;
+}
+.sierra-other-actions button {
+  width: 50%;
+  font-size: 14px;
+}
+.sierra15 .hd-map-heading {
+  height: 64px;
+  padding: 4px 95px 4px 10px;
+  gap: 8px;
+  background: linear-gradient(#f3d9a1cf, #ddba7ee8), var(--hd-parchment) left bottom / cover;
+}
+.sierra15 .classic-map-area > .map-wrap {top: 64px}
+.sierra15 .classic-map-area {
+  --province-panel-width: min(678px, calc(100% - 120px));
+  --order-panel-width: min(810px, calc(100dvh - 82px), calc(100% - 305px));
+}
+.sierra15 .classic-map-area .map-tooltip {
+  left: 12px;
+  bottom: 14px;
+  max-width: min(385px, calc(100% - 100px));
+  padding: 9px 13px;
+  background: #f3dfb9f7;
+  font: bold 19px/1.15 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.sierra15 .classic-map-area .map-tooltip strong {font-weight: bold}
+.sierra15 .classic-map-area .map-tooltip span {font: 16px/1.2 Georgia, serif;color:#402610}
+.sierra15 .classic-map-area:has(.br15-inspector) .map-tooltip {bottom: 76px}
+.sierra15 .classic-map-area:has(.br15-inspector:not(.sierra-domain-action)) .map-tooltip {
+  max-width: min(385px, calc(100% - var(--province-panel-width) - 30px));
+}
+.sierra15 .classic-map-area:has(.sierra-domain-action:not(.is-picking)) .map-tooltip {
+  max-width: min(385px, calc(100% - var(--order-panel-width) - 30px));
+}
+.sierra15 .sierra-fortifications {
+  display: grid;
+  gap: 4px;
+  color: #512812;
+  font-weight: bold;
+}
+.sierra15 .hd-selected-name {flex:1;min-width:0;line-height:1.12;min-height:44px}
+.sierra15 .hd-selected-name strong {font-size:20px}
+.sierra15 .hd-selected-name span {font:14px/1.1 Georgia}
+.sierra15 .sierra-management {display:flex;align-items:stretch;gap:3px;}
+.sierra15 .sierra-management button {
+  max-width: 106px;
+  min-height: 42px;
+  padding: 3px 8px;
+  border: 1px solid #866538;
+  box-shadow: inset 1px 1px 1px #fff5da, inset -1px -1px #8e632e;
+  background: #e8c68a88;
+  color: #381e14;
+  font: bold 14px/1.1 Georgia;
+}
+.sierra15 .sierra-management button:hover,
+.sierra15 .sierra-resources button:hover,
+.sierra15 .sierra-actions button:enabled:hover {
+  background:#ffe5a7;
+  outline: 1px solid #73421f;
+}
+.sierra15 .sierra-finish {
+  padding: 6px;
+  font-weight: bold;
+  background: #75502c;
+  color: #fff1c9;
+  border: 2px solid #a7834a;
+}
+.sierra15 .sierra-finish:hover:enabled {
+  background: #916231;
+}
+.sierra-page-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  border-bottom: 1px solid #8d6938;
+  padding-bottom: 6px;
+}
+.sierra-page-tabs button {
+  padding: 5px 8px;
+  margin: 0;
+}
+.sierra-context-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+.sierra-action-step {
+  margin-top: 0;
+  font-weight: bold;
+}
+.sierra15 .br15-inspector > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 42px;
+}
+.sierra15 .br15-inspector > header button {
+  width: 36px;
+  font-size: 24px;
+}
+.sierra-attention {
+  position: absolute;
+  left: 18px;
+  top: 130px;
+  z-index: 4;
+  max-width: 280px;
+  padding: 8px 12px;
+  border: 2px solid #b18a44;
+  background: #53391e;
+  color: #fff2c9;
+  box-shadow: 0 2px 6px #0006;
+}
+.br15-game.sierra15 .br15-inspector {
+  top: 130px;
+  bottom: 12px;
+  width: min(560px, calc(100% - 30px));
+}
+.strategic-allowance,
+.strategic-agitate-target,
+.strategic-construction-status,
+.strategic-order-report {
+  border: 1px solid #876537;
+  background: #f7e9bd65;
+  padding: 8px 10px;
+  margin: 10px 0;
+}
+.strategic-target-controls {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 8px;
+}
+.strategic-target-controls > label { min-width: 0; }
+.strategic-action-fields select,
+.strategic-action-fields input { min-height: 36px; }
+.strategic-action-fields button { min-height: 36px; }
+.strategic-neighbors { padding-left: 20px; }
+.strategic-neighbors li { margin: 7px 0; }
+.road-preview-legend { font-weight: bold; }
+.strategic-order-report > p:first-child { font-weight: bold; }
+.br15-game.sierra15 .sierra-map-controls {
+  display: flex;
+  gap: 7px;
+  padding: 6px 12px;
+  align-items: center;
+}
+.sierra-map-controls > span:first-child {
+  flex: 0 0 auto;
+  font-weight: bold;
+}
+.sierra-map-controls .sierra-map-status {
+  flex: 1;
+  font-size: 14px;
+}
+.br15-game.sierra15 .sierra-map-controls > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  border-width: 6px 10px;
+  padding: 0 4px;
+  font-size: 15px;
+}
+.br15-game.sierra15 .sierra-map-controls select {
+  width: 112px;
+  min-height: 36px;
+  font-size: 15px;
+}
+.sierra15 button:focus-visible {
+  outline: 3px solid #235b72;
+  outline-offset: 1px;
+}
+@media (max-width: 1000px) {
+  .br15-game.classic-game {
+    --council-width: 215px;
+  }
+  .br15-toolbar > span {
+    display: none;
+  }
+  .br15-game.sierra15 {
+    --council-width: 284px;
+  }
+  .sierra15 .sierra-council {
+    padding-right: 14px;
+  }
+  .sierra-map-controls .sierra-map-status {
+    display: none;
+  }
+  .br15-game.sierra15 .sierra-map-controls {
+    gap: 4px;
+    padding: 5px;
+  }
+}
+
+.sierra-unit-icon {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.sierra-military table {
+  width: 100%;
+  font-size: 13px;
+}
+.sierra-military fieldset {
+  margin: 12px 0;
+  padding: 10px;
+}
+.sierra-march-status {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid #caa765;
+  background: #281e11ed;
+  color: #f5e7bc;
+  font: 14px/1.2 Georgia, serif;
+}
+.sierra-march-status span {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow: hidden;
+}
+.sierra15 .sierra-march-status button {
+  flex: none;
+  padding: 4px 9px;
+  min-height: 32px;
+  background: #ebd097;
+  border: 1px solid #ad834a;
+  color: #35210f;
+  font: bold 14px Georgia, serif;
+}
+
+/* The shared Maintenance parchment keeps the strategic map interactive. */
+.br15-game.sierra15.maintenance-active {
+  --council-width: min(47vw, 650px);
+}
+.sierra15.maintenance-active .sierra-council {
+  padding: 0;
+  overflow: hidden;
+}
+.sierra15.maintenance-active .maintenance-panel {
+  min-height: 0;
+  flex-shrink: 1;
+}
+.maintenance-content .br15-maintenance {
+  color: #30210e;
+  font-size: 13px;
+}
+.maintenance-content .br15-maintenance fieldset {
+  min-width: 0;
+}
+
+.sierra15:not(.maintenance-active) .sierra-council {
+  overflow: hidden;
+  padding: 8px 26px 8px 10px;
+  background: linear-gradient(#f7e3b9c9,#f2d297e0), var(--hd-parchment) left top/100% auto;
+  gap: 4px;
+}
+.sierra15 .sierra-identity h1 {font-size:21px;}
+.sierra15 .sierra-turn {font-size:15px;line-height:1.18}
+.sierra15 .sierra-turn strong {color:#713314}
+.sierra15 .sierra-caption {font: bold 17px/1.3 Georgia; color:#4e2632}
+.sierra15 .sierra-actions {gap:3px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.sierra15 .sierra-actions button {font: bold 14px/1.12 Georgia; padding: 2px 3px; gap:5px}
+/* Keep the turn controls in view. Only the action list can shrink or scroll. */
+.sierra-council > nav.sierra-actions {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  grid-auto-rows: minmax(36px, var(--action-row-height, 44px));
+}
+.sierra15 .sierra-council > nav.sierra-actions button {
+  min-height: 0;
+  padding-block: 1px;
+}
+.sierra-council .sierra-action-icon {
+  width: auto;
+  height: min(100%, 38.333px);
+  aspect-ratio: 48 / 46;
+}
+.br15-game.sierra15 .sierra-council .sierra-actions button[aria-pressed=true] {
+  background: linear-gradient(#773839,#4b1f26) !important;color:#fff3cf;
+  box-shadow:inset 0 0 0 2px #ddbb78;
+}
+.sierra15 .sierra-finish {margin-top:auto; min-height:39px}
+.sierra15 .sierra-dispatch {min-height:28px;padding:2px}
+.sierra15 .sierra-council:has(.sierra-dispatch) .sierra-caption {display:none}
+.sierra15 .classic-game-menu {top: 8px}
+.sierra15 .br15-panel-body {overscroll-behavior:contain}
+.sierra15 .sierra-attention {top:122px}
+.sierra15 .sierra-delegate .modal-body, .sierra15 .sierra-hold .modal-body {
+  background:linear-gradient(#f7e2bbef,#e6c995ef),var(--hd-parchment) center/cover;
+  color:#362319;
+}
+.sierra15 .sierra-delegate .modal-header, .sierra15 .sierra-hold .modal-header {
+  background:linear-gradient(#2c1710ad,#2b1409aa),var(--hd-leather) center/260px
+}
+.sierra15 .modal.sierra-hold { width: min(590px, 94vw); }
+.sierra15 .sierra-hold .modal-body {
+  padding: 21px 28px 24px;
+  background: linear-gradient(#fbeac9f5, #edd2a1ed), var(--hd-parchment) center/cover;
+}
+.sierra15 .sierra-hold .modal-body p {
+  color: #2b190d;
+  font: 17px/1.43 Georgia, serif;
+  margin: 10px 0 16px;
+}
+.sierra15 .sierra-hold .modal-body h3 {
+  color: #5b2217;
+  font: bold 20px/1.25 Georgia, serif;
+  margin: 0 0 10px;
+}
+.sierra15 .sierra-hold .sierra-court-options {
+  border-block: 1px solid #977042;
+  margin: 14px 0;
+  padding: 6px 0;
+}
+.sierra15 .sierra-hold .sierra-court-options p { margin: 8px 0; font-size: 16px; }
+.sierra15 .sierra-hold .sierra-court-options h4 { color: #642018; font: bold 18px Georgia, serif; margin: 7px 0; }
+.sierra15 .sierra-hold .modal-body > button, .sierra15 .sierra-delegate .modal-body>button {
+  background:var(--hd-scroll) center/100% 100%; color:#371c0d;
+  font:bold 16px Georgia; padding:10px 24px;min-height:44px;margin-right:10px;
+}
+.app:has(.sierra15 .br15-inspector) .autoplay-idle {left:calc(24vw + 16px);right:auto; bottom:78px}
+@media (max-height: 752px) {
+  .app[data-display='window'] .sierra15 .sierra-caption {display:none}
+}
+@media (max-height: 680px) {
+  .app[data-display='window'] .sierra15:not(.maintenance-active) .sierra-council {
+    padding-block: 4px;
+    gap: 2px;
+  }
+  .app[data-display='window'] .sierra-council > nav.sierra-actions {row-gap:2px}
+  .app[data-display='window'] .sierra-turn {padding-block:2px}
+}
+@media(min-height:850px) {
+  .sierra15 .sierra-council {--action-row-height:50px}
+  .sierra15 .sierra-actions button{min-height:50px;font-size:15px}
+  .sierra15:not(.maintenance-active) .sierra-council {gap:8px}
+}
+.app[data-display='full-hd'] .sierra15 {
+  --council-width: 364px;
+  --action-row-height: 50px;
+}
+.app[data-display='full-hd'] .sierra15.maintenance-active { --council-width: 650px; }
+.app[data-display='full-hd'] .sierra15 .classic-map-area { --order-panel-width: 810px; }
+.app[data-display='full-hd'] .sierra15 .sierra-actions button { min-height: 50px; font-size: 15px; }
+.app[data-display='full-hd'] .sierra15:not(.maintenance-active) .sierra-council { gap: 8px; }
+.app[data-display='full-hd']:has(.sierra15 .br15-inspector) .autoplay-idle {left:380px}
+@media(max-width:1300px) {
+  .sierra15 .sierra-management {display:grid;grid-template-columns:repeat(4,1fr)}
+  .sierra15 .sierra-management button {min-height:26px;max-width:none;padding:2px 6px}
+}
+.sierra15 .sierra-management button small {display:block; font:13px Georgia; color:#5f3520}
+.sierra15 .sierra-management button:hover small {color:inherit}
+
+/* Keep values clear of the vertical braid on the maintenance parchment. */
+.sierra15.maintenance-active .maintenance-panel {padding-right:29px}
+.sierra15 .maintenance-balances {
+  background:#f7e4baeb; border:1px solid #987a4b; padding:4px 10px; font-size:14px;
+}
+.sierra15 .maintenance-content .br15-maintenance, .sierra15 .maintenance-table {font:15px/1.26 Georgia,serif}
+.sierra15 .maintenance-summary span, .sierra15 .maintenance-table thead th {font-size:13px}
+.sierra15 .maintenance-summary b {font-size:15px}
+.sierra15 .maintenance-table tbody td {font-size:14px}
+.sierra15 .br15-maintenance td small {display:block; font-size:14px; color:#5c391e}
+.sierra15 .maintenance-table tbody td:first-child {text-align:left}
+.sierra15 .map-loading {pointer-events:none;z-index:1}
+.sierra15 .sierra-military > section[aria-label="Battle resolution preference"] {
+  padding:6px 10px; border:1px solid #966e38; background:#fff1cf8c
+}
+.sierra15 .sierra-military > section[aria-label="Battle resolution preference"] label {margin:2px 0;font-weight:bold}
+.sierra15 .sierra-military fieldset > label {margin:4px 0}
+.sierra15 .br15-inspector:not(.sierra-domain-action) {top:68px}
+.sierra15 .sierra-military .march-orders {padding:5px 8px; background:#f4dfae; margin:4px 0}
+.sierra15 .sierra-military .march-orders label {display:flex;align-items:center;gap:8px}
+.sierra15 .sierra-military .march-orders select {flex:1}
+.sierra15 .sierra-military .march-orders p {margin:4px 0}
+.sierra15 .sierra-military .br15-order-result {overflow-wrap:anywhere}
+
+.br15-game.sierra15 .br15-inspector:not(.sierra-domain-action) {
+  width:var(--province-panel-width); bottom:5px; right:6px; border:4px ridge #af8442;
+  background:linear-gradient(#fce9c2ec,#e7cda0f2), var(--hd-parchment) center/cover,#e9d1a6;
+}
+.sierra15 .br15-inspector:not(.sierra-domain-action) > header {
+  background:linear-gradient(#371f14ad,#301c14ab),var(--hd-leather) center/250px,#362014;
+  color:#ffe4ae;min-height:47px
+}
+.sierra15 .br15-inspector:not(.sierra-domain-action) > header button {height:35px;min-height:35px}
+.sierra15 .br15-inspector:not(.sierra-domain-action) .br15-panel-body {padding:8px 13px;line-height:1.26}
+.sierra15 .br15-inspector:not(.sierra-domain-action) .br15-panel-body :is(h3,p,label) {margin:5px 0}
+.sierra15 .sierra-management button:has(small) {flex-direction:column; gap:0;min-width:72px}
+.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) {display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) > :not(label) {grid-column:1 / -1}
+.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) button {margin:0; padding:4px}
+
+.sierra15 .br15-panel-body > label:has(+ .sierra-military) {float:right; margin:0}
+.sierra15 .army-pages {
+  clear:both;
+  display:flex;
+  gap:4px;
+  margin:4px 0 7px;
+  padding:4px;
+  background:linear-gradient(#452c18bf,#28190ebf),var(--hd-leather) center/220px,#51341e;
+}
+.sierra15 .army-pages button {
+  flex:1;
+  margin:0;
+  min-height:32px;
+  color:#ffe8b6;
+  background:#70442380;
+  border:1px solid #b9905e;
+}
+.sierra15 .army-pages button:is([aria-pressed=true],:hover,:focus-visible) {
+  color:#3e2313;
+  background:#eec988;
+  border-color:#efcf85;
+}
+.sierra15 .army-pickers { display:grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr); gap:8px }
+.sierra15 .army-pickers label {min-width:0}
+.sierra15 .army-pickers select {width:100%; min-width:0}
+.sierra15 .army-roll {max-height:153px; overflow:auto; border:1px solid #997448}
+.sierra15 .army-roll table {margin:0; width:100%}
+.sierra15 .army-roll th {position:sticky; top:0; background:#edd4a1}
+.sierra15 .stack-commands {margin-top:5px; padding:6px; min-width:0}
+.sierra15 .stack-commands:has(select) {display:grid;grid-template-columns:1fr auto;align-items:end;gap:4px}
+.sierra15 .stack-commands:has(select) :is(button,label) {min-width:0;margin:0}
+.sierra15 .stack-commands:has(select) select {width:100%}
+.sierra15 .stack-commands:has(select) button {min-height:34px;padding:4px 6px}
+.sierra15 .br15-inspector .br15-panel-body .sierra-military .army-pickers + p {line-height:1.28}
+.sierra15 .sierra-military .march-orders p {line-height:1.28}

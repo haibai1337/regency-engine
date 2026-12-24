@@ -1,0 +1,6 @@
+.modal.campaign-battle-offer .modal-header button { display: none; }
+.modal.campaign-battle-offer .modal-body button {
+  padding: 8px;
+  margin-bottom: 4px;
+}
+.modal.campaign-battle-offer .modal-body button:hover { border-color: #ffe193; }

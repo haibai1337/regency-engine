@@ -1,0 +1,469 @@
+import { useState, useEffect, useRef } from 'react';
+import { CharacterPortrait } from './CharacterPortrait';
+import { type OriginalAssets, loadOriginalAssets } from './original-assets';
+import { avatarNumber, type Adventurer } from '../../../packages/core/adventure-participant-state';
+import { adventureGear } from '../../../packages/core/adventure-gear';
+import type { AdventureView } from '../../../packages/rendering/adventure-view';
+import type { AdventureParty } from '../../../packages/core/adventure-party';
+import type { PartyCommand } from '../../../packages/core/adventure-party-command';
+import { adventureKeys as keys } from '../../../packages/rendering/adventure-keys';
+import './adventure-party.css';
+
+export function HeroPortrait({ hero }: { hero: Adventurer }) {
+  const [original, set] = useState<OriginalAssets>();
+  useEffect(() => {
+    let live = true;
+    void loadOriginalAssets().then((pack) => {
+      if (live) set(pack);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  return original ? (
+    <CharacterPortrait
+      pack={original}
+      character={{
+        id: hero.id,
+        name: hero.name,
+        portrait: hero.values.portrait,
+        avatarId: avatarNumber(hero),
+      }}
+      className="adv-face"
+    />
+  ) : null;
+}
+export function equipmentName(hero: Adventurer) {
+  const gear = adventureGear(hero.id, avatarNumber(hero));
+  return gear.weaponName + ' · ' + gear.armorName;
+}
+export const career = (hero: Adventurer) =>
+  hero.values.classes.map((c) => c.classId.replace('scion:', '') + ' ' + c.level).join(' · ');
+type Metrics = ReturnType<AdventureView['metrics']>;
+type Props = { metrics: Metrics; party: AdventureParty; view: AdventureView; disabled: boolean };
+const names = {
+  stay: 'Stay',
+  follow: 'Follow',
+  guard: 'Protect',
+  hold: 'Hold',
+  regroup: 'Regroup',
+  attack: 'Attack',
+  move: 'Move',
+};
+const quickModes = ['follow', 'stay', 'guard', 'attack', 'hold'] as const;
+const hints = {
+  follow: 'Follow the leader and fight within reach',
+  stay: 'Wait here without attacking',
+  guard: 'Protect the leader and intercept attackers',
+  attack: 'Choose an enemy in the scene',
+  hold: 'Defend this position and fight within reach',
+};
+// Small, single-colour emblems that stay legible on the textured command strip.
+const emblems = {
+  follow: (
+    <path
+      fill="currentColor"
+      d="M7 2c-3 0-5 5-4 9l5.5 1C11 9 11 2 7 2ZM3 12.5l5 1-.5 3c-3 1-5-1-4.5-4Zm14-6c3 0 5 5 4 9l-5.5 1C13 13 13 6.5 17 6.5ZM21 17l-5 1 .5 3c3 1 5-1 4.5-4Z"
+    />
+  ),
+  stay: (
+    <path
+      fill="currentColor"
+      d="M7 21c-1-3-3-5-5-8-1-2 1-3 2-2l3 3V5a1.2 1.2 0 0 1 2.4 0v6h1V3a1.2 1.2 0 0 1 2.4 0v8h1V4.5a1.2 1.2 0 0 1 2.4 0V12h1V7a1.2 1.2 0 0 1 2.4 0v7c0 3-2 5-3 7Z"
+    />
+  ),
+  guard: (
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      d="M12 1 3 5v6q0 7 9 12 9-5 9-12V5Zm0 3v16q6-4 6-9V7Z"
+    />
+  ),
+  attack: (
+    <path
+      fill="currentColor"
+      d="m2 2 5 1 6 6-3 3-7-6Zm20 0-1 5L8 18l1 2-2 1-1-2-3 3-2-2 3-3-2-1 1-2 3 1L17 3Zm-7 11 3 2 3-1 1 2-2 1 3 3-2 2-3-3-1 2-2-1 1-2-3-3Z"
+    />
+  ),
+  hold: (
+    <path
+      fill="currentColor"
+      d="M3 3h4v4h3V3h4v4h3V3h4v7l-3 2 1 7h2v3H3v-3h2l1-7-3-2Zm8 11v5h2v-5Z"
+      fillRule="evenodd"
+    />
+  ),
+  book: (
+    <>
+      <path
+        d="M2 5q5-2 10 2 5-4 10-2v14q-5-2-10 2-5-4-10-2Zm10 2v14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <path
+        fill="currentColor"
+        d="m7 7 1 4 2 1-2 1-1 4-1-4-2-1 2-1Zm8 3 5-2v2l-5 2Zm0 4 5-2v2l-5 2Z"
+      />
+    </>
+  ),
+};
+function Emblem({ mode }: { mode: keyof typeof emblems }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" width="19" height="19">
+      {emblems[mode]}
+    </svg>
+  );
+}
+export function PartyBar({ metrics, party, view, disabled }: Props) {
+  const [picked, set] = useState<number[]>([]);
+  const [book, openBook] = useState<number>();
+  const menu = useRef<HTMLDivElement>(null);
+  const visibleBook = book !== undefined && party.members[book]?.hp && !disabled ? book : undefined;
+  useEffect(() => {
+    if (visibleBook === undefined) {
+      openBook(undefined);
+      return;
+    }
+    const dismiss = (e: PointerEvent) => {
+      if (
+        e.target instanceof Element &&
+        !menu.current?.contains(e.target) &&
+        !e.target.closest('.adv-book-key')
+      )
+        openBook(undefined);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        openBook(undefined);
+        view.focusScene();
+      }
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    window.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('keydown', escape, true);
+    };
+  }, [visibleBook, view]);
+  const all = party.members.flatMap((m, i) => (m.hp && i !== party.active ? [i] : []));
+  const followers = all.filter((i) => party.members[i]!.order.mode === 'follow');
+  const selected = picked.filter((i) => all.includes(i));
+  const slots = selected.length ? selected : all;
+  const order = (mode: 'follow' | 'stay' | 'guard' | 'hold' | 'regroup') =>
+    view.direct({ kind: 'order', slots: mode === 'regroup' ? all : slots, order: { mode } });
+  const toggle = (i: number) =>
+    set(selected.includes(i) ? selected.filter((v) => v !== i) : [...selected, i]);
+  return (
+    <section className="adv-party" aria-label="Adventure party">
+      <div className="adv-members">
+        {party.members.map((h, i) => {
+          const active = i === party.active;
+          const recipients = active ? followers : [i];
+          const scope = active ? 'Followers only (' + followers.length + ')' : h.sheet.name;
+          const v = h.sheet.values;
+          const magic =
+            h.spells.length > 0 ||
+            v.preparedSpells.length > 0 ||
+            v.spellbook.length > 0 ||
+            v.knownSpells.length > 0 ||
+            (v.innateCasterLevel ?? 0) > 0 ||
+            v.classes.some((c) =>
+              ['wizard', 'cleric', 'bard', 'druid', 'sorcerer', 'paladin', 'ranger'].includes(
+                c.classId,
+              ),
+            );
+          const charges = h.spells.reduce((n, x) => n + x.remaining, 0);
+          return (
+            <div
+              key={h.sheet.id}
+              className={
+                'adv-member' +
+                (active ? ' leading' : selected.includes(i) ? ' ordered' : '') +
+                (h.hp ? '' : ' fallen')
+              }
+            >
+              <button
+                className="adv-control"
+                aria-pressed={active}
+                disabled={disabled || !h.hp}
+                title={h.sheet.name + ' · ' + career(h.sheet) + ' · ' + equipmentName(h.sheet)}
+                onClick={() => {
+                  view.direct({ kind: 'control', slot: i });
+                  set([]);
+                }}
+              >
+                <HeroPortrait hero={h.sheet} />
+                <span>
+                  <strong>
+                    {i + 1} · {h.sheet.name}
+                  </strong>
+                  <span className="adv-life">
+                    <i style={{ width: (100 * h.hp) / h.sheet.maximumHP + '%' }} />
+                    <b>
+                      {h.hp} / {h.sheet.maximumHP}
+                    </b>
+                  </span>
+                  <small>
+                    {!h.hp ? 'Fallen' : active ? 'Leading' : names[h.order.mode]}
+                    {h.hp > 0 &&
+                      (h.message &&
+                      (h.message === 'Path blocked' ||
+                        h.message === 'One-way passage' ||
+                        h.action !== 'S')
+                        ? ' · ' + h.message
+                        : h.target !== undefined
+                          ? ' · Fighting'
+                          : h.defending
+                            ? ' · Defending'
+                            : '')}
+                    {h.spells.length ? ' · ✦ ' + charges : ''}
+                  </small>
+                </span>
+              </button>
+              {!active && h.hp > 0 && (
+                <input
+                  type="checkbox"
+                  title="Include in orders"
+                  aria-label={'Select ' + h.sheet.name + ' for orders'}
+                  checked={selected.includes(i)}
+                  onChange={() => toggle(i)}
+                />
+              )}
+              {(party.members.length > 1 || magic) && (
+                <div
+                  className="adv-quick"
+                  role="group"
+                  aria-label={'Quick commands · ' + h.sheet.name}
+                >
+                  {party.members.length > 1 &&
+                    quickModes.map((mode) => (
+                      <button
+                        type="button"
+                        key={mode}
+                        data-order={mode}
+                        aria-label={names[mode] + ' · ' + scope}
+                        title={names[mode] + ' · ' + scope + ' — ' + hints[mode]}
+                        aria-pressed={active ? undefined : h.order.mode === mode}
+                        disabled={disabled || !h.hp || !recipients.length}
+                        onClick={() => {
+                          if (mode === 'attack')
+                            view.aim({
+                              kind: 'attack',
+                              slots: recipients,
+                              followersOf: active ? i : undefined,
+                            });
+                          else view.direct({ kind: 'order', slots: recipients, order: { mode } });
+                        }}
+                      >
+                        <Emblem mode={mode} />
+                      </button>
+                    ))}
+                  {magic && (
+                    <button
+                      type="button"
+                      className="adv-book-key"
+                      title={'Cast a spell · ' + h.sheet.name + ' · ' + charges + ' ready'}
+                      aria-label={'Spells · ' + h.sheet.name}
+                      aria-expanded={visibleBook === i}
+                      disabled={disabled || !h.hp}
+                      onClick={() => {
+                        view.cancelAim();
+                        openBook(visibleBook === i ? undefined : i);
+                      }}
+                    >
+                      <Emblem mode="book" />
+                    </button>
+                  )}
+                  {visibleBook === i && (
+                    <div
+                      className="adv-grimoire"
+                      ref={menu}
+                      role="group"
+                      aria-label={'Spells for ' + h.sheet.name}
+                    >
+                      <header>
+                        <strong>{h.sheet.name}</strong>
+                        <button aria-label="Close spellbook" onClick={() => {openBook(undefined); view.focusScene()}}>
+                          ×
+                        </button>
+                      </header>
+                      {!h.spells.length && (
+                        <p>
+                          {v.preparedSpells.length
+                            ? 'No prepared spell is supported in this adventure.'
+                            : 'No spells prepared. Prepare spells in the Character Editor before departure.'}
+                        </p>
+                      )}
+                      <SpellChoices
+                        party={party}
+                        view={view}
+                        caster={i}
+                        disabled={disabled}
+                        close={() => openBook(undefined)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {all.length > 0 && (
+        <div className="adv-direct">
+          <button onClick={() => set([])} aria-pressed={!selected.length}>
+            {selected.length ? 'All (' + all.length + ')' : 'All companions'}
+          </button>
+          {(['follow', 'stay', 'guard', 'hold'] as const).map((mode) => (
+            <button
+              key={mode}
+              disabled={disabled}
+              onClick={() => order(mode)}
+              title={
+                {
+                  follow: 'Follow me and fight within reach',
+                  stay: 'Stay here without attacking',
+                  guard: 'Protect the leader and intercept attackers',
+                  hold: 'Hold position and fight within reach',
+                }[mode]
+              }
+            >
+              {names[mode]}
+            </button>
+          ))}
+          <button disabled={disabled} onClick={() => view.aim({ kind: 'move', slots })}>
+            Move to…
+          </button>
+          <button disabled={disabled} onClick={() => view.aim({ kind: 'attack', slots })}>
+            Attack…
+          </button>
+          <button disabled={disabled} onClick={() => order('regroup')}>
+            Regroup ({keys.regroup})
+          </button>
+        </div>
+      )}
+      {metrics.aiming && (
+        <strong className="adv-aim">
+          {metrics.aiming === 'move' ? 'Click a floor destination' : 'Click an enemy'} · Esc to
+          cancel
+        </strong>
+      )}
+    </section>
+  );
+}
+function SpellChoices({
+  party,
+  view,
+  caster,
+  disabled,
+  close,
+}: Pick<Props, 'party' | 'view' | 'disabled'> & { caster: number; close?: () => void }) {
+  const h = party.members[caster]!;
+  return (
+    <>
+      {h.spells.map((sp, i) => {
+        const revive = sp.name === 'resurrection';
+        const eligible = party.members.flatMap((m, j) =>
+          !!m.hp !== revive && m.hp < m.sheet.maximumHP ? [j] : [],
+        );
+        return (
+          <div key={i}>
+            <span>
+              {sp.name} × {sp.remaining}
+            </span>{' '}
+            {sp.remaining > 0 &&
+              (sp.enemy ? (
+                <button
+                  disabled={disabled}
+                  onClick={() => {
+                    close?.();
+                    view.aim({ kind: 'cast', id: i, caster });
+                  }}
+                >
+                  Target enemy…
+                </button>
+              ) : eligible.length ? (
+                eligible.map((j) => (
+                  <button
+                    key={j}
+                    disabled={disabled}
+                    onClick={() => {
+                      close?.();
+                      view.direct({ kind: 'cast', spell: i, caster, target: j });
+                    }}
+                  >
+                    {revive ? 'Revive' : 'Heal'} {party.members[j]!.sheet.name.split(' ')[0]}
+                  </button>
+                ))
+              ) : (
+                <small>{revive ? 'No fallen allies' : 'Everyone is healthy'}</small>
+              ))}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+export function PartyPack({ metrics, party, view, disabled, type }: Props & { type?: number }) {
+  const h = party.members[party.active]!;
+  const use = (c: PartyCommand) => view.direct(c);
+  const target = (id: number, enemy: boolean, revive: boolean) =>
+    enemy ? (
+      <button disabled={disabled} onClick={() => view.aim({ kind: 'activate', id })}>
+        Target enemy…
+      </button>
+    ) : (
+      party.members.map(
+        (m, i) =>
+          !!m.hp !== revive && (
+            <button
+              key={i}
+              disabled={disabled || m.hp === m.sheet.maximumHP}
+              onClick={() => use({ kind: 'activate', thing: id, target: i })}
+            >
+              {revive ? 'Revive' : 'Heal'} {m.sheet.name.split(' ')[0]}
+            </button>
+          ),
+      )
+    );
+  if (type === undefined)
+    return (
+      <section className="adv-pack">
+        <strong>{equipmentName(h.sheet)}</strong>
+        <p>
+          {career(h.sheet)} · AC {metrics.armor} · Attack {h.sheet.attack >= 0 ? '+' : ''}
+          {h.sheet.attack}
+        </p>
+        <SpellChoices party={party} view={view} disabled={disabled} caster={party.active} />
+      </section>
+    );
+  const copies = metrics.pack.filter((i) => i.type === type);
+  const item = copies.find((i) => h.ring === i.thing) ?? copies.find((i) => i.charges) ?? copies[0];
+  if (type === 214 && !h.potions) return null;
+  return item ? (
+    <div className="adv-share">
+      {item.charges !== undefined && <small>{item.charges} charges</small>}
+      {item.equip && (
+        <button disabled={disabled} onClick={() => use({ kind: 'equip', thing: item.thing })}>
+          {h.ring === item.thing ? 'Remove' : 'Wear'}
+        </button>
+      )}
+      {!!item.charges && target(item.thing, ![362, 368].includes(item.type), item.type === 362)}
+      {party.members.map(
+        (m, i) =>
+          m !== h &&
+          m.hp > 0 && (
+            <button
+              key={i}
+              disabled={disabled || h.ring === item.thing || (type === 347 && h.fireRing)}
+              onClick={() => use({ kind: 'give', thing: item.thing, slot: i })}
+            >
+              Give to {m.sheet.name.split(' ')[0]}
+            </button>
+          ),
+      )}
+    </div>
+  ) : null;
+}

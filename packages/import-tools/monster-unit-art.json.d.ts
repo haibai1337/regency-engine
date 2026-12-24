@@ -1,0 +1,2 @@
+declare const data: { version: number; authoredFor: string; tool: string; date: string; classification: string; integration: string; assets: Array<{ icon: number; name: string; stem: string; nativeType: number; reference: string; nominal: string; original: string; id: string; file: string; width: number; height: number; sha256: string; referenceSha256: string; referenceRole: string }> };
+export = data;

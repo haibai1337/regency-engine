@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "classification": "Birthright 1.5 completion; historical military profiles remain in pc-units.json",
+  "provider": {
+    "eligibilityVersion": 2,
+    "classifications": [
+      { "regentId": "anuire-regent-017", "kind": "awnsheghlien" },
+      { "regentId": "anuire-regent-033", "kind": "awnsheghlien" },
+      { "regentId": "anuire-regent-051", "kind": "awnsheghlien" },
+      { "regentId": "anuire-regent-057", "kind": "awnsheghlien" }
+    ],
+    "bloodline": "Azrai",
+    "homeTerritoryOnly": true,
+    "seasonalTypeLimit": 1,
+    "standingTypeLimit": 2
+  },
+  "units": [
+    {
+      "icon": 25,
+      "nativeType": 33,
+      "name": "Harpies",
+      "formation": { "rows": 1, "columns": 1 },
+      "upkeepGB": 1,
+      "habitats": ["hills", "mountains", "swamp"],
+      "sourceLevel": 0,
+      "fortLevel": 0,
+      "sourceAvatar": "SCENES/ID33.AVA",
+      "artAttributes": 1074922624,
+      "animation": "MEDRTRES/C_HPY1S0.FLC",
+      "sound": "WAVE/20330.WAV",
+      "notes": "Aerie pact. Native mounted-opponent bonus; no new charm or military flight ability."
+    },
+    {
+      "icon": 28,
+      "nativeType": 32,
+      "name": "Hellhounds",
+      "formation": { "rows": 1, "columns": 6 },
+      "upkeepGB": 1,
+      "habitats": ["forest", "hills", "mountains"],
+      "sourceLevel": 3,
+      "fortLevel": 3,
+      "sourceAvatar": null,
+      "referenceAvatar": "SCENES/ID132.AVA",
+      "artAttributes": 1079124992,
+      "animation": "MEDRTRES/C_HEL1S0.FLC",
+      "sound": "WAVE/20580.WAV",
+      "notes": "Bound kennel: own source 3 and fort 3. Military definition uses native type 32 and its original army ratings; adventure fire attacks are not imported."
+    },
+    {
+      "icon": 29,
+      "nativeType": 29,
+      "name": "Wyverns",
+      "formation": { "rows": 1, "columns": 1 },
+      "upkeepGB": 2,
+      "habitats": ["hills", "mountains"],
+      "sourceLevel": 0,
+      "fortLevel": 0,
+      "sourceAvatar": null,
+      "referenceAvatar": "SCENES/ID139.AVA",
+      "artAttributes": 1091699840,
+      "animation": "MEDRTRES/C_WYV1S0.FLC",
+      "sound": "WAVE/20320.WAV",
+      "terrainSpeedExceptions": ["swamp", "mountains", "forest"],
+      "notes": "Eyrie pact. Tactical terrain-speed exceptions do not bypass strategic borders, mountain ranges, wards or passage rights."
+    }
+  ]
+}

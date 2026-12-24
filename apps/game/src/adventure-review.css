@@ -1,0 +1,237 @@
+.adventure-review .bf-header {
+  min-height: 82px;
+}
+.adventure-review .bf-toolbar {
+  flex-wrap: wrap;
+}
+.adventure-review .bf-toolbar button[aria-pressed='true'] {
+  color: #ffe3a0;
+  border-color: #e2bf70;
+  background: #574222;
+}
+.adventure-review .bf-sidebar {
+  width: 310px;
+  flex-basis: 310px;
+}
+.adventure-review .bf-sidebar h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.adv-recovery {
+  width: min(460px, 94vw);
+  max-height: 94dvh;
+  margin: auto;
+  padding: 28px 32px 32px;
+  text-align: center;
+  color: #eee4cc;
+  background: radial-gradient(ellipse at top, #493825, #28251c 55%, #1b2019);
+  border: 1px solid #d5b16b;
+  outline: 1px solid #987743;
+  outline-offset: -7px;
+  box-shadow: inset 0 0 24px #100b05aa, 0 16px 54px #000b;
+}
+.adv-recovery::backdrop {
+  background: #0c090580;
+}
+.adv-recovery canvas {
+  height: 72px;
+  max-width: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 4px #130e06);
+}
+.adv-recovery .bf-eyebrow {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: #e2bf7b;
+}
+.adv-recovery h2 {
+  margin: 6px 0 12px;
+  color: #ffe4ab;
+  font: normal 30px/1.2 Georgia, serif;
+  outline: none;
+}
+.adv-recovery p {
+  margin: 0 auto 22px;
+  font: 16px/1.45 Georgia, serif;
+}
+.adv-recovery p[role="alert"] {
+  color: #ffb89a;
+}
+.adv-recovery > div {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.adv-recovery button {
+  min-height: 42px;
+  font-size: 14px;
+}
+.adventure-review button.adv-complete {
+  background: linear-gradient(#f2d394, #c59c54);
+  color: #20180d;
+  border-color: #ffe0a2;
+  font-weight: 600;
+}
+.adventure-review button.adv-complete:hover {
+  background: #ffdea2;
+}
+.adventure-review button.adv-complete:focus-visible {
+  outline-color: #33210d;
+  outline-offset: -4px;
+}
+.adv-sidebar-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.adv-sidebar-tabs button[aria-pressed='true'] {
+  border-color: #d7b76b;
+  color: #ffe3a0;
+}
+.adv-pickups {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.adv-pickups button { text-align: left; color: #ffe3a0; }
+.adv-inventory p, .adv-inventory small, .adv-item-actions summary {
+  font: 13px/1.45 system-ui, sans-serif;
+}
+.adv-inventory-help { color: #d0c6aa; }
+.adv-inventory-notice { color: #f5d894; }
+.adv-inventory ul { list-style: none; margin: 0; padding: 0; }
+.adv-inventory li { padding: 12px 0; border-top: 1px solid #685b3c; }
+.adv-inventory li > strong { display: block; font: 15px/1.35 Georgia, serif; color: #f3dfb2; }
+.adv-inventory li > small { display: block; margin: 5px 0 7px; color: #e2d4b0; }
+.adv-item-actions { display: flex; align-items: flex-start; gap: 12px; }
+.adv-item-actions button { min-height: 34px; min-width: 62px; flex-shrink: 0; }
+.adv-item-actions details { padding-top: 6px; }
+.adv-item-actions summary { cursor: pointer; color: #dec98e; }
+.adv-item-actions details p { margin: 8px 0 0; }
+.adventure-review .adv-original-dialog {
+  border-bottom: 1px solid #685b3c;
+  padding-bottom: 14px;
+}
+.adventure-review .adv-original-dialog h2 {
+  color: #ead7aa;
+  font-size: 19px;
+  font-weight: normal;
+}
+.adventure-review .adv-original-dialog p {
+  font:
+    14px/1.6 Georgia,
+    serif;
+  color: #f2e7d1;
+}
+.adventure-review .adv-original-dialog .adv-tower-feedback,
+.adventure-review .adv-original-dialog .adv-tower-doors {
+  border-left: 2px solid #bd9757;
+  padding-left: 10px;
+  color: #efcf97;
+}
+.adventure-review .bf-orders p {
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+}
+.adv-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  color: #f5e4ba;
+  text-shadow: 0 1px 2px #000;
+  font:
+    20px Georgia,
+    serif;
+}
+.adv-camera-controls {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
+}
+.adv-camera-controls button {
+  min-height: 38px;
+  background: #292b1ef2;
+  box-shadow: 0 2px 6px #0008;
+}
+.adv-camera-controls button[aria-pressed='true'] { border-color: #e3c276; }
+.adventure-review .bf-canvas canvas {
+  outline: none;
+}
+.adventure-review .bf-canvas canvas:focus-visible {
+  outline: 2px solid #d6b66a;
+  outline-offset: -2px;
+}
+.adventure-review .adv-ended {
+  border-left: 2px solid #c19b52;
+  padding-left: 10px;
+  color: #f5d894;
+}
+.adventure-review .adv-details {
+  font:
+    12px/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.adventure-review .adv-details li {
+  margin-bottom: 9px;
+}
+.adv-campaign-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #20241b;
+}
+.adv-prepare {
+  position: absolute;
+  inset: 0;
+  padding: 48px;
+  background: #20241b;
+  color: #f2e7d1;
+  overflow: auto;
+}
+.adv-review-modal > .modal-header {
+  display: none;
+}
+.adv-review-modal > .modal-body {
+  padding: 0;
+}
+.adv-prepare p {
+  max-width: 650px;
+  font:
+    16px/1.6 Georgia,
+    serif;
+}
+.adv-prepare button {
+  margin: 16px 12px 0 0;
+}
+.adv-personal p {
+  font:
+    14px/1.45 system-ui,
+    sans-serif;
+}
+.adv-personal small {
+  font:
+    12px/1.4 system-ui,
+    sans-serif;
+  color: #d5c8a6;
+}
+@media (max-width: 1000px) {
+  .adventure-review .bf-sidebar {
+    width: 275px;
+    flex-basis: 275px;
+  }
+  .adventure-review .bf-header {
+    gap: 12px;
+  }
+}
+

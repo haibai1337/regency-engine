@@ -1,0 +1,932 @@
+.battlefield-review {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #161b15;
+  color: #eee4cc;
+  font-family: Georgia, 'Times New Roman', serif;
+  z-index: 1000;
+}
+.battlefield-review * {
+  box-sizing: border-box;
+}
+.bf-campaign-orders {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.bf-header {
+  min-height: 82px;
+  padding: 14px 22px;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1.3vw, 24px);
+  border-bottom: 1px solid #6b5a3a;
+  background: linear-gradient(110deg, #30291f, #1b211a 65%);
+}
+.bf-eyebrow {
+  color: #c5a46b;
+  font:
+    11px/1.4 system-ui,
+    sans-serif;
+  letter-spacing: 2px;
+}
+.bf-header h1 {
+  margin: 3px 0 0;
+  font-size: 25px;
+  font-weight: normal;
+  color: #f0dfb9;
+}
+.bf-source {
+  margin-left: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font:
+    12px system-ui,
+    sans-serif;
+  color: #b7b9a4;
+}
+.bf-source b {
+  color: #e5d5b0;
+  letter-spacing: 1.5px;
+}
+.battlefield-review button {
+  background: linear-gradient(#49402b, #302c20);
+  border: 1px solid #8e7850;
+  border-radius: 3px;
+  padding: 8px 12px;
+  color: #f2e6cb;
+  font:
+    13px/1.25 system-ui,
+    sans-serif;
+  cursor: pointer;
+  min-height: 34px;
+  box-shadow: 0 1px 2px #0008;
+}
+.battlefield-review button:hover {
+  background: #5c5037;
+  border-color: #c3a267;
+}
+.battlefield-review button:focus-visible,
+.battlefield-review canvas:focus-visible {
+  outline: 2px solid #eccd81;
+  outline-offset: -2px;
+}
+.battlefield-review button[aria-pressed='true'] {
+  background: #625235;
+}
+.bf-toolbar {
+  padding: 8px 18px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: #25291f;
+  border-bottom: 1px solid #6b5a3a;
+}
+.bf-toolbar label {
+  font:
+    13px system-ui,
+    sans-serif;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: auto;
+}
+.bf-toolbar input {
+  accent-color: #b89a5e;
+  width: 16px;
+  height: 16px;
+}
+.bf-toolbar kbd {
+  color: #c4b899;
+  background: #191e17;
+  padding: 1px 4px;
+  margin-left: 5px;
+  font-size: 11px;
+  border-radius: 2px;
+}
+.bf-toolbar-rule {
+  height: 27px;
+  width: 1px;
+  background: #62563c;
+  margin: 0 7px;
+}
+.bf-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.bf-scene {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.bf-canvas {
+  position: absolute;
+  inset: 0;
+}
+.bf-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.bf-scene-caption {
+  position: absolute;
+  bottom: 16px;
+  left: 18px;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #151b14db;
+  border-left: 2px solid #c4a169;
+  padding: 9px 13px;
+  text-shadow: 0 1px #000;
+}
+.bf-scene-caption b {
+  font-size: 16px;
+  font-weight: normal;
+}
+.bf-scene-caption span {
+  font:
+    11px system-ui,
+    sans-serif;
+  color: #d3ccb6;
+}
+.bf-sidebar {
+  width: 292px;
+  flex-shrink: 0;
+  padding: 17px 18px;
+  overflow-y: auto;
+  background: linear-gradient(100deg, #2d2e23, #25291f);
+  border-left: 1px solid #806a44;
+  font:
+    13px/1.45 system-ui,
+    sans-serif;
+}
+.bf-archer-controls label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 10px 0;
+}
+.bf-archer-controls select {
+  width: 100%;
+  padding: 6px;
+  color: #eee4cc;
+  background: #20261d;
+  border: 1px solid #8e7850;
+  font-size: 12px;
+}
+.bf-archer-controls input[type='range'] {
+  width: 100%;
+  accent-color: #c5a46b;
+}
+.bf-trial-status {
+  color: #e7cb8e;
+  font-size: 12px;
+}
+.bf-sidebar section {
+  padding: 0 0 15px;
+  margin-bottom: 13px;
+  border-bottom: 1px solid #534d37;
+}
+.bf-sidebar h2 {
+  margin: 0 0 8px;
+  font:
+    19px Georgia,
+    serif;
+  color: #e8d4a5;
+}
+.bf-sidebar p {
+  margin: 0 0 10px;
+  color: #d7d5c2;
+}
+.bf-controls,
+.bf-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px 8px;
+  margin: 8px 0 12px;
+}
+.bf-controls dt,
+.bf-metrics dt {
+  color: #b7bba6;
+}
+.bf-controls dd,
+.bf-metrics dd {
+  margin: 0;
+  text-align: right;
+  color: #f1e5cb;
+  font-variant-numeric: tabular-nums;
+}
+.bf-metrics {
+  grid-template-columns: 1fr;
+  gap: 1px;
+}
+.bf-metrics dd {
+  text-align: left;
+  margin-bottom: 6px;
+}
+.bf-sidebar small {
+  display: block;
+  color: #aeb49e;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.bf-selection {
+  min-height: 107px;
+}
+.bf-selection .bf-coordinates {
+  color: #e4c98d;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+.bf-identity {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.bf-profile-buttons {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0;
+}
+.bf-environment-select {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.bf-environment-select select {
+  width: 100%;
+  min-height: 34px;
+  background: #302e22;
+  color: #f1dfb4;
+  border: 1px solid #9a8653;
+  padding: 5px;
+}
+.bf-profile-buttons button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.bf-notes-toggle {
+  width: 100%;
+  text-align: left;
+}
+.bf-notes {
+  margin: 12px 0;
+  padding-left: 17px;
+  font-size: 11px;
+  color: #c5c7b5;
+}
+.bf-notes li {
+  margin-bottom: 10px;
+}
+.bf-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 7px 18px;
+  background: #171d16;
+  border-top: 1px solid #625437;
+  font:
+    11px system-ui,
+    sans-serif;
+  color: #b7bba6;
+}
+.bf-loading,
+.bf-error {
+  position: absolute;
+  top: 35%;
+  left: 10%;
+  right: 10%;
+  padding: 24px;
+  background: #22271ef2;
+  border: 1px solid #aa8f5b;
+  text-align: center;
+  font-size: 20px;
+}
+.bf-loading small {
+  display: block;
+  font:
+    13px system-ui,
+    sans-serif;
+  color: #c7c5b0;
+  margin-top: 12px;
+}
+.bf-error {
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.bf-dev-entry {
+  position: fixed;
+  bottom: 8px;
+  right: 10px;
+  z-index: 30;
+  color: #ddc995;
+  font:
+    11px system-ui,
+    sans-serif;
+  background: #191e17dd;
+  padding: 5px 9px;
+  border: 1px solid #77623f;
+}
+.bf-drag-box {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid #f5d078;
+  background: #f5d07822;
+}
+.bf-toolbar select {
+  color: #eee4cc;
+  background: #302c20;
+  border: 1px solid #8e7850;
+  padding: 8px;
+  font-size: 13px;
+  width: 112px;
+  flex: 0 0 112px;
+}
+.bf-toolbar button,
+.bf-toolbar label {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bf-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+}
+.bf-roster button {
+  display: block;
+  text-align: left;
+  padding: 6px 9px;
+}
+.bf-combat-roster,
+.bf-combat-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin: 8px 0;
+}
+.bf-combat-roster button {
+  display: block;
+  padding: 7px;
+  text-align: left;
+  border-color: #80b4c3;
+}
+.bf-combat-roster button.enemy {
+  border-color: #d17761;
+  background: #55382b;
+}
+.bf-combat-roster button[aria-pressed='true'] {
+  outline: 2px solid #ecd49c;
+  outline-offset: -3px;
+}
+.bf-combat-roster b {
+  float: right;
+}
+.bf-combat-roster small {
+  font-size: 11px;
+  margin-top: 3px;
+  min-height: 24px;
+}
+.bf-combat-actions button {
+  padding: 7px 5px;
+  justify-content: center;
+}
+.bf-combat-orders .bf-order-feedback {
+  min-height: 30px;
+  font-size: 13px;
+}
+.bf-combat-target {
+  font-weight: bold;
+  color: #ebd8ad;
+}
+.bf-combat-ai {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin: 10px 0;
+}
+.bf-combat-destinations summary,
+.bf-combat-events summary {
+  cursor: pointer;
+  padding: 6px 0;
+  color: #e3cb91;
+}
+.bf-combat-events ol {
+  padding-left: 18px;
+  font-size: 12px;
+}
+.bf-combat-events li {
+  margin: 7px 0;
+}
+.bf-combat-result {
+  border: 1px solid #a58c52;
+  padding: 8px;
+  margin-top: 10px;
+  background: #433d27;
+}
+.bf-roster button small {
+  margin-top: 2px;
+  color: #ded8c4;
+}
+.bf-cell-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  margin: 10px 0;
+}
+.bf-cell-grid button {
+  display: block;
+  padding: 4px;
+  min-height: 42px;
+}
+.bf-cell-grid button small {
+  font-size: 10px;
+  line-height: 12px;
+  overflow-wrap: normal;
+}
+.bf-cell-grid button.enemy {
+  background: #663e31;
+}
+.bf-cell-grid button.reserved {
+  border-color: #ecce71;
+}
+.bf-order-feedback {
+  color: #f1d793;
+  min-height: 40px;
+  margin: 8px 0;
+}
+.bf-orders .bf-preview {
+  color: #bce1ed;
+  margin: 5px 0;
+}
+.bf-orders > small {
+  margin-top: 8px;
+}
+.bf-sidebar .bf-camera-hint {
+  color: #bfc9b4;
+  font-size: 12px;
+}
+.battlefield-review button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (max-width: 1000px) {
+  .bf-sidebar {
+    width: 245px;
+    padding: 12px;
+  }
+  .bf-source {
+    display: none;
+  }
+  .bf-header button {
+    margin-left: auto;
+  }
+  .bf-toolbar {
+    flex-wrap: wrap;
+  }
+}
+
+.bf-unit-art fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.bf-unit-art h2, .bf-unit-art label, .bf-steps, .bf-pose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  margin-bottom: 7px;
+}
+.bf-unit-art select {
+  color: #f0dfb9;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px;
+  border: 1px solid #8e7850;
+  background: #191e17;
+  font: 13px system-ui, sans-serif;
+}
+.bf-unit-art label select { max-width: 145px; }
+.bf-livery { width: 24px; height: 17px; border-bottom: 5px solid; outline: 1px solid #948364; }
+.bf-steps input { flex: 1; min-width: 0; accent-color: #dfc086; }
+.bf-steps button { padding: 0 12px; font-size: 19px; }
+.bf-unit-art .bf-profile-buttons button { flex: 1; font-size: 13px; }
+.bf-unit-art .bf-unit-materials { gap: 4px; }
+.bf-unit-art .bf-unit-materials button { flex: 1 1 auto; padding: 6px 4px; }
+.bf-unit-art button[aria-pressed='true'] { background: #e2c48f; color: #261e13; }
+.bf-pose { font-variant-numeric: tabular-nums; color: #cec0a3; }
+.bf-pose button { padding: 3px 8px; min-height: 26px; }
+.bf-unit-art [role='status'] { color: #ead09a; font-size: 12px; }
+.bf-scene-caption { max-width: calc(100% - 36px); overflow-wrap: anywhere; }
+
+/* Roster combat keeps both armies and orders visible together at 1366 × 768. */
+.bf-battle-art { margin-right: auto; }
+.bf-battle-sidebar {
+  width: 356px;
+  padding: 14px;
+  scrollbar-gutter: stable;
+}
+.bf-roster-battle .home { --side: #a5d5ef; }
+.bf-roster-battle .away { --side: #f0ac91; }
+.bf-roster-battle h2, .bf-army-heading, .bf-army-submit,
+.bf-battle-sides label, .bf-battle-sides button > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bf-roster-battle h2 span {
+  margin-left: auto;
+  font: 12px system-ui, sans-serif;
+  color: #d3ccb6;
+}
+.bf-battle-sides, .bf-battle-commands, .bf-army-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.bf-battle-sides { margin: 4px 0 10px; }
+.bf-battle-sides label {
+  min-height: 32px;
+  color: var(--side);
+  cursor: pointer;
+}
+.bf-battle-sides label strong { margin-right: auto; }
+.bf-roster-battle input[type='checkbox'] {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: #dbb268;
+  cursor: pointer;
+}
+.bf-battle-sides button {
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding: 6px 8px;
+  border-color: #716244;
+  border-left: 3px solid var(--side);
+  background: #1d211c;
+}
+.bf-battle-sides button + button { margin-top: 5px; }
+.bf-battle-sides button[aria-pressed='true'] {
+  border-color: #efcf83;
+  background: #54442a;
+}
+.bf-battle-sides button > span:first-child { display: block; }
+.bf-battle-sides button > span:last-child {
+  gap: 4px;
+  margin-top: 3px;
+  color: var(--side);
+  font-size: 12px;
+}
+.bf-battle-sides button span span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin-left: auto;
+}
+.bf-battle-commands button { padding: 6px 8px; }
+.bf-fire-warning { display: block; margin-top: 8px; color: #ffb18e; }
+.bf-roster-battle .bf-order-feedback { min-height: 22px; margin: 8px 0 0; }
+.bf-unit-detail {
+  padding: 7px 0;
+  border-top: 1px solid #62563c;
+  color: #e1d8c2;
+  font-size: 12px;
+}
+.bf-unit-detail b { color: #f0d7a4; }
+.bf-roster-battle table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bf-roster-battle :is(th, td) {
+  padding: 4px;
+  text-align: right;
+  border-bottom: 1px solid #62563c;
+}
+.bf-roster-battle :is(th, td):first-child { text-align: left; }
+.bf-roster-battle .bf-camera-hint { margin-top: 7px; }
+.bf-armies {
+  width: min(940px, 96vw);
+  max-height: 94vh;
+  margin: auto;
+  padding: 20px;
+  border: 1px solid #b89a5e;
+  outline: 1px solid #655838;
+  outline-offset: -6px;
+  color: #eee4cc;
+  background: linear-gradient(120deg, #332d22, #20271e);
+  box-shadow: 0 12px 50px #000b;
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.bf-armies::backdrop { background: #0c100dd1; }
+.bf-army-heading h2 {
+  margin: 0 auto 0 0;
+  font-size: 24px;
+}
+.bf-armies p { margin: 8px 0 14px; }
+.bf-army-pair { gap: 14px; }
+.bf-armies fieldset {
+  min-width: 0;
+  padding: 8px 12px 2px;
+  margin: 0;
+  border: 1px solid #87704e;
+  background: #191d17a6;
+}
+.bf-armies legend {
+  color: var(--side);
+  padding: 0 6px;
+  font: 18px Georgia, serif;
+}
+.bf-army-slot, .bf-army-labels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 83px 55px;
+  align-items: center;
+  gap: 5px 9px;
+}
+.bf-army-labels { color: #d7c197; }
+.bf-army-slot {
+  border-bottom: 1px solid #534d37;
+  padding: 9px 0;
+}
+.bf-army-slot:last-child { border-bottom: none; }
+.bf-armies select, .bf-armies input[type='number'] {
+  font: 14px system-ui, sans-serif;
+  background: #141912;
+  border: 1px solid #82704e;
+  color: #f2e6cb;
+  padding: 5px;
+  height: 34px;
+  min-width: 0;
+  border-radius: 2px;
+  color-scheme: dark;
+}
+.bf-army-slot input[type='number'] { width: 56px; margin-right: 3px; }
+.bf-army-slot input[type='checkbox'] { justify-self: center; }
+.bf-army-stats {
+  min-height: 36px;
+  grid-column: 1 / -1;
+  color: #d1cfbc;
+}
+.bf-army-stats b { color: var(--side); }
+.bf-army-submit { margin-top: 16px; }
+.bf-army-submit label { margin-right: auto; color: #e3cb91; }
+.bf-army-submit input { width: 135px; margin-left: 6px; }
+.bf-army-submit span { color: #d1cfbc; }
+.bf-armies button[type='submit'], .bf-battle-commands:first-of-type button:first-child {
+  border-color: #dbb268;
+  background: linear-gradient(#826132, #533d22);
+}
+.bf-terrain-armies { width: min(1070px, 96vw); }
+/* Large campaign formations keep the action buttons visible as reserves scroll. */
+.bf-field-sidebar .bf-battle-sides {
+  max-height: min(315px, 39vh);
+  overflow: auto;
+  padding-right: 4px;
+  scrollbar-color: #9c8053 #222519;
+}
+.bf-field-sidebar .bf-battle-sides label {
+  position: sticky;
+  top: 0;
+  background: #2b2c21;
+  cursor: default;
+}
+.bf-field-sidebar .bf-unit-source {
+  display: block;
+  color: #dec5a1;
+  font-size: 12px;
+  line-height: 1.3;
+  margin: 3px 0;
+}
+.bf-field-sidebar .bf-orders ul { margin: 0; padding: 0; list-style: none; }
+.bf-field-sidebar .bf-orders li { padding: 6px 0; border-top: 1px solid #62563c; }
+.bf-deployment { width: min(1020px, 96vw); }
+.bf-deployment-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+}
+.bf-deployment-columns section {
+  max-height: 58vh;
+  padding-right: 9px;
+  overflow: auto;
+  scrollbar-color: #9c8053 #222519;
+}
+.bf-deployment-columns label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid #62563c;
+  padding: 8px 0;
+}
+.bf-deployment-columns label b { color: #f0d7a4; }
+.bf-deployment-columns label small { color: #d3ccb6; display: block; font-size: 12px; }
+.bf-deployment-columns h3 { margin: 6px 0 12px; font: 20px Georgia, serif; color: #efdaaa; }
+.bf-deployment-columns section:first-child select { flex: 0 0 230px; }
+.bf-deployment-columns fieldset { margin-bottom: 10px; }
+.bf-deployment-columns fieldset legend { font-size: 16px; }
+.bf-deployment .bf-army-submit span { margin-right: auto; }
+.bf-terrain-armies :is(.bf-army-slot, .bf-army-labels) {
+  grid-template-columns: minmax(0, 1fr) 83px 133px;
+}
+.bf-battlefield-choice {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 14px 0;
+  color: #e8d4a5;
+}
+.bf-battlefield-choice label {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+.bf-battlefield-choice select { width: auto; }
+.bf-battlefield-choice span { color: #d7d5c2; }
+
+.bf-terrain-orders {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 248px;
+  padding: 8px;
+  font: 12px/1.35 system-ui, sans-serif;
+  color: #eee4cc;
+  background: linear-gradient(130deg, #302a1ef5, #171d16ef);
+  border: 1px solid #9a8050;
+  box-shadow: 0 2px 6px #0006;
+}
+.bf-terrain-orders:not([open]) { width: auto; }
+.bf-terrain-orders summary {
+  cursor: pointer;
+  font: 16px Georgia, serif;
+  color: #efdaaa;
+}
+.bf-terrain-key {
+  display: flex;
+  justify-content: space-between;
+  margin: 5px 0;
+}
+.bf-terrain-key span:first-child, .bf-terrain-cells .away { color: #ffb59d; }
+.bf-terrain-key span:last-child, .bf-terrain-cells .home { color: #a4dffc; }
+.bf-terrain-cells {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+.bf-terrain-cells button {
+  display: grid;
+  grid-template-rows: 15px 16px 15px;
+  gap: 0;
+  padding: 0;
+  font-size: 11px;
+  background: #191d16;
+  border-color: #70634b;
+  justify-content: stretch;
+}
+.bf-terrain-cells button[data-selected='true'] { outline: 2px solid #ffe2a0; }
+.bf-terrain-cells button[data-reserved='true'] { outline: 1px dashed #f3cb7e; }
+.bf-terrain-cells button span { line-height: 15px; background: #4a5033; }
+.bf-terrain-cells [data-terrain='forest'] { background: #16513c; }
+.bf-terrain-cells [data-terrain='mountain'] { background: #605451; }
+.bf-terrain-cells [data-terrain='swamp'] { background: #4c4930; }
+.bf-terrain-cells [data-terrain='river'] { background: #256073; }
+.bf-terrain-cells [data-terrain='deep-water'] { background: #23395a; }
+.bf-terrain-cells button[data-blocked='true'] span { background: #502c24; }
+.bf-terrain-cells em { font-style: normal; margin-left: 1px; }
+.bf-cell-info {
+  margin-top: 6px;
+  min-height: 32px;
+  color: #ddd4c0;
+}
+.bf-cell-info div { color: #f1d793; }
+
+/* The activity reports share one scroll area above the right edge of the field. */
+.bf-field-reports {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+.bf-commanders, .bf-ai-plans {
+  width: 246px;
+  padding: 10px;
+  border: 1px solid #9a8050;
+  background: linear-gradient(130deg, #302a1ef5, #171d16f5);
+  box-shadow: 0 2px 6px #0006;
+  color: #eee4cc;
+  font: 13px/1.35 system-ui, sans-serif;
+}
+.bf-commanders:not([open]), .bf-ai-plans:not([open]) { width: auto; }
+.bf-commanders summary, .bf-officer-stats summary, .bf-ai-plans summary {
+  cursor: pointer;
+  color: #f0d7a4;
+  padding: 3px 0;
+}
+.bf-commanders > summary, .bf-officer-setup h3, .bf-ai-plans summary {
+  color: #efdaaa;
+  font: 17px Georgia, serif;
+}
+.bf-ai-plans section {
+  border-top: 1px solid #6b5a3a;
+  margin-top: 7px;
+  padding-top: 7px;
+}
+.bf-ai-plans .home strong { color: #a4dffc; }
+.bf-ai-plans .away strong { color: #ffb59d; }
+.bf-ai-plans p { margin: 4px 0 0; }
+.bf-plan-order { margin-top: 5px; color: #ddd4c0; overflow-wrap: anywhere; }
+.bf-plan-order b { color: #f0d7a4; text-transform: capitalize; }
+.bf-officer-setup h3 { margin: 10px 0 5px; }
+.bf-commanders select {
+  color-scheme: dark;
+  background: #141912;
+  color: #f2e6cb;
+  border: 1px solid #82704e;
+  border-radius: 2px;
+  margin: 6px 0 2px;
+  min-height: 34px;
+  padding: 4px;
+  font: 13px system-ui, sans-serif;
+}
+.bf-commanders button { width: 100%; margin-top: 6px; }
+.bf-commanders small { display: block; color: #d3ccb6; margin-top: 8px; font-size: 12px; }
+.bf-commanders p, .bf-officer-setup p { margin: 6px 0; line-height: 1.4; }
+.bf-commanders .bf-magic-reason { color: #f3cb7e; }
+.bf-officer-setup .bf-army-pair { margin-top: 12px; }
+.bf-officer-setup fieldset {
+  height: min(458px, 60vh);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-bottom: 12px;
+}
+.bf-officer-setup label {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  color: #e8d4a5;
+  margin-bottom: 6px;
+}
+.bf-officer-setup .bf-spell-count {
+  grid-template-columns: minmax(0, 1fr) 100px;
+}
+.bf-officer-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+}
+.bf-officer-name b, .bf-officer-result b { color: #f3da9f; }
+.bf-officer-name button { margin-left: auto; }
+.bf-officer-name img {
+  width: 46px;
+  height: 54px;
+  object-fit: cover;
+  border: 1px solid #9a8050;
+  box-shadow: 0 1px 4px #0006;
+}
+.bf-officer-stats ul { margin: 5px 0; padding-left: 18px; }
+.bf-officer-result {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid #62563c;
+}
+.bf-battle-sides button .bf-commander-tag {
+  color: #f3da9f;
+  font-size: 12px;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 840px) {
+  .bf-army-pair { grid-template-columns: 1fr; }
+  .bf-army-heading, .bf-army-submit, .bf-battlefield-choice { flex-wrap: wrap; }
+  .bf-battle-sidebar { width: 310px; }
+}

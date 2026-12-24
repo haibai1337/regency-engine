@@ -1,0 +1,167 @@
+dialog.modal.character-inventory-modal {
+  width: fit-content;
+  height: fit-content;
+  min-width: 0;
+  margin: auto;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 16px);
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #f4e3b5;
+  overflow: visible;
+}
+.modal.character-inventory-modal > .modal-header {
+  display: none;
+}
+.modal.character-inventory-modal > .modal-body {
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+}
+.modal.character-inventory-modal::backdrop {
+  background: #080b0de0;
+}
+.character-inventory-shell {
+  width: min(744px, calc((100dvh - 172px) * 392 / 348), calc(100vw - 24px));
+  font:
+    15px/1.3 Georgia,
+    'Times New Roman',
+    serif;
+}
+.inventory-magic-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.inventory-magic-toolbar button {
+  min-height: 30px;
+  padding: 4px 12px;
+  font: inherit;
+}
+.inventory-with-extension {
+  width: min(744px, calc((100dvh - 322px) * 392 / 348), calc(100vw - 24px));
+}
+.inventory-magic-extension {
+  max-height: 140px;
+  overflow-y: auto;
+  padding: 8px 12px;
+  margin-top: 6px;
+  border: 1px solid #937340;
+  background: #201a12;
+  color: #f1dfb9;
+}
+.inventory-magic-extension p {
+  font: inherit;
+  margin: 0 0 6px;
+}
+.character-inventory-panel {
+  position: relative;
+  aspect-ratio: 392 / 348;
+  background: center / 100% 100% no-repeat;
+  box-shadow: 0 12px 55px #000b;
+}
+.character-inventory-panel .status-text {
+  position: absolute;
+  pointer-events: none;
+}
+.character-inventory-panel .inventory-original-button {
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--inventory-normal) center / 100% 100% no-repeat;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.character-inventory-panel .inventory-original-button:not(:disabled):hover,
+.character-inventory-panel .inventory-original-button:not(:disabled):active,
+.character-inventory-panel .inventory-category[aria-pressed='true'] {
+  background-image: var(--inventory-active);
+  transform: none;
+}
+.character-inventory-modal .character-inventory-panel button:focus-visible,
+.character-inventory-modal .inventory-row:focus-visible {
+  outline: 2px solid #ffe39c;
+  outline-offset: 1px;
+}
+.inventory-original-button:disabled {
+  cursor: not-allowed;
+}
+.inventory-list {
+  position: absolute;
+}
+.inventory-row {
+  position: absolute;
+  width: 100%;
+  height: calc(20 / 119 * 100%);
+  cursor: pointer;
+}
+.inventory-item-icon,
+.inventory-item-icon:disabled,
+.inventory-hot-box,
+.inventory-hot-box:disabled {
+  position: absolute;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+.character-inventory-panel .inventory-item-icon {
+  left: calc(3 / 239 * 100%);
+  top: -5%;
+  width: calc(29 / 239 * 100%);
+  height: 100%;
+}
+.inventory-item-icon img {
+  position: absolute;
+  left: calc(3 / 29 * 100%);
+  top: 10%;
+  object-fit: contain;
+  max-width: none;
+}
+.inventory-caption {
+  display: grid;
+  gap: 3px;
+  margin-top: 9px;
+  color: #e4d1a7;
+}
+.inventory-feedback {
+  font: inherit;
+  color: #d5c097;
+  margin: 5px 0 0;
+  min-height: 38px;
+}
+.inventory-loading {
+  position: absolute;
+  top: 40%;
+  left: 32%;
+  right: 10%;
+  color: #f2d690;
+}
+@media (max-height: 580px) {
+  dialog.modal.character-inventory-modal {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .character-inventory-shell {
+    width: min(480px, calc(100vw - 24px));
+  }
+}
+
+.character-inventory-modal:has(.inventory-strategic-item) { overflow-y: auto; overflow-x: hidden; }
+.inventory-strategic-item { padding: 10px 12px; margin-top: 8px; background: #251e14; border: 1px solid #9d7949; font: 15px/1.35 Georgia, serif; }
+.inventory-strategic-item p { margin: 0 0 7px; }
+.inventory-transfer-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.inventory-transfer-controls select, .inventory-transfer-controls button { min-height: 34px; font-size: 15px; max-width: 100%; }
