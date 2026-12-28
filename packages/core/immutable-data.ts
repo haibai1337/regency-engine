@@ -14,6 +14,21 @@ export function freezeData<T>(value: T): T {
   return value;
 }
 export const isImmutableData = (value: object) => immutable.has(value);
+// Only this constructor can prove an append. A cloned or decoded array, even
+// one containing identical entries, has no such proof. Neither end is pinned.
+const appended = new WeakMap<object, WeakSet<object>>();
+export function appendFrozen<T>(prefix: readonly T[], tail: readonly T[]): T[] {
+  if (!immutable.has(prefix)) throw Error('Expected a deeply frozen journal prefix');
+  const result = [...prefix];
+  for (const entry of tail) result.push(freezeData(entry));
+  Object.freeze(result);
+  immutable.add(result);
+  appended.set(result, new WeakSet([prefix]));
+  return result;
+}
+export function isFrozenAppend(prefix: readonly unknown[], result: readonly unknown[]): boolean {
+  return prefix === result ? immutable.has(prefix) : appended.get(result)?.has(prefix) === true;
+}
 const lookups = new WeakMap<object, WeakMap<object, unknown>>();
 /** A lookup derived from a deeply frozen value, built once per value: it can never change, so
  * neither can the lookup. A mutable value yields undefined and the caller scans it as before. */

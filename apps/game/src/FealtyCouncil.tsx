@@ -1,100 +1,110 @@
-import { useState, type ReactNode } from 'react';
-import { fealtyTo, type Campaign, type Command, type Scenario } from '../../../packages/core';
+import { useState } from 'react';
+import { fealtyTo, type Command } from '../../../packages/core';
+import { domainName, LegacyPick, Quantity, useDraft, type LegacyPanelProps } from './LegacyPanel';
 
-export function FealtyCouncil({
-  state,
-  scenario,
-  order,
-}: {
-  state: Campaign;
-  scenario: Scenario;
-  order: (c: Command, label: string) => ReactNode;
-}) {
-  const [pledge, setPledge] = useState(0),
-    [gift, setGift] = useState(1);
-  const name = (id: string) => scenario.realms.find((r) => r.id === id)?.name ?? id;
-  const fealty = fealtyTo(state, state.playerRealm);
+export function FealtyCouncil({ state, scenario, onDraft }: LegacyPanelProps) {
+  const realm = state.playerRealm;
+  const fealty = fealtyTo(state, realm);
+  const [mode, setMode] = useState('pledge');
+  const [pledge, setPledge] = useState(fealty?.treaty.regencyPledge ?? 0);
+  const [gift, setGift] = useState(1);
+  const name = (id: string) => domainName(scenario, id);
   const subjects = state.treaties.filter(
     (t) =>
-      t.kind === 'vassal' &&
-      t.vassal &&
-      t.vassal !== state.playerRealm &&
-      (t.a === state.playerRealm || t.b === state.playerRealm),
+      t.kind === 'vassal' && t.vassal && t.vassal !== realm && (t.a === realm || t.b === realm),
   );
-  const obligations = (vassal: string, liege: string, pledged: number) => {
-    const outward = (state.tributes ?? [])
-      .filter((t) => t.payer === vassal && t.recipient === liege)
+  const tribute = (from: string, to: string) =>
+    (state.tributes ?? [])
+      .filter((t) => t.payer === from && t.recipient === to)
       .reduce((n, t) => n + t.amount, 0);
-    const inward = (state.tributes ?? [])
-      .filter((t) => t.payer === liege && t.recipient === vassal)
-      .reduce((n, t) => n + t.amount, 0);
-    return `${name(vassal)} → ${name(liege)}: ${pledged} RP and ${outward} GB/season; reverse GB tribute ${inward}.`;
-  };
+  const obligations = (vassal: string, liege: string, pledged = 0) => (
+    <p>
+      {name(vassal)} → {name(liege)} · {pledged} RP and {tribute(vassal, liege)} GB/season
+      {!!tribute(liege, vassal) && ' · In return ' + tribute(liege, vassal) + ' GB/season'}
+    </p>
+  );
+  const cmd: Command | undefined = !fealty
+    ? undefined
+    : mode === 'gift'
+      ? { type: 'DonateFealtyRegency', amount: gift }
+      : mode === 'leave'
+        ? { type: 'BreakTreaty', target: fealty.liege }
+        : { type: 'SetFealtyRegency', amount: pledge };
+  useDraft(
+    onDraft,
+    cmd,
+    fealty
+      ? (mode === 'gift'
+          ? 'Donate ' + gift + ' RP to '
+          : mode === 'leave'
+            ? 'Declare independence from '
+            : 'Set RP pledge to ') + name(fealty.liege)
+      : '',
+    fealty && mode === 'pledge' ? pledge + ' RP/season' : undefined,
+  );
+  const lieutenants = (state.characters ?? []).filter(
+    (c) => c.realmId === realm && c.role === 'lieutenant',
+  );
   return (
-    <section aria-label="Fealty and regency">
-      <h3>Fealty & regency</h3>
+    <>
       {fealty ? (
         <>
-          <p>{obligations(state.playerRealm, fealty.liege, fealty.treaty.regencyPledge ?? 0)}</p>
-          <p className="council-note">
-            RP donation and fixed seasonal pledge are HD compatibility controls. No native automatic
-            RP rate has been established. Zero cancels a pledge.
-          </p>
-          <label>
-            Seasonal RP pledge
-            <input
-              aria-label="Seasonal RP pledge"
-              type="number"
-              min="0"
-              max="65535"
+          <div className="legacy-band">
+            {obligations(realm, fealty.liege, fealty.treaty.regencyPledge)}
+          </div>
+          <LegacyPick
+            label="Fealty"
+            value={mode}
+            onChange={setMode}
+            items={[
+              { id: 'pledge', name: 'Seasonal RP pledge' },
+              { id: 'gift', name: 'Donate RP to liege' },
+              { id: 'leave', name: 'Declare independence' },
+            ]}
+          />
+          {mode === 'leave' ? (
+            <p>
+              Breaking your oath ends fealty and reciprocal tribute. Your former liege will take
+              offence.
+            </p>
+          ) : mode === 'gift' ? (
+            <Quantity label="RP donation" value={gift} min={1} max={65535} onChange={setGift} />
+          ) : (
+            <Quantity
+              label="RP/season · 0 cancels"
+              aria="Seasonal RP pledge"
               value={pledge}
-              onChange={(e) =>
-                setPledge(Math.max(0, Math.min(65535, Math.trunc(Number(e.target.value) || 0))))
-              }
+              max={65535}
+              onChange={setPledge}
             />
-          </label>
-          {order({ type: 'SetFealtyRegency', amount: pledge }, 'Set fealty RP pledge')}
-          <label>
-            RP donation
-            <input
-              aria-label="RP donation"
-              type="number"
-              min="1"
-              max="65535"
-              value={gift}
-              onChange={(e) =>
-                setGift(Math.max(1, Math.min(65535, Math.trunc(Number(e.target.value) || 1))))
-              }
-            />
-          </label>
-          {order({ type: 'DonateFealtyRegency', amount: gift }, 'Donate RP to liege')}
-          {order({ type: 'BreakTreaty', target: fealty.liege }, 'Declare independence')}
+          )}
         </>
       ) : (
-        <p>No overlord; no fealty RP obligation.</p>
+        <p>No liege. You can pledge or donate RP only as a vassal.</p>
       )}
-      {subjects.map((t) => {
-        const v = state.realms.find((r) => r.id === t.vassal)!;
-        return (
-          <p key={v.id}>
-            {obligations(v.id, state.playerRealm, t.regencyPledge ?? 0)}{' '}
-            {v.lieutenantOf
-              ? 'Regent joined as lieutenant; holdings transferred.'
-              : scenario.realms.find((r) => r.id === v.id)?.domainType === 'territorial'
-                ? 'Orders are available in this vassal’s own round slot; sovereignty and balances remain separate.'
-                : 'Non-landed fealty uses lieutenant assimilation.'}
-          </p>
-        );
-      })}
-      {(state.characters ?? [])
-        .filter((c) => c.realmId === state.playerRealm && c.role === 'lieutenant')
-        .map((c) => (
+      <h4>Vassals & lieutenants</h4>
+      <div className={'legacy-list' + (fealty ? ' legacy-short' : '')}>
+        {!subjects.length && !lieutenants.length && <p>No vassals or lieutenants in service.</p>}
+        {subjects.map((t) => {
+          const id = t.vassal!;
+          return (
+            <div key={id}>
+              {obligations(id, realm, t.regencyPledge)}
+              <p>
+                {state.realms.find((r) => r.id === id)?.lieutenantOf
+                  ? 'Holdings transferred.'
+                  : 'Landed vassals take orders in their own round, using their own funds.'}
+              </p>
+            </div>
+          );
+        })}
+        {lieutenants.map((c) => (
           <p key={c.id}>
-            {scenario.regents?.find((r) => r.id === c.regentId)?.name} · lieutenant from{' '}
-            {name(c.originRealm!)} · {c.salary ?? 0} GB/season. Lieutenant actions and dismissal
-            remain unavailable.
+            {scenario.regents?.find((r) => r.id === c.regentId)?.name ?? 'Lieutenant'}
+            {c.originRealm && ' · ' + name(c.originRealm)} · {c.salary ?? 0} GB/season
           </p>
         ))}
-    </section>
+      </div>
+    </>
   );
 }

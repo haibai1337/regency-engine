@@ -1,3 +1,5 @@
+import { isFrozenAppend } from './immutable-data';
+
 /** Difference between two plain-data values (objects, arrays, primitives, bigint). Parts that are
  * the same object, or hold equal data, are left out; `patchData` on data equal to `prev` yields
  * data equal to `next` and keeps every untouched part of `prev` by reference. */
@@ -14,7 +16,8 @@ export function diffData(prev: unknown, next: unknown): DataPatch | undefined {
   if (Array.isArray(next)) {
     const before = prev as unknown[],
       i: [number, DataPatch][] = [];
-    for (let k = 0; k < next.length; k++) {
+    const start = isFrozenAppend(before, next) ? before.length : 0;
+    for (let k = start; k < next.length; k++) {
       const d = k < before.length ? diffData(before[k], next[k]) : { v: next[k] };
       if (d) i.push([k, d]);
     }

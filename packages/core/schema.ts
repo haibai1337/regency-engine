@@ -732,6 +732,7 @@ export const campaignSchema = z.object({
   reports: z.array(reportSchema),
   log: z.array(logSchema),
   history: z.array(historySchema),
+  recentHistory: z.strictObject({ history: integer, log: integer, eventHistory: integer }).optional(),
   pendingEvents: z.array(
     z.object({ id: idSchema, realmId: idSchema, provinceId: idSchema, turn: integer }),
   ),
@@ -798,6 +799,18 @@ export const commerceOpening15Codec = z.strictObject({
 });
 export const courtActions15Codec = z.strictObject({
   version: z.literal(1),
+  checkpoint: z.strictObject({
+    version: z.literal(1),
+    seasonIndex: integer.min(2),
+    eventOffset: integer.positive(),
+    logOffset: integer,
+    characterRevision: integer,
+    projection: courtProjection15Codec,
+    evidence: z.array(courtEvent15Codec),
+    activated: z.array(z.enum(['campaignOpening', 'diplomacyOpening', 'fealtyOpening',
+      'maintenanceOpening', 'commerceOpening', 'politicsOpening', 'warfareOpening', 'outcomeOpening'])),
+    fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  }).optional(),
   outcomeOpening: z.strictObject({
     atEventIndex: integer,
     outcome: campaignSchema.shape.outcome,
@@ -885,6 +898,7 @@ export const courtActions15Codec = z.strictObject({
 });
 export type CourtActionsState15 = z.output<typeof courtActions15Codec>;
 export const birthright15CampaignCodec = campaignSchema.extend({
+  fullHistory15: z.literal(true).optional(),
   adventureHealth15: adventureHealth15Schema.optional(),
   adventureRun15: adventureRun15Schema.optional(),
   campaignOutcomes15: campaignOutcomes15Codec.optional(),

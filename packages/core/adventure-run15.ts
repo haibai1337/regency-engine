@@ -14,6 +14,7 @@ import { character35 } from './character-sheets';
 import { initializeStrategicItems15 } from './strategic-items15';
 import type { AdventureWorld } from './adventure-exploration';
 import { applyCourtAction15, previewDevelopmentOrder15, actionOpportunitySummary15 } from './court-actions15';
+import { courtEventCount15 } from './journal-sharing15';
 import { playerAuthorization15 } from './player-flow15';
 import { adventureSiteProblem15 } from './adventure-sites15';
 import { overlayFingerprint, sameJSONForm } from './overlay-fingerprint';
@@ -113,6 +114,10 @@ export function validateAdventureRun15(s: State) {
     new Set(sessions.map(a => a.orderId)).size !== sessions.length)
     throw Error('Adventure openings and Court action identities disagree.');
 
+  const court = s.courtActions15;
+  const events = court?.checkpoint?.evidence?.length
+    ? [...court.checkpoint.evidence, ...court.events]
+    : court?.events ?? [];
   const completed = new Set<number>();
   for (const session of sessions) {
     if (completed.has(session.version)) throw Error('Adventure was already completed.');
@@ -147,12 +152,12 @@ export function validateAdventureRun15(s: State) {
         throw Error('Adventure HP does not match its once-only Character Editor revision.');
     };
     if(initial.length && session.stage==='entered'){
-      const entry=s.courtActions15!.events.find(e=>e.request.kind==='commit' && e.request.orderId===session.orderId);
-      if(session.initialization?.editorRevision!==opening+initial.length || (entry?.characterRevision??0)!==opening)
+      const entry=events.find(e=>e.request.kind==='commit' && e.request.orderId===session.orderId);
+      if(!entry || session.initialization?.editorRevision!==opening+initial.length || (entry.characterRevision??0)!==opening)
         throw Error('First admission does not match its once-only HP initialization revision.');
       initial.forEach((m,i)=>verifyHP(m,opening+i,m.maximumHP));
     } else if(session.initialization) throw Error('Only confirmed first admission may initialize HP.');
-    const marks = s.courtActions15!.events.filter(e => e.request.kind === 'adventure-checkpoint' && e.request.orderId === session.orderId);
+    const marks = events.filter(e => e.request.kind === 'adventure-checkpoint' && e.request.orderId === session.orderId);
     for (const event of marks) {
       const m = event.request;
       if (m.kind !== 'adventure-checkpoint' || m.tick > state.tick || m.inputs > state.inputs.length) throw Error('Adventure checkpoint mark exceeds its replay.');
@@ -259,7 +264,7 @@ export function applyAdventureRun15(s: State, sc: Scenario, actor: string, b: Ch
     // budget transition end it without demanding an extra command or a renderer.
     if (c.kind === 'return') state = endSavedVisit(state, world);
     const checkpoint = exportEntrance(state);
-    n = applyCourtAction15(n, sc, b, `${pending.orderId}-checkpoint-${n.courtActions15!.events.length}`, {
+    n = applyCourtAction15(n, sc, b, `${pending.orderId}-checkpoint-${courtEventCount15(n)}`, {
       kind: 'adventure-checkpoint', authorization: a, orderId: pending.orderId,
       tick: state.tick, inputs: state.inputs.length, digest: overlayFingerprint(checkpoint),
     });

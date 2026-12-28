@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { HDControls15 } from './StrategicArt';
 import { SierraText } from './SierraText';
 import { loadInventoryArt, type InventoryArt } from './inventory-art';
 import { assetUrl, type OriginalAssets } from './original-assets';
@@ -14,7 +15,7 @@ export type SierraActionControl = {
 };
 
 /** MENUDATA DomainAction: 356×372, content (24,24), three 100×28 controls at y340.
- * Native art/font/palette; readable, scrollable HTML inside the recovered content region.
+ * Legacy uses native type. In 1.5 the title and labels share the body's HTML text renderer.
  * Callbacks belong to the existing command workflow, never to this presentation shell.
  */
 export function SierraActionFrame({
@@ -27,6 +28,7 @@ export function SierraActionFrame({
   error,
   selectedItemId,
   resources,
+  summary,
   testId = 'sierra-action-frame',
   buttons,
   contentKey,
@@ -40,11 +42,14 @@ export function SierraActionFrame({
   error?: string;
   selectedItemId?: number;
   resources?: ReactNode;
+  summary?: ReactNode;
   testId?: string;
   buttons?: readonly [SierraActionControl, SierraActionControl, SierraActionControl];
   contentKey?: string;
 }) {
   const [loaded, setLoaded] = useState<InventoryArt>();
+  const hd = useContext(HDControls15);
+  const needsArt = !hd || selectedItemId !== undefined;
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previous = document.activeElement;
@@ -59,6 +64,7 @@ export function SierraActionFrame({
     if (contentKey !== undefined) root.current?.focus({preventScroll:true});
   }, [contentKey]);
   useEffect(() => {
+    if (!needsArt) return;
     let active = true;
     void loadInventoryArt()
       .then((art) => {
@@ -68,7 +74,7 @@ export function SierraActionFrame({
     return () => {
       active = false;
     };
-  }, []);
+  }, [needsArt]);
   const selectedItem = loaded?.items.find((item) => item.itemId === selectedItemId);
   return (
     <div
@@ -79,7 +85,7 @@ export function SierraActionFrame({
       aria-label={title}
       style={
         {
-          backgroundImage: `url("${assetUrl(pack, 'UI/HELP_LG.PCX')}")`,
+          '--sierra-action-paper': `url("${assetUrl(pack, 'UI/HELP_LG.PCX')}")`,
           '--sierra-action-button': `url("${assetUrl(pack, 'UI/HLPBTNAA.PCX')}")`,
         } as CSSProperties
       }
@@ -92,7 +98,9 @@ export function SierraActionFrame({
         }
       }}
     >
-      {loaded ? (
+      {hd ? (
+        <h2 className="sierra-action-title">{title}</h2>
+      ) : loaded ? (
         <SierraText
           art={loaded.art}
           text={title}
@@ -124,6 +132,7 @@ export function SierraActionFrame({
         )}
         {children}
         </div>
+        {summary}
       </div>
       {(
         buttons ?? [
@@ -144,7 +153,9 @@ export function SierraActionFrame({
           aria-keyshortcuts={button.accessKey ? `Alt+${button.accessKey.toUpperCase()}` : undefined}
           style={{ left: `${((28 + index * 100) / 356) * 100}%` }}
         >
-          {loaded ? (
+          {hd ? (
+            <span>{button.label}</span>
+          ) : loaded ? (
             <SierraText
               art={loaded.art}
               text={button.label}

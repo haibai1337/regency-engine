@@ -20,6 +20,7 @@ import { incorporationProblem15, refreshTitlePermissions15 } from './fealty15';
 import { domainSurvives } from './domains';
 import { transferProvinceTitle } from './warfare';
 import { inspectContract15 } from './trade-magic15';
+import { findById } from './immutable-data';
 
 /** The existing diplomatic ownership rules, with the 1.5 suppression/frozen-entitlement guards. */
 export function diplomaticAssetProblem15(
@@ -31,17 +32,15 @@ export function diplomaticAssetProblem15(
   const owner = item.direction === 'offer' ? actor : target;
   if (item.kind !== 'province' && item.includeArmies !== undefined)
     return 'Stationed armies may accompany a province, never a holding-only offer.';
-  const p =
-    item.kind === 'province'
-      ? s.provinces.find((p) => p.id === item.id)
-      : s.provinces.find((p) => p.id === s.holdings.find((h) => h.id === item.id)?.provinceId);
+  const holding = item.kind === 'province' ? undefined : findById(s.holdings, item.id);
+  const p = findById(s.provinces, item.kind === 'province' ? item.id : holding?.provinceId);
   if (!p) return 'Choose an existing province or holding.';
   if (p.occupiedBy || p.contested || p.militaryContested)
     return 'Diplomatic assets must be in an uncontested, unoccupied province.';
   if (item.kind === 'province') {
     if (p.owner !== owner) return 'Only the current sovereign may offer this province.';
   } else {
-    const h = s.holdings.find((h) => h.id === item.id)!;
+    const h = holding!;
     if (
       h.realmId !== owner ||
       h.destroyed ||

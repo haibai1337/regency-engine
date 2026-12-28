@@ -1,6 +1,8 @@
 import {
   deserializeCampaign,
+  packCampaign,
   serializeCampaign,
+  unpackCampaign,
   type StoredCampaign,
   type Scenario,
 } from '../../../packages/core';
@@ -14,7 +16,10 @@ export const adventureTest = import.meta.env.DEV && typeof location !== 'undefin
 declare global {
   interface Window {
     regency?: {
-      storage: Pick<Storage, 'getItem' | 'setItem'>;
+      storage: Pick<Storage, 'getItem' | 'setItem'> & {
+        readCampaign(key: string, previous: boolean): Promise<string | null>;
+        writeCampaign(key: string, value: string): Promise<void>;
+      };
       repair(): void;
       fullscreen(): void;
       exit(): void;
@@ -91,12 +96,111 @@ export function persistSettings(settings: Settings) {
     JSON.stringify({ ...settings, soundtrackVersion: SOUNDTRACK_VERSION }),
   );
 }
-export function saveCampaign(state: StoredCampaign, automatic = false, validatedText?: string) {
-  storage().setItem(
-    slot(state.scenarioId, state.scenarioFingerprint, automatic),
-    validatedText ?? serializeCampaign(state),
-  );
-  if (adventureTest && !automatic) sessionStorage.setItem('birthright-hd.test-path', location.pathname);
+const database = 'birthright-hd.campaigns';
+const storeName = 'slots';
+// Remember only numeric revisions, never the history or the campaign payload.
+const inspected = new Map<string, number>();
+const recovered = new Map<string, number>();
+
+function openSlots() {
+  return new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(database, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(storeName);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+  });
+}
+
+// Each slot has a numeric head and two alternating blobs. Changing both keys in
+// one strict transaction preserves the last checkpoint without rewriting it.
+// A retry after recovery replaces the bad generation only if another tab has
+// not already advanced the head. No synchronous Web Storage mirror is written.
+async function browserSlot(key: string, previous: boolean, value?: string) {
+  const db = await openSlots();
+  try {
+    const { data, head } = await new Promise<{ data?: Blob; head: number }>((resolve, reject) => {
+      const tx = value === undefined
+        ? db.transaction(storeName)
+        : db.transaction(storeName, 'readwrite', { durability: 'strict' });
+      const store = tx.objectStore(storeName);
+      let head = 0, data: Blob | undefined, failure: unknown;
+      tx.oncomplete = () => resolve({ data, head });
+      tx.onabort = () => reject(failure ?? tx.error ?? Error('Campaign transaction was interrupted.'));
+      const pointer = store.get(key);
+      pointer.onsuccess = () => {
+        try {
+          head = pointer.result ?? 0;
+          if (!Number.isSafeInteger(head) || head < 0 || head > Number.MAX_SAFE_INTEGER - 2)
+            throw Error('Invalid campaign slot.');
+          if (value !== undefined) {
+            const next = head + (recovered.get(key) === head ? 2 : 1);
+            store.put(new Blob([value], { type: 'application/json' }), [key, next % 2]);
+            store.put(next, key);
+          } else if (head) {
+            const request = store.get([key, (head + Number(previous)) % 2]);
+            request.onsuccess = () => { data = request.result; };
+          }
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+    });
+    if (value !== undefined) {
+      recovered.delete(key);
+      return null;
+    }
+    if (!previous) inspected.set(key, head);
+    // Existing local saves are read only when this slot has no IndexedDB history.
+    if (!head && !previous) return localStorage.getItem(key);
+    if (!data && previous) return null;
+    if (!(data instanceof Blob)) throw Error('The saved campaign is damaged or incomplete.');
+    const text = await data.text();
+    if (previous && inspected.get(key) === head) recovered.set(key, head);
+    return text;
+  } finally { db.close(); }
+}
+
+export const browserCampaigns = {
+  readCampaign: (key: string, previous: boolean) => browserSlot(key, previous),
+  writeCampaign: async (key: string, value: string) => { await browserSlot(key, false, value); },
+};
+
+function campaignStore() {
+  return import.meta.env.MODE === 'engine' && window.regency ? window.regency.storage : browserCampaigns;
+}
+
+// Capture the submission order before any asynchronous packing or storage.
+// The caller observes its own failure. A failed operation does not poison retries.
+let pending = Promise.resolve();
+export function pendingCampaignWrites() {
+  return pending;
+}
+export function saveCampaign(
+  state: StoredCampaign,
+  automatic = false,
+  validatedText?: string | (() => Promise<string>),
+) {
+  const key = slot(state.scenarioId, state.scenarioFingerprint, automatic);
+  const operation = pending.then(async () => {
+    const text = typeof validatedText === 'function'
+      ? await validatedText()
+      : await packCampaign(validatedText ?? serializeCampaign(state));
+    if (adventureTest) {
+      sessionStorage.setItem(key, await unpackCampaign(text));
+      if (!automatic) sessionStorage.setItem('birthright-hd.test-path', location.pathname);
+      return;
+    }
+    try {
+      await campaignStore().writeCampaign(key, text);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'QuotaExceededError')
+        throw Error('Browser campaign storage is full. Free space or export the campaign file.', { cause: error });
+      throw error;
+    }
+  });
+  pending = operation.catch(() => {});
+  return operation;
 }
 function slot(id: string, fingerprint: string | undefined, automatic: boolean) {
   return fingerprint
@@ -105,13 +209,17 @@ function slot(id: string, fingerprint: string | undefined, automatic: boolean) {
       ? AUTO_KEY
       : SAVE_KEY;
 }
-export function readCampaign(scenario: Scenario, automatic = false) {
-  const raw = storage().getItem(slot(scenario.id, scenario.fingerprint, automatic));
+export async function readCampaign(scenario: Scenario, automatic = false, previous = false) {
+  await pendingCampaignWrites();
+  const key = slot(scenario.id, scenario.fingerprint, automatic);
+  const raw = adventureTest
+    ? (previous ? null : sessionStorage.getItem(key))
+    : await campaignStore().readCampaign(key, previous);
   if (!raw) throw new Error('No saved campaign in this slot.');
   return raw;
 }
-export function loadCampaign(scenario: Scenario, automatic = false) {
-  return deserializeCampaign(readCampaign(scenario, automatic), scenario);
+export async function loadCampaign(scenario: Scenario, automatic = false) {
+  return deserializeCampaign(await unpackCampaign(await readCampaign(scenario, automatic)), scenario);
 }
 export function downloadCampaign(state: StoredCampaign, validatedText?: string) {
   const blob = new Blob([validatedText ?? serializeCampaign(state)], { type: 'application/json' });

@@ -1,4 +1,4 @@
-.sierra15 .map-stack {
+:is(.sierra15,.legacy-game) .map-stack {
   position: absolute;
   z-index: 8;
   width: min(292px, calc(100% - 88px));
@@ -24,7 +24,7 @@
 .map-stack > header strong { display: block; font-size: 18px; }
 .map-stack > header span { font-size: 14px; }
 .map-stack-members { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #92643a #ecd199; }
-.sierra15 .map-stack-members button {
+:is(.sierra15,.legacy-game) .map-stack-members button {
   width: 100%;
   display: grid;
   grid-template-columns: 35px minmax(0, 1fr) auto;
@@ -46,9 +46,9 @@
 }
 .map-stack-members button .character-portrait { object-fit: cover; object-position: center 12%; }
 .map-stack-members button small { font: 14px Georgia, serif; text-transform: capitalize; }
-.sierra15 .map-stack-members button:enabled:hover { background: #fdf2d3ae; }
-.sierra15 .map-stack button:focus-visible { outline-offset: -3px; }
-.sierra15 .map-stack > p {
+:is(.sierra15,.legacy-game) .map-stack-members button:enabled:hover { background: #fdf2d3ae; }
+:is(.sierra15,.legacy-game) .map-stack button:focus-visible { outline-offset: -3px; }
+:is(.sierra15,.legacy-game) .map-stack > p {
   margin: 0;
   padding: 6px 10px;
   font: 14px/1.2 Georgia, serif;
@@ -58,12 +58,12 @@
   overflow: auto;
   flex: none;
 }
-.sierra15 .map-stack > p[role="alert"], .map-tooltip .march-blocked { color: #7a1f12; }
+:is(.sierra15,.legacy-game) .map-stack > p[role="alert"], .map-tooltip .march-blocked { color: #7a1f12; }
 .map-tooltip :is(.march-price,.march-blocked) { display: block; margin-top: 3px; font-size: 16px; }
 .map-tooltip .march-price { color: #225521; }
 .map-stack > footer { display: flex; padding: 5px; gap: 5px; }
-.sierra15 .map-stack > footer button,
-.sierra15 .map-stack > header button {
+:is(.sierra15,.legacy-game) .map-stack > footer button,
+:is(.sierra15,.legacy-game) .map-stack > header button {
   background: linear-gradient(#fde9bb, #d6aa66);
   border: 2px solid;
   border-color: #fff1c7 #724820 #583411 #f4d18c;
@@ -71,7 +71,7 @@
   color: #301b0c;
   font: bold 15px Georgia, serif;
 }
-.sierra15 .map-stack > footer button { flex: 1; }
-.sierra15 .map-stack > header button { flex: 0 0 32px; font-size: 20px; }
-.sierra15 .map-stack :is(header,footer) button:enabled:hover { filter: brightness(1.1); }
-.sierra15 .map-stack :is(header,footer) button:enabled:active { border-color: #583411 #f4d18c #fff1c7 #724820; }
+:is(.sierra15,.legacy-game) .map-stack > footer button { flex: 1; }
+:is(.sierra15,.legacy-game) .map-stack > header button { flex: 0 0 32px; font-size: 20px; }
+:is(.sierra15,.legacy-game) .map-stack :is(header,footer) button:enabled:hover { filter: brightness(1.1); }
+:is(.sierra15,.legacy-game) .map-stack :is(header,footer) button:enabled:active { border-color: #583411 #f4d18c #fff1c7 #724820; }

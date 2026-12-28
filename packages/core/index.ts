@@ -13,6 +13,7 @@ export * from './court-actions-state15';
 export * from './diplomacy-improve15';
 export * from './court-actions15';
 export * from './player-flow15';
+export { courtEventCount15 } from './journal-sharing15';
 export * from './campaign-outcomes15';
 export * from './maintenance-state15';
 export * from './maintenance15';

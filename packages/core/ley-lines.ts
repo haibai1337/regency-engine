@@ -45,6 +45,13 @@ export function legalProvincePath15(
 export function inspectLeyLine(state: Campaign, line: NonNullable<Campaign['leyLines']>[number]) {
   const a = state.holdings.find((h) => h.id === line.fromHoldingId),
     b = state.holdings.find((h) => h.id === line.toHoldingId);
+  return lineStatus(line, a, b);
+}
+function lineStatus(
+  line: NonNullable<Campaign['leyLines']>[number],
+  a: Campaign['holdings'][number] | undefined,
+  b: Campaign['holdings'][number] | undefined,
+) {
   if (line.status === 'destroyed' || !a || !b || a.destroyed || b.destroyed)
     return { status: 'destroyed' as const, reason: 'A source was destroyed' };
   if ([a, b].some((h) => h.realmId !== line.realmId || h.contested))
@@ -55,7 +62,11 @@ export function inspectLeyLine(state: Campaign, line: NonNullable<Campaign['leyL
   return { status: 'active' as const, reason: '' };
 }
 export function refreshLeyLines(state: Campaign) {
-  for (const l of state.leyLines ?? []) Object.assign(l, inspectLeyLine(state, l));
+  if (!state.leyLines?.length) return;
+  const holdings = new Map<string, Campaign['holdings'][number]>();
+  for (const h of state.holdings) if (!holdings.has(h.id)) holdings.set(h.id, h);
+  for (const l of state.leyLines)
+    Object.assign(l, lineStatus(l, holdings.get(l.fromHoldingId), holdings.get(l.toHoldingId)));
 }
 export function availableSource(state: Campaign, realmId: string, provinceId: string): number {
   const local = state.holdings.filter(

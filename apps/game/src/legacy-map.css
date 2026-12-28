@@ -1,0 +1,162 @@
+.legacy-game .classic-map-area .map-presentation {
+  border: 2px ridge #c39c52;
+  background:
+    linear-gradient(#2c1809a8, #130b04b8),
+    var(--hd-leather) 50% / 230px,
+    #301f12;
+  box-shadow: 0 2px 6px #1a1008ab;
+}
+.legacy-game .map-presentation button {
+  color: #ffebbf;
+  min-height: 31px;
+  padding: 4px 10px;
+  font:
+    15px/1.1 Georgia,
+    serif;
+}
+.legacy-game .map-presentation button[aria-pressed='true'] {
+  border-color: #9c7943 #f8d68e #eed092 #a17b40;
+  color: #2b1807;
+  background: linear-gradient(#dbb87b, #f8dda6);
+  box-shadow: inset 1px 1px 2px #40220d6e;
+}
+.legacy-game .classic-map-area .map-tools {
+  top: 12px;
+  bottom: auto;
+  right: 12px;
+  background: linear-gradient(90deg, #c19a5c, #f8dfad 45%, #e3b977);
+}
+.legacy-game .classic-map-area .map-tools button {
+  color: #381e09;
+  background: linear-gradient(#fff0cc, #dbb273);
+  border: 2px solid;
+  border-color: #ffecbf #8c5729 #79471c #f6d79e;
+  box-shadow: none;
+  text-shadow: none;
+}
+.legacy-game .map-tools button {
+  width: 40px;
+  height: 40px;
+}
+.legacy-game .classic-map-area .map-tools button:hover:enabled {
+  filter: brightness(1.11);
+}
+.legacy-game .classic-map-area .map-tools button:active:enabled {
+  border-color: #79471c #f6d79e #ffecbf #8c5729;
+}
+.legacy-game .map-tools button svg {
+  width: 21px;
+  height: 21px;
+}
+.legacy-game .classic-map-area .map-tooltip {
+  left: 12px;
+  bottom: 12px;
+  max-width: min(390px, calc(100% - 88px));
+  padding: 8px 13px;
+  overflow-wrap: anywhere;
+  background:
+    linear-gradient(#ffecc4d9, #ffedc8da),
+    var(--hd-parchment) center/cover,
+    #edce93;
+  font:
+    18px/1.1 Georgia,
+    serif;
+}
+.legacy-game .classic-map-area .map-tooltip strong {
+  font-weight: bold;
+}
+.legacy-game .classic-map-area .map-tooltip span {
+  color: #37210e;
+  font:
+    15px/1.15 Georgia,
+    serif;
+}
+/* Keep the hover plate opposite the moving roster, never under a menu. */
+.legacy-game .map-wrap:has(.stack-left, .legacy-province-menu) .map-tooltip {
+  right: 66px;
+  left: auto;
+}
+.legacy-game .map-wrap:has(.map-stack) .map-tooltip {
+  /* Half the roster can extend across the map midpoint. Reserve the tool strip too. */
+  max-width: clamp(185px, calc(50% - 223px), 360px);
+}
+.legacy-game .map-wrap .map-stack {
+  left: 14px;
+  top: 66px;
+  width: min(294px, calc(100% - 86px));
+  max-height: min(464px, calc(100% - 90px));
+}
+.legacy-game .map-stack > :is(header, footer) {
+  flex-shrink: 0;
+}
+.legacy-game .map-stack > footer button,
+.legacy-game .map-stack > header button {
+  min-height: 30px;
+  padding: 2px 4px;
+}
+.legacy-game .map-stack-members button {
+  color: #311a0f;
+  font:
+    15px/1.12 Georgia,
+    serif;
+}
+.legacy-province-body,
+.legacy-march-prices {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #92643a #ecd199;
+}
+.legacy-province-body > :is(div, span) {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+}
+.legacy-game .legacy-province-body button,
+.legacy-game .legacy-march-prices button {
+  display: grid;
+  width: 100%;
+  min-height: 31px;
+  padding: 5px 10px;
+  background: #fff4d373;
+  color: #392108;
+  font:
+    15px/1.2 Georgia,
+    serif;
+  text-align: left;
+  border: 1px solid;
+  border-color: #fff0c1 #b79358 #946533 #f6dda4;
+  gap: 4px;
+}
+.legacy-march-prices {
+  max-height: 128px;
+  flex: 0 0 auto;
+  border-top: 1px solid #977545;
+}
+.legacy-game .legacy-march-prices button {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.legacy-game .legacy-province-body button:hover,
+.legacy-game .legacy-march-prices button:hover {
+  background: #ffedbc;
+  color: #702c11;
+}
+.legacy-march-confirm footer {
+  display: flex;
+  gap: 12px;
+  margin-top: 16px;
+}
+.legacy-march-confirm footer button {
+  flex: 1;
+}
+@media (max-height: 690px) {
+  .legacy-game .map-presentation button {
+    min-height: 28px;
+  }
+  .legacy-game .map-tools button {
+    width: 36px;
+    height: 36px;
+  }
+  .legacy-march-prices {
+    max-height: 96px;
+  }
+}

@@ -1,17 +1,18 @@
 import { rulingRegent } from './regents';
 import type { Campaign, Command, Scenario } from './schema';
-import { armyPower, forecast, relation, treatyAcceptance } from './selectors';
+import { armyPower, forecast, relationsFor, treatyAcceptance } from './selectors';
 import { validateCommand } from './validation';
 import { compareIds } from './order';
 import { provinceController } from './domains';
 import { mayInvade } from './warfare';
-import { domainActionQuote, holdingInfluence, usesPCDomainActions } from './domain-actions';
+import { domainActionQuote, usesPCDomainActions } from './domain-actions';
 import { commandCost } from './validation';
-import { tradeProblem } from './trade';
+import { tradePlanner } from './trade';
+import { findById } from './immutable-data';
 import { magicProblem, hasMagicEffect } from './realm-magic';
 import { availableSource, leyLineProblem } from './ley-lines';
 import { isTrueWizard } from './bloodlines';
-import { usesPCStrategy, recruitmentProblem, monsterEncounter } from './military';
+import { usesPCStrategy, recruitmentPlanner, monsterEncounter } from './military';
 import { diplomacyProblem } from './diplomacy';
 import { assertLegacyDomainRules } from './domain-rules';
 export interface AIPlan {
@@ -55,6 +56,13 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
     }
     return null;
   }
+  const relations = relationsFor(state.treaties, actor);
+  const provinces = new Map(state.provinces.map(p => [p.id, p]));
+  const localArmies = new Map<string, Campaign['armies']>();
+  for (const army of state.armies) {
+    if (!localArmies.has(army.provinceId)) localArmies.set(army.provinceId, []);
+    localArmies.get(army.provinceId)!.push(army);
+  }
   if (state.pendingEvents.some((e) => e.realmId === actor))
     candidates.push({
       command: { type: 'ResolveEvent', choice: realm.treasury >= 4 ? 'relief' : 'decline' },
@@ -65,11 +73,16 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
       (h) => h.realmId === actor && h.contested && !h.destroyed,
     ))
       candidates.push({ command: { type: 'ImproveHolding', holdingId: h.id }, reason: 'holding' });
-    for (const h of state.holdings.filter((h) => h.realmId !== actor && !h.destroyed)) {
-      if (
-        holdingInfluence(state, h.provinceId, actor) >= 0 &&
-        relation(state, actor, h.realmId)?.kind === 'war'
-      )
+    // Exactly holdingInfluence >= 0: a surviving level-zero holding qualifies,
+    // while a fort must have positive level. Keep the original target iteration order.
+    const influence = new Set<string>();
+    for (const h of state.holdings)
+      if (h.realmId === actor && !h.destroyed && h.level >= 0) influence.add(h.provinceId);
+    for (const f of state.fortifications ?? [])
+      if (f.realmId === actor && f.level > 0) influence.add(f.provinceId);
+    for (const h of state.holdings) {
+      if (h.realmId !== actor && !h.destroyed && influence.has(h.provinceId) &&
+          relations.get(h.realmId)?.kind === 'war')
         candidates.push({
           command: { type: 'ContestHolding', holdingId: h.id },
           reason: 'contest',
@@ -95,18 +108,18 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
     candidates.push({ command: { type: 'InvestProvince', provinceId: p.id }, reason: 'invest' });
   for (const army of armies) {
     // Keep the necessary garrison in place; advanced siege strategy belongs to M1D.
-    if (state.provinces.some((p) => p.id === army.provinceId && p.occupiedBy === actor)) continue;
-    const here = scenario.provinces.find((p) => p.id === army.provinceId);
+    if (provinces.get(army.provinceId)?.occupiedBy === actor) continue;
+    const here = findById(scenario.provinces, army.provinceId);
     for (const next of [...(here?.adjacent ?? [])].sort()) {
-      const province = state.provinces.find((p) => p.id === next);
+      const province = provinces.get(next);
       if (!province) continue;
       if (
         provinceController(province) !== actor &&
         (province.owner === actor || mayInvade(state, actor, provinceController(province)))
       ) {
         const defense =
-          state.armies
-            .filter((a) => a.provinceId === next && a.realmId !== actor)
+          (localArmies.get(next) ?? [])
+            .filter((a) => a.realmId !== actor)
             .reduce((n, a) => n + armyPower(a, scenario), 0) +
           province.level +
           province.fort * 3 +
@@ -118,14 +131,11 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
           });
       }
       if (provinceController(province) === actor) {
-        const threatened = scenario.provinces
-          .find((p) => p.id === next)
+        const threatened = findById(scenario.provinces, next)
           ?.adjacent.some((id) =>
-            state.armies.some(
-              (a) => a.provinceId === id && relation(state, actor, a.realmId)?.kind === 'war',
-            ),
+            localArmies.get(id)?.some(a => relations.get(a.realmId)?.kind === 'war'),
           );
-        if (threatened && !state.armies.some((a) => a.provinceId === next && a.realmId === actor))
+        if (threatened && !localArmies.get(next)?.some((a) => a.realmId === actor))
           candidates.push({
             command: { type: 'MoveArmy', armyId: army.id, destination: next },
             reason: 'defend',
@@ -134,7 +144,8 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
     }
   }
   const units = armies.reduce((n, a) => n + a.units.length, 0);
-  const budget = forecast(state, scenario, actor);
+  let net: number | undefined;
+  const budget = () => (net ??= forecast(state, scenario, actor).net);
   if (usesPCDomainActions(scenario)) {
     for (const h of state.holdings.filter(
       (h) =>
@@ -198,18 +209,12 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
     realm.treasury >= 2 &&
     state.provinces.some((p) => tradeOwners.has(p.owner))
   ) {
+    let destinationFor: ReturnType<typeof tradePlanner> | undefined;
     for (const h of state.holdings.filter(
       (h) => h.realmId === actor && h.type === 'guild' && !h.contested && !h.destroyed,
     )) {
-      const destination = scenario.provinces.find(
-        (p) =>
-          tradeOwners.has(state.provinces.find((d) => d.id === p.id)!.owner) &&
-          !tradeProblem(state, scenario, actor, {
-            type: 'CreateTradeRoute',
-            guildId: h.id,
-            destination: p.id,
-          }),
-      );
+      destinationFor ??= tradePlanner(state, scenario, actor, tradeOwners);
+      const destination = destinationFor(h.id);
       if (destination)
         candidates.push({
           command: { type: 'CreateTradeRoute', guildId: h.id, destination: destination.id },
@@ -218,36 +223,24 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
       if (destination) break;
     }
   }
-  if (units < owned.length + 2 && realm.treasury >= 6 && budget.net >= 0) {
+  if (units < owned.length + 2 && realm.treasury >= 6 && budget() >= 0) {
+    const borders = (id: string) => Number(findById(scenario.provinces, id)
+      ?.adjacent.some(next => provinces.get(next)?.owner !== actor));
     const border = [...owned].sort(
       (a, b) =>
-        Number(
-          scenario.provinces
-            .find((p) => p.id === b.id)
-            ?.adjacent.some((id) => state.provinces.find((n) => n.id === id)?.owner !== actor),
-        ) -
-          Number(
-            scenario.provinces
-              .find((p) => p.id === a.id)
-              ?.adjacent.some((id) => state.provinces.find((n) => n.id === id)?.owner !== actor),
-          ) || compareIds(a.id, b.id),
+        borders(b.id) - borders(a.id) || compareIds(a.id, b.id),
     );
+    // Ranking and the budget are independent of the province. The first locally
+    // legal unit in this ordering is the same winner as sorting the legal subset.
+    const ranked = usesPCStrategy(scenario)
+      ? scenario.units
+          .filter((u) => u.pc && u.recruitable && u.upkeep <= Math.max(1, budget()))
+          .sort((a, b) => b.power / Math.max(1, b.cost + b.upkeep) -
+            a.power / Math.max(1, a.cost + a.upkeep) || a.id.localeCompare(b.id))
+      : [];
+    const canRecruit = recruitmentPlanner(state, scenario, actor);
     for (const p of border) {
-      const native = usesPCStrategy(scenario)
-        ? scenario.units
-            .filter(
-              (u) =>
-                u.pc &&
-                u.recruitable &&
-                u.upkeep <= Math.max(1, budget.net) &&
-                !recruitmentProblem(state, scenario, actor, p.id, u.id),
-            )
-            .sort(
-              (a, b) =>
-                b.power / Math.max(1, b.cost + b.upkeep) -
-                  a.power / Math.max(1, a.cost + a.upkeep) || a.id.localeCompare(b.id),
-            )[0]
-        : undefined;
+      const native = ranked.find((u) => canRecruit(p.id, u.id));
       if (usesPCStrategy(scenario) && !native) continue;
       candidates.push({
         command: {
@@ -267,7 +260,7 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
     for (const other of state.realms
       .filter((r) => r.id !== actor && !r.eliminated && r.controller !== 'passive')
       .sort((a, b) => compareIds(a.id, b.id))) {
-      const current = relation(state, actor, other.id);
+      const current = relations.get(other.id);
       if (usesPCStrategy(scenario) && current?.kind === 'vassal') continue;
       const kind =
         current?.kind === 'war'
@@ -324,7 +317,7 @@ export function planNextAI(state: Campaign, scenario: Scenario, actor: string, p
       if (
         !['relief', 'invest', 'defend'].includes(p.reason) &&
         cost.gold > 0 &&
-        realm.treasury - cost.gold < Math.max(0, -budget.net)
+        realm.treasury - cost.gold < Math.max(0, -budget())
       )
         return false;
       const quote = usesPCDomainActions(scenario)

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   characterEdit,
   actionOpportunitySummary15,
+  courtEventCount15,
   diplomaticReaction,
   diplomaticImprovementProblem15,
   fealtyTo,
@@ -363,7 +364,7 @@ export function Diplomacy15Panel(props: Props) {
     if (!quoted || !reviewCurrent || !quoted.quote.funded || busy || submitting.current || active)
       return;
     submitting.current = true;
-    const id = `player-order-${s.turn}-${s.courtActions15!.events.length}`;
+    const id = `player-order-${s.turn}-${courtEventCount15(s)}`;
     setWatchedId(id);
     props.onConfirmed(id);
     onError('');

@@ -20,6 +20,18 @@ export function domainFocus(
     ''
   );
 }
+/** First matching treaty for one read-only pass over many targets. The Legacy
+ * scheduler mutates its world between decisions, so never cache this across calls. */
+export function relationsFor<T extends { a: string; b: string }>(treaties: readonly T[], actor: string): ReadonlyMap<string, T> {
+  const cached = frozenLookup(treaties, treatyPairs);
+  if (cached) return (cached.get(actor) as ReadonlyMap<string, T> | undefined) ?? new Map();
+  const first = new Map<string, T>();
+  for (const t of treaties) {
+    const other = t.a === actor ? t.b : t.b === actor ? t.a : undefined;
+    if (other !== undefined && !first.has(other)) first.set(other, t);
+  }
+  return first;
+}
 export function relation<T extends { a: string; b: string }>(
   state: { treaties: readonly T[] },
   a: string,

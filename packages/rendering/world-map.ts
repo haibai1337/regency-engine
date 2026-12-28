@@ -431,6 +431,16 @@ export class WorldMap {
       this.host.addEventListener('wheel', this.wheel, { passive: false });
       let viewportWidth = this.host.clientWidth,
         viewportHeight = this.host.clientHeight;
+      // Maintenance can give way to the wider Actions map while assets are
+      // loading, before the observer is registered. Size the first frame too.
+      if (viewportWidth && viewportHeight &&
+          (app.screen.width !== viewportWidth || app.screen.height !== viewportHeight)) {
+        app.renderer.resize(viewportWidth, viewportHeight);
+        if (this.ocean) {
+          this.ocean.width = viewportWidth;
+          this.ocean.height = viewportHeight;
+        }
+      }
       this.observer = new ResizeObserver(() => {
         if (viewportWidth === this.host.clientWidth && viewportHeight === this.host.clientHeight)
           return;

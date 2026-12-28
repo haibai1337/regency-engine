@@ -13,7 +13,7 @@ import {
 } from './military';
 import { allied, mayEnter, mayInvade, resolveMarch, refreshOccupations, marchDefenders } from './warfare';
 import { autoResolve } from './combat';
-import { provinceController, fortLevel } from './domains';
+import { provinceController } from './domains';
 import { goldFromLegacyGB, goldUnits, regencyPoints } from './quantities';
 import { militaryDue15 } from './military-payment15';
 import { regencyResources15 } from './regency15';
@@ -585,8 +585,7 @@ export function executeMilitary15(
   if (action.kind === 'besiege')
     log('fort.siege-started', { province: from!, fort: action.fortId });
   syncStackCharacters(s);
-  refreshOccupations(s, sc);
-  if (s.fortifications) for (const p of s.provinces) p.fort = fortLevel(s, p);
+  refreshOccupations(s, sc, true);
   cp.military.reports.push({
     id: eventId,
     realmId: actor,
@@ -707,8 +706,7 @@ export function executeController15(
     origin: 'controller',
   });
   syncStackCharacters(s);
-  refreshOccupations(s, sc);
-  if (s.fortifications) for (const p of s.provinces) p.fort = fortLevel(s, p);
+  refreshOccupations(s, sc, true);
   cp.military.reports.push({
     id: eventId,
     realmId: r.realmId,

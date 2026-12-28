@@ -1222,6 +1222,7 @@
 }
 .council-report-parchment {
   position: relative;
+  background-image: var(--report-paper);
   width: 55.625%;
   height: 77.5%;
   min-width: 0;

@@ -2,10 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   characterActor35,
   characterEdit,
+  courtEventCount15,
   extensionResponseGroups15,
   formatGold,
   formatRegency,
   playerAuthorization15,
+  responseAuthorization15,
   playerCommandRealm15,
   playerControls,
   regencyPoints,
@@ -161,7 +163,7 @@ export function useSierraOrder15(
       anyPending
     )
       return;
-    const orderId = `player-order-${s.turn}-${s.courtActions15!.events.length}`;
+    const orderId = `player-order-${s.turn}-${courtEventCount15(s)}`;
     setWatched(orderId);
     props.onConfirmed(orderId);
     send({ kind: 'reserve', orderId, authorization: quoted.authorization, order: quoted.order });
@@ -220,6 +222,9 @@ export function SierraPending15({
   const ownOrder = playerControls(props.state, props.scenario, p.authorization.realmId);
   const target = p.quote.targets[p.index];
   const responder = p.status === 'committed' ? target?.responders[p.responseIndex] : undefined;
+  const responseActor = () => responseAuthorization15(
+    props.state, props.scenario, props.overlays, p, playerAuthorization15(props.state, props.scenario),
+  );
   const responseGroups = p.quote.extension
     ? extensionResponseGroups15(props.state, p.quote.extension, flow.realm)
     : null;
@@ -306,7 +311,7 @@ export function SierraPending15({
                 flow.send({
                   kind: 'respond',
                   orderId: p.id,
-                  authorization: playerAuthorization15(props.state, props.scenario),
+                  authorization: responseActor(),
                   holdingIds,
                   side: ceremony ? 'oppose' : side,
                   bid: wholeRP15(bid),
@@ -322,7 +327,7 @@ export function SierraPending15({
               flow.send({
                 kind: 'respond',
                 orderId: p.id,
-                authorization: playerAuthorization15(props.state, props.scenario),
+                authorization: responseActor(),
                 holdingIds: [],
                 side: 'support',
                 bid: regencyPoints(0n),

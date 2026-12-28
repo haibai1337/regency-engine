@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   rulingRegent,
   isBirthright15Campaign, playerAuthorization15,
@@ -7,6 +7,7 @@ import {
   type Scenario,
   type CharacterOverlays35,
   strategicArmy,
+  sourcePotential,
 } from '../../../packages/core';
 import type { MapOverlay, RoadPreview15 } from '../../../packages/rendering/types';
 import { WorldMap } from '../../../packages/rendering/world-map';
@@ -62,6 +63,9 @@ export function MapPanel({
   roadPreview,
   onItemRequest, busy,
   observeOnly = false,
+  mapControls,
+  hideTooltip,
+  children,
 }: {
   state: StoredCampaign;
   scenario: Scenario;
@@ -83,6 +87,9 @@ export function MapPanel({
   busy?: boolean;
   onItemRequest?: (request: CourtRequest15) => Promise<boolean>;
   observeOnly?: boolean;
+  mapControls?: ReactNode;
+  hideTooltip?: boolean;
+  children?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const roster = useRef<HTMLElement>(null);
@@ -252,6 +259,7 @@ export function MapPanel({
         >
           Realm tint
         </button>
+        {mapControls}
       </div>
       {!ready && !error && (
         <div className="map-loading" role="status">
@@ -266,14 +274,16 @@ export function MapPanel({
             setArmyInspection({ armyId: stackMenu.march.army.id, unitId });
           }} />
       )}
-      {hoverDef && (
+      {children}
+      {!hideTooltip && !inspectionOpen && hoverDef && (
         <div className="map-tooltip" role="tooltip">
           <strong>{hoverDef.name}</strong>
           {marchQuote && <b className={marchQuote.problem ? 'march-blocked' : 'march-price'}>
             {marchQuote.problem ?? 'March here · ' + marchQuote.price}
           </b>}
           <span>
-            {hoverDef.terrain} · Level {hoverState?.level} ·{' '}
+            {hoverDef.terrain} · Level {hoverState?.level}
+            {hoverState && !isBirthright15Campaign(state) && ` · Source ${sourcePotential(scenario, hoverDef.id, hoverState.level)}`} ·{' '}
             {scenario.realms.find((r) => r.id === hoverState?.owner)?.name}
           </span>
           <ProvinceFortifications state={state} scenario={scenario} provinceId={hoverDef.id} />

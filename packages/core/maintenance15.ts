@@ -181,8 +181,11 @@ function authorization(
   };
 }
 function regular(s: State, sc: Scenario, id: string) {
-  const unit = s.armies.flatMap((a) => a.units).find((u) => u.id === id);
-  return sc.units.find((p) => p.id === unit?.type)?.pc?.mercenary === false;
+  for (const army of s.armies) {
+    const unit = army.units.find((u) => u.id === id);
+    if (unit) return sc.units.find((p) => p.id === unit.type)?.pc?.mercenary === false;
+  }
+  return false;
 }
 function priorPaid(s: State, l: MaintenanceLine15) {
   if (l.stream === 'military') {
@@ -221,6 +224,7 @@ function priorPaid(s: State, l: MaintenanceLine15) {
     )
   )
     return goldFromGB(1n);
+  if (l.stream !== 'court' && l.stream !== 'infrastructure') return 0n;
   const events = s.courtActions15!.events.filter(
     (e) =>
       e.seasonIndex === s.turn &&
@@ -247,9 +251,12 @@ function snapshot(s: State, sc: Scenario, b: CharacterOverlays35): Boundary['sna
       (f) => f.accounting === 'ordinary',
     ),
     eligible = new Set(forecasts.map((f) => f.realmId));
-  const quotes =
-    s.regency15!.state.boundary?.quotes ??
-    regencyCollectionQuotes15(s, sc, b).filter((q) => eligible.has(q.realmId));
+  // The RP companion was computed by regencyCollectionQuotes15 from this
+  // same state in the same realm-ID order. A frozen boundary takes precedence.
+  const quotes = s.regency15!.state.boundary?.quotes ??
+    (forecasts.length && forecasts.every(f => f.regency)
+      ? forecasts.map(f => f.regency!.quote)
+      : regencyCollectionQuotes15(s, sc, b).filter((q) => eligible.has(q.realmId)));
   const politics =
     s.courtActions15!.state.politics!.collections.find((c) => c.season === s.turn) ??
     politicalSettlementPreview15(s, sc, b);

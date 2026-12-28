@@ -23,23 +23,113 @@ import { usesPCStrategy } from './military';
 import { validateCharacterOverlays35, type CharacterOverlays35 } from './character-sheets';
 import { validateRegencyState15 } from './regency15';
 import { validateCourtActions15 } from './court-actions15';
-import { freezeData } from './immutable-data';
+import { freezeData, isImmutableData } from './immutable-data';
+import { encodeCampaign15 } from './journal-sharing15';
+
+// Bound both sides of the codec, including expansion of untrusted imports. The disk
+// envelope is ASCII so its length is also its exact size in bytes on the desktop.
+export const MAX_CAMPAIGN_BYTES = 256 * 1024 * 1024;
+const MAX_PACKED_BYTES = 128 * 1024 * 1024;
+function bounded(text: string) {
+  if (text.length > MAX_CAMPAIGN_BYTES ||
+    (text.length > MAX_CAMPAIGN_BYTES / 3 && new TextEncoder().encode(text).length > MAX_CAMPAIGN_BYTES))
+    throw Error('Campaign exceeds the 256 MiB uncompressed save limit.');
+  return text;
+}
+
+// SerializeCampaign emits this header in both versions. Scanning the header avoids a
+// second JSON.parse of the world just to route it to the correct rules engine.
+const header = /^\{"format":"birthright-hd","version":([12]),/;
+const compressedHeader = '{"format":"regency-gzip",';
+const envelope = z.strictObject({
+  format: z.literal('regency-gzip'),
+  version: z.union([z.literal(1), z.literal(2)]),
+  bytes: z.number().int().positive().max(MAX_CAMPAIGN_BYTES),
+  data: z.string().min(1),
+});
+
+/** Storage transport only. The inner document is the complete, validated save, including
+ * both journals. Base64 keeps the file portable through the existing JSON text bridge. */
+export async function packCampaign(text: string): Promise<string> {
+  if (text.startsWith(compressedHeader)) {
+    if (text.length > MAX_PACKED_BYTES) throw Error('Compressed save exceeds 128 MiB.');
+    return text;
+  }
+  const version = Number(header.exec(bounded(text))?.[1]);
+  if (!version) throw Error('Expected a serialized campaign.');
+  const source = new Blob([text]);
+  const compressed = source.stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(compressed).arrayBuffer());
+  if (bytes.length > MAX_PACKED_BYTES * 3 / 4) throw Error('Compressed save exceeds 128 MiB.');
+  const chunks: string[] = [];
+  // Divisible by three, so only the last chunk can contain padding.
+  for (let i = 0; i < bytes.length; i += 24576)
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+  const packed = JSON.stringify({ format: 'regency-gzip', version, bytes: source.size, data: chunks.join('') });
+  if (packed.length > MAX_PACKED_BYTES) throw Error('Compressed save exceeds 128 MiB.');
+  return packed;
+}
+
+/** Read through the gzip trailer (CRC and length) before returning any payload.
+ * The ordinary save decoder still verifies the schema, source fingerprints and replay. */
+export async function unpackCampaign(text: string): Promise<string> {
+  if (header.test(bounded(text))) return text;
+  if (text.startsWith(compressedHeader) && text.length > MAX_PACKED_BYTES)
+    throw Error('Compressed save exceeds 128 MiB.');
+  const raw = JSON.parse(text);
+  if (raw?.format !== 'regency-gzip') return text;
+  const result = envelope.safeParse(raw);
+  if (!result.success || text.length > MAX_PACKED_BYTES) throw Error('Invalid compressed campaign header.');
+  const { bytes, version, data } = result.data;
+  try {
+    const binary = atob(data);
+    const compressed = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) compressed[i] = binary.charCodeAt(i);
+    const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const chunks: string[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > bytes) {
+        await reader.cancel();
+        throw Error('Unexpected save expansion');
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    const decoded = chunks.join('');
+    if (size !== bytes || Number(header.exec(decoded)?.[1]) !== version) throw Error('Invalid save metadata');
+    return decoded;
+  } catch {
+    throw Error('The compressed campaign is damaged or incomplete.');
+  }
+}
+
 export function serializeCampaign(campaign: StoredCampaign): string {
   if (isBirthright15(campaign)) {
     validateAdventureHealth15(campaign);
     validateAdventureRun15(campaign);
     validateRegencyState15(campaign);
     validateCourtActions15(campaign);
-    return JSON.stringify(
-      z.encode(birthright15SaveCodec, { format: 'birthright-hd', version: 2, campaign }),
-    );
+    const save = isImmutableData(campaign)
+      ? { format: 'birthright-hd', version: 2, campaign: encodeCampaign15(campaign) }
+      : z.encode(birthright15SaveCodec, { format: 'birthright-hd', version: 2, campaign });
+    return bounded(JSON.stringify(save));
   }
-  return JSON.stringify(legacySaveSchema.parse({ format: 'birthright-hd', version: 1, campaign }));
+  return bounded(JSON.stringify(legacySaveSchema.parse({ format: 'birthright-hd', version: 1, campaign })));
 }
 function isBirthright15(campaign: StoredCampaign): campaign is Birthright15Campaign {
   return campaign.domainRules?.id === 'birthright-1.5';
 }
 export function deserializeCampaign(text: string, scenario: Scenario): Campaign;
+export function deserializeCampaign(
+  text: string,
+  scenario: Scenario,
+  options: { domainRules: 'auto'; expectedOverlays: DomainOverlays; overlayContent: CharacterOverlays35; immutable?: boolean },
+): StoredCampaign;
 export function deserializeCampaign(
   text: string,
   scenario: Scenario,
@@ -56,20 +146,19 @@ export function deserializeCampaign(
   text: string,
   scenario: Scenario,
   options?: {
-    domainRules: 'birthright-1.5';
+    domainRules: 'birthright-1.5' | 'auto';
     expectedOverlays?: DomainOverlays;
     overlayContent?: CharacterOverlays35;
     immutable?: boolean;
   },
 ): StoredCampaign {
-  if (text.length > 10_000_000) throw new Error('Save is too large');
-  const raw = JSON.parse(text);
+  const raw = JSON.parse(bounded(text));
   if (raw?.campaign?.adventureRun15 && raw.campaign.adventureRun15.version !== 2)
     throw Error('This pre-release Adventure save uses a retired trial contract. Start a campaign without that trial; no automatic migration is supplied.');
   const save = saveSchema.parse(raw as unknown);
-  validateCharacterEditorState(save.campaign,scenario,options?.overlayContent);
+  validateCharacterEditorState(save.campaign,scenario,save.version === 2 ? options?.overlayContent : undefined);
   if (save.version === 2) {
-    if (options?.domainRules !== 'birthright-1.5')
+    if (!options)
       throw new Error(
         'Birthright 1.5 foundation save: explicit 1.5 loading is required; gameplay is not active.',
       );

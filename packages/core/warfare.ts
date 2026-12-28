@@ -1,6 +1,6 @@
 import { rulingRegent } from './regents';
 import type { Army, Campaign, StoredCampaign, Province, Scenario } from './schema';
-import type { BattleResolver } from './combat';
+import { resolveBattle, type BattleResolver } from './combat';
 import type { Engagement15 } from './warfare-state15';
 import { relation } from './selectors';
 import { fortLevel, provinceController } from './domains';
@@ -119,12 +119,34 @@ export function investitureProblem(
 function clearPreparation(p: Province) {
   delete p.investitureReadyTurn;
 }
-export function refreshOccupations(state: StoredCampaign, scenario: Scenario) {
-  if (scenario.policy?.conquest !== 'occupation') return;
+function byProvince<T extends { provinceId: string }>(records: T[]) {
+  const grouped = new Map<string, T[]>();
+  for (const record of records) {
+    const list = grouped.get(record.provinceId);
+    if (list) list.push(record);
+    else grouped.set(record.provinceId, [record]);
+  }
+  return grouped;
+}
+export function refreshOccupations(state: StoredCampaign, scenario: Scenario, syncForts = false) {
+  const occupation = scenario.policy?.conquest === 'occupation';
+  if (!occupation && !(syncForts && state.fortifications)) return;
+  // Armies and forts do not change during this pass. Keep the existing selectors
+  // and province/log order, narrowing only the two lists they search by province.
+  const armies = byProvince(state.armies);
+  const forts = state.fortifications && byProvince(state.fortifications);
+  const local = { ...state };
   for (const p of state.provinces) {
+    if (forts) {
+      local.fortifications = forts.get(p.id) ?? [];
+      if (syncForts) p.fort = fortLevel(local, p);
+    }
+    if (!occupation) continue;
     if (p.occupiedBy) {
       const occupier = p.occupiedBy;
-      if (!unitsHere(state, p.id, occupier)) {
+      local.armies = armies.get(p.id) ?? [];
+      const units = unitsHere(local, p.id, occupier);
+      if (!units) {
         p.occupiedBy = null;
         p.contested = false;
         p.militaryContested = false;
@@ -134,16 +156,18 @@ export function refreshOccupations(state: StoredCampaign, scenario: Scenario) {
         record(state, 'occupation.ended', occupier, { province: p.id, target: p.owner });
       } else {
         p.contested =
-          state.armies.some(
+          local.armies.some(
             (a) => a.units.length && a.provinceId === p.id && !allied(state, occupier, a.realmId),
-          ) || unitsHere(state, p.id, occupier) < hostileFortLevel(state, p, occupier);
+          ) || units < hostileFortLevel(local, p, occupier);
         p.militaryContested = p.contested;
-        if (p.contested || unitsHere(state, p.id, occupier) < investitureGarrison(state, p))
+        if (p.contested || units < investitureGarrison(state, p))
           clearPreparation(p);
       }
     } else {
       // An independently owned, unneutralized fort can still contest an invested province.
-      const contested = hostileFortLevel(state, p, p.owner) > unitsHere(state, p.id, p.owner);
+      const hostile = hostileFortLevel(local, p, p.owner);
+      if (hostile > 0) local.armies = armies.get(p.id) ?? [];
+      const contested = hostile > 0 && hostile > unitsHere(local, p.id, p.owner);
       if (contested || p.militaryContested) p.contested = contested;
       p.militaryContested = contested;
     }
@@ -358,10 +382,7 @@ function resolveTacticalMarch(
     actor !== e.realmId || attackers[0] !== army || from !== e.from ||
     state.provinces.find((province) => province.id === e.provinceId) !== p)
     throw Error('Tactical encounter no longer matches the arriving army and its opponents.');
-  const result = battle.resolve({
-    attacker: structuredClone(army), defenders: structuredClone(defenders),
-    provinceId: p.id, state: structuredClone(state), scenario,
-  });
+  const result = resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario });
   const armies = [...attackers, ...defenders];
   const ids = armies.flatMap((a) => a.units.map((u) => u.id));
   const strengths = new Map(result.perUnit?.map((row) => [row.id, row.strength]));
@@ -459,13 +480,7 @@ export function resolveMarch(
       p.occupationInterruptedTurn = state.turn;
       clearPreparation(p);
     }
-    const result = battle.resolve({
-      attacker: structuredClone(army),
-      defenders: structuredClone(defenders),
-      provinceId: p.id,
-      state: structuredClone(state),
-      scenario,
-    });
+    const result = resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario });
     if (
       ![result.attackerLoss, result.defenderLoss].every(
         (n) => Number.isFinite(n) && n >= 0 && n <= 100,

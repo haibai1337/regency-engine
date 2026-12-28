@@ -7,9 +7,12 @@ import type { AdventureRunCommand15 } from '../../../packages/core/adventure-cam
 import type { AdventureHealthCommand15 } from '../../../packages/core/adventure-health-state15';
 import {
   applyCommand,
+  canAdvanceOther15,
   createCampaign,
-  deserializeCampaign,
+  enableRecentLegacyHistory,
+  MAX_CAMPAIGN_BYTES,
   type StoredCampaign,
+  type Campaign,
   type CharacterOverlays35,
   type PlayerCommand15,
   type CharacterEditCommand,
@@ -39,7 +42,7 @@ import type { PlayerWork15 } from './player-worker15';
 import { SierraCampaign15 as Birthright15CampaignView } from './SierraCampaign15';
 import { type MapOverlay } from '../../../packages/rendering/types';
 import { Icon } from '../../../packages/ui/Icon';
-import { errors, logText, playerJournal, season } from '../../../packages/ui/strings';
+import { errors, logText, season } from '../../../packages/ui/strings';
 import { type Panel } from './Sidebar';
 import { Modal } from './Modal';
 import { CharacterEditor } from './CharacterEditor';
@@ -48,7 +51,7 @@ import { originalAudio } from './audio';
 import { OptionsPanel } from './OptionsPanel';
 import { GorgonScene } from './GorgonScene';
 import { NewGamePanel } from './NewGamePanel';
-import { strategicMaterials } from './StrategicArt';
+import { HDControls15, strategicMaterials } from './StrategicArt';
 import { ClassicCampaign, ClassicMainMenu } from './ClassicChrome';
 import './classic.css';
 import './strategy-hd.css';
@@ -62,6 +65,7 @@ import {
   readCampaign,
   loadSettings,
   persistSettings,
+  pendingCampaignWrites,
   saveCampaign,
   type Settings,
 } from './storage';
@@ -213,6 +217,7 @@ function Game({
   const [domain15, setDomain15] = useState(!!overlays15);
   const [management15, setManagement15] = useState<'basic' | 'advanced' | 'expert'>('basic');
   const [busy15, setBusy15] = useState(false);
+  const [endingSeason, setEndingSeason] = useState(false);
   const working15 = useRef(false);
   const autoplaySession = useRef(new AutoplaySession());
   const [autoplay, setAutoplay] = useState<AutoplayStatus>('off');
@@ -222,7 +227,18 @@ function Game({
   const [resumeLegacy, setResumeLegacy] = useState(false);
   const [campaignSession, setCampaignSession] = useState(0);
   const client15 = useRef<PlayerClient15 | null>(null);
-  const saved15 = useRef<{ state: StoredCampaign; text: string } | null>(null);
+  const saving = useRef(0);
+  const [autosaveError, setAutosaveError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!saving.current && !endingSeason) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [endingSeason]);
   useEffect(() => {
     const client = new PlayerClient15(scenario, overlays15);
     client15.current = client;
@@ -234,6 +250,12 @@ function Game({
       client.destroy();
     };
   }, [scenario, overlays15]);
+  const active15 = !!state && isBirthright15Campaign(state);
+  const hdControls = state ? active15 : domain15;
+  useEffect(() => {
+    if (active15) return;
+    void client15.current?.releaseAfter(pendingCampaignWrites()).catch(e => notice(String(e.message), true));
+  }, [active15]);
   const [councilOpen, setCouncilOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [selected, setSelected] = useState(scenario.provinces[0]!.id);
@@ -302,7 +324,10 @@ function Game({
       : commandRealm(state, scenario)
     : null;
   useEffect(() => {
-    if (state && actingRealm) setSelected(domainFocus(state, actingRealm));
+    if (state && actingRealm) {
+      const dispute = !isBirthright15Campaign(state) && state.pendingDomainAction;
+      setSelected(dispute ? dispute.checks[dispute.index]!.provinceId : domainFocus(state, actingRealm));
+    }
   }, [actingRealm]);
   const notice = (text: string, error = false) => {
     setMessage(text);
@@ -360,21 +385,28 @@ function Game({
     const t = window.setTimeout(() => setMessage(''), 6500);
     return () => window.clearTimeout(t);
   }, [message]);
-  /** Autosave runs only at the end of the player's round and at one-off checkpoints. */
-  function accept(next: StoredCampaign, saveText: string | undefined, autosave: boolean) {
-    saved15.current = saveText ? { state: next, text: saveText } : null;
-    setState(next);
-    if (settings.autosave && autosave)
-      try {
-        saveCampaign(next, true, saveText);
-      } catch (e) {
-        notice(
-          `Campaign continues, but autosave failed: ${e instanceof Error ? e.message : 'storage error'}`,
-          true,
-        );
-      }
+  async function persist(next: StoredCampaign, automatic = false) {
+    const client = client15.current;
+    if (!client) throw Error('The rules worker is unavailable.');
+    saving.current++;
+    try {
+      // Queue before encoding, so a later short write can never overtake a long one.
+      await saveCampaign(next, automatic, () => client.snapshot(next));
+    } finally {
+      saving.current--;
+    }
   }
-  function issue(command: Command) {
+  /** Autosave only at the player's round boundary and one-off checkpoints. A failure
+   * must remain visible even if a subsequent domain action posts its own message. */
+  function accept(next: StoredCampaign, autosave: boolean) {
+    setState(next);
+    if (settings.autosave && autosave) {
+      void persist(next, true).catch(e => {
+        setAutosaveError(`Campaign continues, but autosave failed: ${e instanceof Error ? e.message : 'storage error'}`);
+      });
+    }
+  }
+  function issue(command: Command, report?: (next: Campaign) => void) {
     if (!state || isBirthright15Campaign(state) || working15.current || autoplaySession.current.status !== 'off') return false;
     if (!['ContinueCampaign', 'SetCampaignOptions', 'AcknowledgeCampaignScene', 'SetRealmControl'].includes(command.type) &&
       !playerControls(state, scenario, commandRealm(state, scenario))) return false;
@@ -392,7 +424,7 @@ function Game({
       notice(result.error.detail ?? errors[result.error.code], true);
       return false;
     }
-    accept(result.state, undefined, autosaveDue(state, result.state, scenario, command.type));
+    accept(result.state, autosaveDue(state, result.state, scenario, command.type));
     if (result.state.seasonFlow?.phase === 'council' && result.state.outcome === 'ongoing')
       setCouncilOpen(true);
     if (command.type === 'CastRealmSpell') originalAudio.effect('magic');
@@ -400,10 +432,7 @@ function Game({
       const army = result.state.armies.find((a) => a.id === command.armyId);
       if (army) setSelected(army.provinceId);
     }
-    if (command.type !== 'EndTurn') {
-      const last = playerJournal(result.state).at(-1);
-      if (last) notice(logText(last, scenario, original.eventReports));
-    }
+    report?.(result.state);
     return true;
   }
   async function work15(work: PlayerWork15) {
@@ -411,6 +440,27 @@ function Game({
     if (!client) throw Error('Birthright 1.5 character/handler content is unavailable.');
     await client.ready;
     return client.run(work);
+  }
+  async function endLegacySeason() {
+    if (!state || isBirthright15Campaign(state) || working15.current ||
+        autoplaySession.current.status !== 'off' || !playerControls(state, scenario, commandRealm(state, scenario))) return;
+    working15.current = true;
+    setBusy15(true);
+    setEndingSeason(true);
+    try {
+      const { legacyState: next, legacyError: error } = await work15({ kind: 'legacy-end', state });
+      if (error) throw Error(error.detail ?? errors[error.code]);
+      if (!next) throw Error('The rules worker did not return a campaign.');
+      accept(next, autosaveDue(state, next, scenario, 'EndTurn'));
+      if (next.seasonFlow?.phase === 'council' && next.outcome === 'ongoing') setCouncilOpen(true);
+    } catch (e) {
+      originalAudio.effect('error');
+      notice(e instanceof Error ? e.message : String(e), true);
+    } finally {
+      working15.current = false;
+      setBusy15(false);
+      setEndingSeason(false);
+    }
   }
   async function issue15(command: PlayerCommand15 | CharacterEditCommand | AdventureHealthCommand15 | AdventureRunCommand15) {
     if (!working15.current && command.type === 'Court15' &&
@@ -428,8 +478,8 @@ function Game({
         (command.request.kind === 'battle-save' ||
           (state.courtActions15?.state.military?.tactical?.pending?.encounter.version === 8 &&
             ['battle-complete', 'battle-auto'].includes(command.request.kind)));
-      if (durableAdventure || durableBattle) saveCampaign(result.state!, false, result.saveText);
-      accept(result.state!, result.saveText, !durableAdventure && autosaveDue(state, result.state!, scenario, command.type));
+      if (durableAdventure || durableBattle) await persist(result.state!);
+      accept(result.state!, !durableAdventure && autosaveDue(state, result.state!, scenario, command.type));
       if (command.type === 'AdventureRun15') notice(command.request.kind === 'return'
         ? lastExpedition15(result.state!.adventureRun15) ?? 'Expedition saved.'
         : command.request.kind === 'cancel' ? 'Reservation cancelled. No action spent.'
@@ -446,7 +496,9 @@ function Game({
         setSelected(domainFocus(result.state!, command.realmId));
         setHaltOther15(true);
       }
-      const dispatch = result.state?.log.slice(state.log.length).filter((e) => e.code.startsWith('event.') && e.realmId === state.playerRealm).at(-1);
+      const previousLogCount = (state.courtActions15?.checkpoint?.logOffset ?? 0) + state.log.length;
+      const logStart = Math.max(0, previousLogCount - (result.state?.courtActions15?.checkpoint?.logOffset ?? 0));
+      const dispatch = result.state?.log.slice(logStart).filter((e) => e.code.startsWith('event.') && e.realmId === state.playerRealm).at(-1);
       if (dispatch) notice(logText(dispatch, scenario, original.eventReports));
       if (result.state?.seasonFlow?.phase === 'council' && state.seasonFlow?.phase !== 'council') setCouncilOpen(true);
       return true;
@@ -481,7 +533,7 @@ function Game({
   useEffect(() => {
     const session = autoplaySession.current;
     const automatic = autoplay === 'running';
-    if (!state || state.outcome !== 'ongoing' || (!automatic && !resumeLegacy) || busy15 || dialog || toolkitOpen ||
+    if (!state || state.outcome !== 'ongoing' || (!automatic && !resumeLegacy) || busy15 || dialog || toolkitOpen || councilOpen ||
       (isBirthright15Campaign(state) && (state.adventureHealth15?.pending || state.adventureRun15?.pending))) return;
     if (!automatic && (isBirthright15Campaign(state) || state.seasonFlow?.phase !== 'actions' ||
       state.pendingDomainAction || !state.domainTurn ||
@@ -494,7 +546,7 @@ function Game({
       setBusy15(true);
       const commit = (result: Awaited<ReturnType<typeof work15>>) => {
           const next = result.state ?? result.legacyState!;
-          accept(next, result.saveText, autosaveDue(state, next, scenario));
+          accept(next, autosaveDue(state, next, scenario));
           if (next.outcome !== 'ongoing') {
             session.set('off');
             setAutoplay('off');
@@ -515,7 +567,7 @@ function Game({
       });
     }, AUTOPLAY_DELAY[autoplaySpeed]);
     return () => window.clearTimeout(timer);
-  }, [state, autoplay, autoplaySpeed, busy15, dialog, toolkitOpen, resumeLegacy]);
+  }, [state, autoplay, autoplaySpeed, busy15, dialog, toolkitOpen, councilOpen, resumeLegacy]);
   useEffect(() => {
     if (dialog === 'editor' && autoplaySession.current.status !== 'off') changeAutoplay('off');
     else if (dialog && autoplaySession.current.status === 'running') changeAutoplay('paused');
@@ -565,7 +617,7 @@ function Game({
           eventDefaults,
           unrestrictedDiplomacy,
         );
-      accept(next, exact?.saveText, true);
+      accept(next, true);
       setCampaignSession((n) => n + 1);
       setCouncilOpen(true);
       setSelected(domainFocus(next));
@@ -578,26 +630,54 @@ function Game({
       setBusy15(false);
     }
   }
-  async function restore(text: string, startVisit = false) {
+  async function restore(source: string | File | { automatic: boolean }, startVisit = false) {
     if (working15.current) throw Error('Finish the current order before loading another campaign.');
     changeAutoplay('off');
     working15.current = true;
     setBusy15(true);
+    setLoadError('');
     try {
-      const exact = JSON.parse(text).version === 2 ? await work15({ kind: 'load', text }) : null;
-      const next = exact?.state ?? deserializeCampaign(text, scenario);
+      const decode = async (text: string) => {
+        const result = await work15({ kind: 'load', text });
+        const loaded = result.state ?? result.legacyState;
+        if (!loaded) throw Error('The rules worker did not return a campaign.');
+        if (!isBirthright15Campaign(loaded) && !loaded.recentHistory)
+          return enableRecentLegacyHistory(loaded);
+        return loaded;
+      };
+      let next: StoredCampaign, recovery = '';
+      if (typeof source === 'string') next = await decode(source);
+      else if (source instanceof File) {
+        if (source.size > MAX_CAMPAIGN_BYTES) throw Error('Campaign file exceeds the supported size.');
+        next = await decode(await source.text());
+      } else {
+        try {
+          next = await decode(await readCampaign(scenario, source.automatic));
+        } catch (error) {
+          // Both generations must pass the same scenario, overlay and replay checks.
+          try {
+            next = await decode(await readCampaign(scenario, source.automatic, true));
+          } catch {
+            throw error;
+          }
+          recovery = `Restored the previous ${source.automatic ? 'autosave' : 'manual save'}. The latest could not be loaded: ${error instanceof Error ? error.message : 'invalid data'}`;
+        }
+      }
       if (startVisit) {
-        saveCampaign(next, false, exact?.saveText);
+        await persist(next);
         setVisitOpen(isBirthright15Campaign(next) && !!next.adventureRun15?.pending);
       }
-      saved15.current = exact?.saveText ? { state: next, text: exact.saveText } : null;
       setState(next);
       setCampaignSession((n) => n + 1);
-      setHaltOther15(false);
+      // Restoring a manual checkpoint between foreign actions must not
+      // consume the next one before the player can inspect the loaded state.
+      const manual = source instanceof File || (typeof source !== 'string' && !source.automatic);
+      setHaltOther15(manual && isBirthright15Campaign(next) &&
+        next.seasonFlow?.phase === 'actions' && canAdvanceOther15(next, scenario));
       setCouncilOpen(next.seasonFlow?.phase === 'council');
       setSelected(domainFocus(next));
       setDialog(null);
-      if (!startVisit) notice('Your campaign has been restored.');
+      if (!startVisit) notice(recovery || 'Your campaign has been restored.', !!recovery);
     } finally {
       working15.current = false;
       setBusy15(false);
@@ -614,24 +694,31 @@ function Game({
       .catch(error => { if (active) setTestError(String(error.message ?? error)); });
     return () => { active = false; };
   }, [adventureStart, scenario]);
-  function load(automatic: boolean) {
+  async function load(source: File | { automatic: boolean }) {
     try {
-      void restore(readCampaign(scenario, automatic)).catch((e) => notice(String(e.message), true));
+      await restore(source);
     } catch (e) {
-      notice(e instanceof Error ? e.message : 'Could not load campaign.', true);
+      setLoadError(`${source instanceof File ? 'Import' : 'Load'} failed: ${e instanceof Error ? e.message : 'invalid save'}`);
     }
   }
-  function save() {
+  async function save() {
     if (!state) return;
     try {
-      saveCampaign(
-        state,
-        false,
-        saved15.current?.state === state ? saved15.current.text : undefined,
-      );
+      await persist(state);
       notice(`Campaign saved locally · ${season(state.turn)}.`);
     } catch (e) {
       notice(`Save failed: ${e instanceof Error ? e.message : 'storage error'}`, true);
+    }
+  }
+  async function exportFile() {
+    if (!state) return;
+    setLoadError('');
+    try {
+      const client = client15.current;
+      if (!client) throw Error('The rules worker is unavailable.');
+      downloadCampaign(state, await client.snapshot(state));
+    } catch (e) {
+      setLoadError(`Export failed: ${e instanceof Error ? e.message : 'invalid save'}`);
     }
   }
   function changeSettings(next: Settings) {
@@ -655,9 +742,11 @@ function Game({
   </main>;
   return (
     <PercentageOdds.Provider value={settings.percentageOdds ?? false}>
+    <HDControls15.Provider value={hdControls}>
     <div
       ref={gameSurface}
       data-display={settings.fullHD ? 'full-hd' : 'window'}
+      data-rules={hdControls ? '1.5' : 'legacy'}
       className={`app ${state ? 'campaign-active' : ''} ${autoplay !== 'off' ? 'autoplay-enabled' : ''} ${settings.largeText ? 'large-text' : ''}`}
       data-original-assets="ready"
     >
@@ -676,7 +765,7 @@ function Game({
         />
       ) : isBirthright15Campaign(state) && overlays15 ? (
         <Birthright15CampaignView
-          editorOpen={dialog==='editor'||dialog==='menu'||toolkitOpen||!!adventureSnapshot||!!state.adventureHealth15?.pending||!!state.adventureRun15?.pending}
+          editorOpen={dialog==='editor'||dialog==='menu'||dialog==='load'||toolkitOpen||!!adventureSnapshot||!!state.adventureHealth15?.pending||!!state.adventureRun15?.pending}
           key={campaignSession}
           state={state}
           scenario={scenario}
@@ -718,6 +807,8 @@ function Game({
         />
       ) : !isBirthright15Campaign(state) ? (
         <ClassicCampaign
+          key={campaignSession}
+          homeRealm={state.playerRealm}
           pack={original}
           state={
             actingRealm === state.playerRealm ? state : { ...state, playerRealm: actingRealm! }
@@ -728,21 +819,30 @@ function Game({
           overlay={overlay}
           settings={settings}
           observeOnly={autoplay !== 'off' || busy15}
+          endingSeason={endingSeason}
           onSelect={setSelected}
           onPanel={setPanel}
           onOverlay={setOverlay}
           councilOpen={councilOpen && autoplay === 'off' && !toolkitOpen}
           onToolkit={() => setToolkitOpen(true)}
-          onCouncilOpen={() => setCouncilOpen(true)}
+          onCouncilOpen={() => {
+            if (autoplaySession.current.status === 'off' && !working15.current) setCouncilOpen(true);
+          }}
           onCouncilClose={() => {
             if (state.seasonFlow?.phase === 'council') {
+              if (!playerControls(state, scenario, commandRealm(state, scenario))) {
+                setCouncilOpen(false);
+                changeAutoplay('paused');
+                return;
+              }
               if (issue({ type: 'CompleteCouncil' })) setCouncilOpen(false);
             } else setCouncilOpen(false);
           }}
-          issue={issue}
+          issue={(command, report) => command.type === 'EndTurn' ? void endLegacySeason() : issue(command, report)}
           save={save}
           open={setDialog}
           mainMenu={() => {
+            if (working15.current) return;
             setState(null);
             setCouncilOpen(false);
             setDialog(null);
@@ -756,7 +856,7 @@ function Game({
         <AutoplayControls state={state} scenario={scenario} pack={original}
         status={autoplay} speed={autoplaySpeed} busy={busy15}
         change={changeAutoplay} onSpeed={setAutoplaySpeed}
-        halted={haltOther15 || (!isBirthright15Campaign(state) && !!state.domainTurn &&
+        halted={isBirthright15Campaign(state) ? haltOther15 : (state.seasonFlow?.phase==='actions' && !state.pendingDomainAction && !!state.domainTurn &&
           !playerControls(state, scenario, state.domainTurn.order[state.domainTurn.cursor] ?? state.playerRealm))}
         onContinue={() => { setHaltOther15(false); if (!isBirthright15Campaign(state)) setResumeLegacy(true); }}
         save={save} />}
@@ -824,10 +924,10 @@ function Game({
         <p>Health encounter paused. Campaign HP has not been applied.</p>
         <button disabled={busy15} onClick={() => { void closeAdventure(); }}>Discard health encounter</button>
       </section>}
-      {message && (
-        <div className={`toast ${isError ? 'error' : ''}`} role={isError ? 'alert' : 'status'}>
-          {message}
-          <button aria-label="Dismiss notification" onClick={() => setMessage('')}>
+      {endingSeason ? <div className="toast" role="status">Resolving domain actions…</div> : (message || autosaveError) && (
+        <div className={`toast ${isError || autosaveError ? 'error' : ''}`} role={isError || autosaveError ? 'alert' : 'status'}>
+          {[autosaveError, message].filter(Boolean).join(' ')}
+          <button aria-label="Dismiss notification" onClick={() => { setMessage(''); setAutosaveError(''); }}>
             <Icon name="close" size={15} />
           </button>
         </div>
@@ -838,7 +938,7 @@ function Game({
           if (isBirthright15Campaign(state)) return issue15(command);
           const result=applyCommand(state,scenario,state.playerRealm,command,overlays15);
           if (!result.ok) throw Error(result.error.detail);
-          accept(result.state, undefined, true); return true;
+          accept(result.state, true); return true;
         }} />}
       {state?.eventOptions.gorgonPlot &&
         state.pendingGorgonScenes[0] &&
@@ -868,6 +968,7 @@ function Game({
               save();
               setDialog(null);
             } else if (action === 'quit') {
+              if (working15.current) return;
               setState(null);
               setCouncilOpen(false);
               setDialog(null);
@@ -886,13 +987,19 @@ function Game({
               menu: 'The royal council',
             }[dialog]
           }
-          onClose={() => setDialog(null)}
+          onClose={() => {
+            if (dialog === 'load' && busy15) return;
+            setLoadError('');
+            setDialog(null);
+          }}
           wide={dialog === 'new'}
           className={
-            dialog === 'settings' ? 'options-dialog' : dialog === 'new' ? 'new-game-dialog' : ''
+            dialog === 'settings' ? 'options-dialog' : dialog === 'new' ? 'new-game-dialog' :
+              dialog === 'load' && hdControls ? 'load-dialog' : ''
           }
           style={
-            dialog === 'settings' || dialog === 'new' ? strategicMaterials(original) : undefined
+            dialog === 'settings' || dialog === 'new' || (dialog === 'load' && hdControls)
+              ? strategicMaterials(original) : undefined
           }
         >
           {autoplay !== 'off' && <button onClick={() => changeAutoplay('off')}>Take Control</button>}
@@ -934,29 +1041,23 @@ function Game({
             <>
               <p>{window.regency ? 'Campaigns are saved in your local Regency Engine folder.' :
                 'Campaigns are stored in this browser on this device.'}</p>
+              {busy15 && <p role="status">Checking saved campaign data…</p>}
+              {loadError && <p role="alert">{loadError}</p>}
               {state && (
-                <button
-                  className="menu-action"
-                  onClick={() =>
-                    downloadCampaign(
-                      state,
-                      saved15.current?.state === state ? saved15.current.text : undefined,
-                    )
-                  }
-                >
+                <button className="menu-action" disabled={busy15} onClick={exportFile}>
                   Export campaign file
                 </button>
               )}
-              <button className="menu-action" onClick={() => load(false)}>
+              <button className="menu-action" disabled={busy15} onClick={() => load({ automatic: false })}>
                 <Icon name="save" />
                 Load manual save
               </button>
-              <button className="menu-action" onClick={() => load(true)}>
+              <button className="menu-action" disabled={busy15} onClick={() => load({ automatic: true })}>
                 <Icon name="scroll" />
                 Load autosave
               </button>
               <hr />
-              <button className="menu-action" onClick={() => file.current?.click()}>
+              <button className="menu-action" disabled={busy15} onClick={() => file.current?.click()}>
                 Import campaign file
               </button>
               <input
@@ -967,15 +1068,7 @@ function Game({
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
-                  void f
-                    .text()
-                    .then(restore)
-                    .catch((err: unknown) =>
-                      notice(
-                        `Import failed: ${err instanceof Error ? err.message : 'invalid save'}`,
-                        true,
-                      ),
-                    );
+                  void load(f);
                   e.target.value = '';
                 }}
               />
@@ -1051,11 +1144,18 @@ function Game({
               <ol>
                 <li><strong>Choose a campaign.</strong> Birthright 1.5 includes tactical battles and Adventures. Faction access changes the list of domains. The rules profile controls how wars persist.</li>
                 <li><strong>Give an order.</strong> Choose an action and select a target on the map or in the lists. Review the price and possible opposition before confirming. A failed roll can still cost resources.</li>
+                {state && !active15 ? <>
+                  <li><strong>Manage your realm.</strong> Hear the Council, check Maintenance and collect taxes. Review expenses before selecting actions. Open the GB or RP beside your portrait to inspect accounts or the regent.</li>
+                  <li><strong>March.</strong> Click a province, choose your army and point to a green border for the price. Click open ground inside it to march. A risky move needs confirmation. Escape cancels the selection.</li>
+                  <li><strong>Answer opposition.</strong> The original order is already paid. Commit RP or pass for free. Closing the window leaves the decision pending. Use Respond to return.</li>
+                  <li><strong>Pass.</strong> Hold Action gives up one opportunity. End season passes the remaining actions for the realms you command.</li>
+                </> : <>
                 <li><strong>Check pending orders.</strong> Closing an order leaves any reservation in place. Reopen it from the map to confirm or cancel before commitment. Answer other rulers before moving on.</li>
                 <li><strong>March in 1.5.</strong> Left-click your figure to see its stack. Point at a green-bordered neighbor to check the price. Click open ground there to move the whole stack immediately. Escape cancels the selection. Use Armies for longer routes or to split troops.</li>
                 <li><strong>Command a battle.</strong> In 1.5 open Armies and enable tactical battles. When opposing forces meet, eligible battles pause the campaign. You can always choose automatic resolution.</li>
                 <li><strong>Go on Adventure.</strong> In 1.5 choose Adventure and enable discoveries or choose the tutorial. Preparing is free. Entry costs one action. Injuries carry back to court.</li>
                 <li><strong>Finish your action.</strong> Unused opportunities for this round are lost. Check taxes, payroll and maintenance at season’s end.</li>
+                </>}
               </ol>
               <p>Use P to inspect a province, Ctrl+S to save, F1 for help and Escape to close a window. Export a copy from Load Saved Game.</p>
             </div>
@@ -1063,6 +1163,7 @@ function Game({
         </Modal>
       )}
     </div>
+    </HDControls15.Provider>
     </PercentageOdds.Provider>
   );
 }

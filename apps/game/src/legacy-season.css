@@ -1,0 +1,376 @@
+/* Legacy uses the same recovered material set as the main action panel. */
+.legacy-game .modal.legacy-season {
+  width: min(568px, 94vw);
+  max-height: calc(100dvh - 26px);
+  color: #311d10;
+  border: 5px ridge #ccaa6b;
+  background: #e8cfa5;
+  box-shadow: 0 7px 22px #120904ac;
+}
+.legacy-game .modal.legacy-season::backdrop {
+  background: #150d08a1;
+  backdrop-filter: blur(1.5px);
+}
+.legacy-season.modal > .modal-header {
+  padding: 8px 18px;
+  background:
+    linear-gradient(#3e22168a, #1d0d06a8),
+    var(--hd-leather) center/260px;
+  border-bottom: 3px ridge #cba260;
+}
+.legacy-season.modal .modal-header h2 {
+  margin: 0;
+  color: #ffe4a0;
+  font:
+    bold 24px/1.2 Georgia,
+    serif;
+  text-shadow: 0 2px 2px #160c06;
+}
+.legacy-season.modal .modal-header button {
+  min-width: 34px;
+  min-height: 34px;
+  color: #f9deb1;
+}
+.legacy-season.modal .modal-body {
+  padding: 16px 24px 20px;
+  background:
+    linear-gradient(#ffebc5de, #edd2a1e8),
+    var(--hd-parchment) center/cover;
+  color: #301b0c;
+  font:
+    16px/1.34 Georgia,
+    serif;
+}
+.legacy-season .modal-body header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.legacy-season .modal-body .diplomacy-native-shield {
+  width: 42px;
+  height: 35px;
+  image-rendering: pixelated;
+}
+.legacy-season .modal-body :is(h3, h4, p, ul) {
+  margin: 7px 0;
+  color: inherit;
+  font: inherit;
+}
+.legacy-season .modal-body h3,
+.legacy-season .modal-body h4 {
+  color: #651d13;
+  font-weight: bold;
+  font-size: 19px;
+}
+.legacy-season .modal-body .legacy-season-detail {
+  padding: 2px 12px;
+  margin-block: 12px;
+  border-block: 1px solid #aa8046;
+  background: #ffeec466;
+  max-height: 30dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.legacy-season .modal-body .legacy-season-bid {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: bold;
+}
+.legacy-season .modal-body .legacy-season-bid input {
+  min-height: 36px;
+  width: 92px;
+  font:
+    bold 17px Georgia,
+    serif;
+  background: #fff1d2;
+  color: #341a11;
+  border: 2px inset #b68b4c;
+  padding: 4px 8px;
+}
+.legacy-season .modal-body .legacy-season-chance {
+  font:
+    bold 18px/1.25 Georgia,
+    serif;
+  color: #69251a;
+}
+.legacy-season .modal-body footer {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 15px;
+}
+.legacy-season .modal-body footer button {
+  padding: 8px;
+  min-height: 43px;
+  border: 3px solid;
+  border-color: #ffecb6 #74451e #61361b #e8c892;
+  background:
+    linear-gradient(#ffe7b0db, #caa062c2),
+    var(--hd-parchment) top left/360px auto;
+  box-shadow:
+    0 0 0 1px #68441e,
+    0 2px 3px #370c0075;
+  color: #381b0e;
+  font:
+    bold 17px Georgia,
+    serif;
+}
+.legacy-season .modal-body footer button:last-child {
+  background:
+    linear-gradient(#803c30d6, #430f13d9),
+    var(--hd-leather) center/260px;
+  color: #ffe8ad;
+}
+.legacy-season .modal-body footer button:disabled {
+  opacity: 0.58;
+}
+.legacy-season .modal-body footer button:enabled:hover {
+  filter: brightness(1.13);
+}
+.legacy-season .modal-body footer button:enabled:active {
+  border-color: #61361b #e8c892 #ffecb6 #74451e;
+  box-shadow: inset 0 1px 5px #1e0a0675;
+}
+
+/* This layout also serves 1.5. Keep all overrides behind the Legacy campaign class. */
+.classic-game.legacy-game.maintenance-active {
+  --council-width: min(49vw, 710px);
+}
+.legacy-game.maintenance-active .classic-council {
+  padding: 0;
+  overflow: hidden;
+  background: #d3b07a var(--hd-parchment) center/100% 100% no-repeat;
+}
+.legacy-game.maintenance-active .classic-council::after {
+  display: none;
+}
+.legacy-game.maintenance-active .maintenance-panel {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.78fr);
+  padding: 10px 8.6% 10px 14px;
+  background: linear-gradient(90deg, #f8deb140, #fff4d764 82%, transparent 93%);
+  min-height: 0;
+  gap: 6px 9px;
+}
+.legacy-game .maintenance-panel > :is(header, .maintenance-summary, .maintenance-content) {
+  grid-column: 1 / -1;
+}
+.legacy-game .maintenance-heading .character-portrait {
+  width: 52px;
+  height: 66px;
+  object-position: center top;
+}
+.legacy-game .maintenance-heading h1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font:
+    bold 26px/1.1 Georgia,
+    serif;
+  color: #fff3d4;
+  text-shadow:
+    -1px -1px 0 #361b0a,
+    1px -1px 0 #361b0a,
+    -1px 1px 0 #361b0a,
+    2px 2px 0 #361b0a;
+}
+.legacy-game .legacy-maintenance-identity {
+  color: #3e1f1b;
+  font:
+    14px/1.12 Georgia,
+    serif;
+}
+.legacy-game .legacy-maintenance-identity strong {
+  display: block;
+  font-size: 17px;
+  margin: 3px 0 2px;
+}
+.legacy-game .legacy-maintenance-identity .diplomacy-native-shield {
+  width: 32px;
+  height: 27px;
+  image-rendering: pixelated;
+}
+.legacy-game .maintenance-heading .maintenance-balances {
+  color: #392011;
+  font:
+    15px/1.2 Georgia,
+    serif;
+}
+.legacy-game .maintenance-summary {
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  border: 0;
+  background: none;
+}
+.legacy-game .maintenance-summary h2 {
+  color: #421a0d;
+  font:
+    bold 21px/1.1 Georgia,
+    serif;
+  margin: 0;
+}
+.legacy-game .maintenance-summary .legacy-stage-note {
+  display: block;
+  padding: 2px 8px;
+  color: #3a180b;
+  border-left: 2px solid #734427;
+  background: #ffefd264;
+  font:
+    14px/1.2 Georgia,
+    serif;
+}
+.legacy-game .maintenance-content {
+  overscroll-behavior: contain;
+  background: #f5dfb9a3;
+  border: 0;
+  border-block: 1px solid #774f2b;
+  scrollbar-width: thin;
+}
+.legacy-game .maintenance-table-wrap {
+  padding: 0 3px 5px;
+}
+.legacy-game .maintenance-table {
+  font:
+    15px/1.14 Georgia,
+    serif;
+}
+.legacy-game .maintenance-table :is(th, td) {
+  white-space: normal;
+  padding: 2px 3px;
+  border-color: #895b2b55;
+  overflow-wrap: anywhere;
+}
+.legacy-game .maintenance-table thead th {
+  padding: 4px 3px;
+  background: #6a4528;
+  color: #fff0c5;
+  font:
+    bold 13px/1.15 Georgia,
+    serif;
+  overflow-wrap: normal;
+}
+.legacy-game .maintenance-table .maintenance-row-link {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 22px;
+  margin: 0;
+  font:
+    bold 15px/1.2 Georgia,
+    serif;
+  text-decoration: none;
+}
+.legacy-game .maintenance-table .maintenance-row-link:hover {
+  text-decoration: underline;
+}
+.legacy-game .maintenance-table .diplomacy-native-shield {
+  width: 18px;
+  height: 15px;
+  image-rendering: pixelated;
+  flex: none;
+}
+.legacy-game .maintenance-table input:is([type='checkbox'], [type='radio']) {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 1px;
+  vertical-align: middle;
+}
+.legacy-game .maintenance-subheading span,
+.legacy-game .maintenance-check,
+.legacy-game .maintenance-note {
+  font:
+    14px/1.25 Georgia,
+    serif;
+}
+.legacy-game .maintenance-subheading h2 {
+  font-size: 17px;
+}
+.legacy-game .maintenance-check {
+  white-space: nowrap;
+}
+.legacy-game .maintenance-table .tax-rates {
+  min-width: 198px;
+}
+.legacy-game .tax-rates button,
+.legacy-game .maintenance-court-controls button {
+  min-height: 30px;
+  padding: 3px 4px;
+  font:
+    14px Georgia,
+    serif;
+}
+.legacy-game .tax-rates button[aria-pressed='true'],
+.legacy-game .maintenance-court-controls button[aria-pressed='true'] {
+  background: #67251c;
+  color: #fff1bf;
+  opacity: 1;
+}
+.legacy-game .maintenance-controls .maintenance-report-control,
+.legacy-game .maintenance-controls .maintenance-transition-control {
+  grid-column: auto;
+}
+.legacy-game .maintenance-controls button {
+  padding: 2px 1px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  font:
+    bold 14px/1.1 Georgia,
+    serif;
+}
+.legacy-game .legacy-season-ledger {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: space-evenly;
+  margin: 0;
+  padding: 3px 8px;
+  background: #f7dfb3bd;
+  color: #30180c;
+  border-left: 1px solid #79502b;
+  font:
+    14px/1.15 Georgia,
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.legacy-game .legacy-season-ledger dd {
+  margin: 0;
+  text-align: right;
+  font-weight: bold;
+}
+.legacy-game .legacy-season-ledger :nth-last-child(-n + 2) {
+  padding-top: 3px;
+  border-top: 1px solid #79502b;
+  color: #581d12;
+  font-weight: bold;
+}
+@media (min-width: 1540px) and (min-height: 900px) {
+  .legacy-game .maintenance-controls button {
+    font-size: 15px;
+  }
+  .legacy-game .legacy-season-ledger {
+    font-size: 16px;
+  }
+  .legacy-game .maintenance-table :is(td, th) {
+    padding-block: 6px;
+  }
+}
+@media (max-height: 700px) {
+  .legacy-season.modal .modal-body {
+    padding-block: 10px 14px;
+  }
+  .legacy-season .modal-body :is(h3, h4, p, ul) {
+    margin-block: 5px;
+  }
+  .legacy-game.maintenance-active .maintenance-panel {
+    gap: 5px;
+    padding-block: 6px;
+  }
+  .legacy-game .maintenance-table :is(td, th) {
+    padding-block: 1px;
+  }
+}

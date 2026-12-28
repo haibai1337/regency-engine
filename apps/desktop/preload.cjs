@@ -8,6 +8,11 @@ function slot(key, value) {
   if (reply.error) throw Error(reply.error);
   return reply.value;
 }
+async function campaign(operation, key, value) {
+  const reply = await ipcRenderer.invoke('campaign', operation, key, value);
+  if (reply.error) throw Error(reply.error);
+  return reply.value;
+}
 if (location.protocol === 'regency:' && location.host === 'local') {
   const common = { exit: command('exit'), fullscreen: command('fullscreen') };
   window.addEventListener('keydown', event => {
@@ -33,7 +38,12 @@ if (location.protocol === 'regency:' && location.host === 'local') {
   } else if (location.pathname === '/') {
     contextBridge.exposeInMainWorld('regency', {
       ...common, repair: command('repair'),
-      storage: { getItem: key => slot(key), setItem: (key, value) => slot(key, value) },
+      storage: {
+        getItem: key => slot(key),
+        setItem: (key, value) => slot(key, value),
+        readCampaign: (key, previous) => campaign(previous ? 'previous' : 'read', key),
+        writeCampaign: (key, value) => campaign('write', key, value),
+      },
     });
   }
 }

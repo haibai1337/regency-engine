@@ -2,7 +2,7 @@ import type { Campaign, Scenario, Report, StoredCampaign } from './schema';
 import { randomInt } from './random';
 import { taxableBy, provinceController, fortLevel } from './domains';
 import { domainPower } from './selectors';
-import { inspectTradeRoute, refreshTradeRoutes } from './trade';
+import { inspectTradeRoute, realmTradeIncome, refreshTradeRoutes } from './trade';
 import { portIncome } from './ports';
 import { bloodlineStrength, characterClasses } from './bloodlines';
 import { hasMagicEffect } from './realm-magic';
@@ -257,23 +257,27 @@ function regencyPayroll(state: Campaign, scenario: Scenario, realmId: string) {
     );
 }
 /** A single shared calculation for forecasts and actual rolls. Claims redistribute existing GB. */
-function income(state: Campaign, scenario: Scenario, actual: boolean, onlyProvinceId?: string) {
+function income(state: Campaign, scenario: Scenario, actual: boolean, onlyProvinceId?: string, onlyRealm?: string) {
   const result = new Map(
     state.realms.map((r) => [r.id, { taxes: 0, holdings: 0, trade: 0, lawClaims: 0 }]),
   );
   const provincesById = new Map(state.provinces.map((p) => [p.id, p]));
   const laws = new Map<string, Campaign['holdings']>();
+  const claims = new Set(state.realms.filter(r => r.lawClaims).map(r => r.id));
+  // Only an enabled law holding can redirect a foreign receipt to the
+  // requested domain. Keep *every* competing claimant at those locations.
+  const foreign = new Set<string>();
   for (const h of state.holdings)
     if (
-      (state.provinceLawClaims?.find(
-        (claim) => claim.provinceId === h.provinceId && claim.realmId === h.realmId,
-      )?.enabled ??
-        state.realms.find((realm) => realm.id === h.realmId)?.lawClaims) &&
       h.type === 'law' &&
       h.level > 0 &&
       !h.contested &&
-      !h.destroyed
+      !h.destroyed &&
+      (state.provinceLawClaims?.find(
+        (claim) => claim.provinceId === h.provinceId && claim.realmId === h.realmId,
+      )?.enabled ?? claims.has(h.realmId))
     ) {
+      if (h.realmId === onlyRealm) foreign.add(h.provinceId);
       const list = laws.get(h.provinceId) ?? [];
       list.push(h);
       laws.set(h.provinceId, list);
@@ -283,6 +287,7 @@ function income(state: Campaign, scenario: Scenario, actual: boolean, onlyProvin
     ? [...state.provinces].sort((a, b) => a.id.localeCompare(b.id))
     : state.provinces) {
     if (onlyProvinceId && p.id !== onlyProvinceId) continue;
+    if (onlyRealm && provinceController(p) !== onlyRealm && !foreign.has(p.id)) continue;
     const owner = provinceController(p),
       row = result.get(owner);
     if (!row || !taxableBy(p, owner)) continue;
@@ -294,6 +299,7 @@ function income(state: Campaign, scenario: Scenario, actual: boolean, onlyProvin
     ? [...state.holdings].sort((a, b) => a.id.localeCompare(b.id))
     : state.holdings) {
     if (onlyProvinceId && h.provinceId !== onlyProvinceId) continue;
+    if (onlyRealm && h.realmId !== onlyRealm && !foreign.has(h.provinceId)) continue;
     const row = result.get(h.realmId),
       p = provincesById.get(h.provinceId);
     if (!row || !p || h.destroyed || h.contested || !['guild', 'temple'].includes(h.type)) continue;
@@ -337,12 +343,14 @@ function income(state: Campaign, scenario: Scenario, actual: boolean, onlyProvin
     }
   }
   if (!onlyProvinceId) {
-    for (const route of state.tradeRoutes) {
+    if (onlyRealm) result.get(onlyRealm)!.trade += realmTradeIncome(state, scenario, onlyRealm);
+    else for (const route of state.tradeRoutes) {
       const info = inspectTradeRoute(state, scenario, route);
       const row = result.get(info.realmId);
       if (row) row.trade += info.income;
     }
     for (const port of state.ports ?? []) {
+      if (onlyRealm && port.realmId !== onlyRealm) continue;
       const row = result.get(port.realmId);
       if (row) row.trade += portIncome(state, port);
     }
@@ -446,7 +454,7 @@ export function economicForecast(state: Campaign, scenario: Scenario, realmId: s
   assertLegacyDomainRules(state);
   const r = Object.assign(
     expenseReport(state, scenario, realmId),
-    income(state, scenario, false).get(realmId),
+    income(state, scenario, false, undefined, realmId).get(realmId),
   );
   for (const t of state.tributes ?? []) {
     if (t.payer === realmId) r.tributeOut! += t.amount;

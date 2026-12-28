@@ -59,6 +59,22 @@ export function recruitmentProblem(
   provinceId: string,
   unitType: string,
 ): string | null {
+  return checkRecruitment(state, scenario, actor, provinceId, unitType);
+}
+/** Scoped to one read-only planner call. Monster rules still see the full world. */
+export function recruitmentPlanner(state: StoredCampaign, scenario: Scenario, actor: string) {
+  const local = { holdings: byProvince(state.holdings), armies: byProvince(state.armies) };
+  return (provinceId: string, unitType: string) =>
+    !checkRecruitment(state, scenario, actor, provinceId, unitType, local);
+}
+function checkRecruitment(
+  state: StoredCampaign,
+  scenario: Scenario,
+  actor: string,
+  provinceId: string,
+  unitType: string,
+  local?: { holdings: ReturnType<typeof byProvince>; armies: ReturnType<typeof byProvince> },
+): string | null {
   const p = findById(state.provinces, provinceId),
     unit = findById(scenario.units, unitType);
   const monster = monsterDefinition15(unitType);
@@ -68,8 +84,8 @@ export function recruitmentProblem(
     if (problem) return problem;
   }
   if (p.contested) return 'Recruitment requires uncontested military control.';
-  const localHoldings = frozenLookup(state.holdings, byProvince),
-    localArmies = frozenLookup(state.armies, byProvince);
+  const localHoldings = local?.holdings ?? frozenLookup(state.holdings, byProvince),
+    localArmies = local?.armies ?? frozenLookup(state.armies, byProvince);
   const held = ((localHoldings ? (localHoldings.get(p.id) ?? []) : state.holdings) as typeof state.holdings).filter(
     (h) => h.realmId === actor && h.provinceId === p.id && !h.destroyed && !h.contested,
   );

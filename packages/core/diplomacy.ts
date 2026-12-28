@@ -1,6 +1,6 @@
 import { rulingRegent } from './regents';
 import type { Campaign, StoredCampaign, Command, Scenario, TreatyKind } from './schema';
-import { relation, domainFocus } from './selectors';
+import { relation, relationsFor, domainFocus } from './selectors';
 import { goldBars } from './military';
 import { randomInt } from './random';
 import { assimilateNonLanded } from './fealty';
@@ -533,6 +533,7 @@ export function declarePCWar(state: StoredCampaign, s: Scenario, actor: string, 
   for (const from of [...new Set(defenders)]) declare(from, actor);
 }
 export function empirePoints(state: StoredCampaign, s: Scenario, realm: string) {
+  const relations = relationsFor<StoredCampaign['treaties'][number]>(state.treaties, realm);
   return state.provinces.reduce((n, p) => {
     if (p.owner === realm)
       return (
@@ -542,7 +543,7 @@ export function empirePoints(state: StoredCampaign, s: Scenario, realm: string) 
           ? 0
           : (s.victory.conquestPoints?.[p.id] ?? 0))
       );
-    const t = relation<StoredCampaign['treaties'][number]>(state, realm, p.owner);
+    const t = relations.get(p.owner);
     return (
       n +
       (t?.kind === 'vassal' && t.vassal === p.owner

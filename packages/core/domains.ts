@@ -1,4 +1,5 @@
 import type { Campaign, StoredCampaign, Scenario, Province } from './schema';
+import { findById } from './immutable-data';
 
 export function realmSelectable(
   scenario: Scenario,
@@ -37,20 +38,32 @@ export function domainSurvives(
   state: Pick<StoredCampaign, 'realms' | 'provinces' | 'holdings' | 'armies' | 'fortifications'>,
   scenario: Scenario,
   id: string,
+  index?: ReturnType<typeof survivalAssets>,
 ) {
-  if (state.realms.some((r) => r.id === id && r.lieutenantOf)) return true;
+  if (index ? index.lieutenants.has(id) : state.realms.some((r) => r.id === id && r.lieutenantOf)) return true;
   const policy =
-    scenario.realms.find((r) => r.id === id)?.survival ??
+    findById(scenario.realms, id)?.survival ??
     scenario.policy?.survival ??
     'domain-assets';
   if (policy === 'persistent') return true;
-  if (state.provinces.some((p) => p.owner === id)) return true;
+  if (index ? index.landed.has(id) : state.provinces.some((p) => p.owner === id)) return true;
   if (policy === 'territory') return false;
+  if (index) return index.assets.has(id);
   return (
     state.holdings.some((h) => h.realmId === id && !h.destroyed) ||
     state.armies.some((a) => a.units.length > 0 && a.realmId === id) ||
     (state.fortifications?.some((f) => f.realmId === id && f.level > 0) ?? false)
   );
+}
+/** Within one elimination pass each removal concerns only its own domain. */
+export function survivalAssets(state: Pick<StoredCampaign, 'realms' | 'provinces' | 'holdings' | 'armies' | 'fortifications'>) {
+  const lieutenants = new Set(state.realms.filter(r => r.lieutenantOf).map(r => r.id));
+  const landed = new Set(state.provinces.map(p => p.owner));
+  const assets = new Set<string>();
+  for (const h of state.holdings) if (!h.destroyed) assets.add(h.realmId);
+  for (const a of state.armies) if (a.units.length) assets.add(a.realmId);
+  for (const f of state.fortifications ?? []) if (f.level > 0) assets.add(f.realmId);
+  return { landed, assets, lieutenants };
 }
 export function holdingCapacityLimit(
   scenario: Scenario,

@@ -45,7 +45,7 @@ import { forecast, relation, sourcePotential, treatyAcceptance } from './selecto
 import { autoResolve, type BattleResolver } from './combat';
 import { planNextAI } from './ai';
 import { compareIds } from './order';
-import { domainSurvives, provinceController, realmSelectable, taxableBy } from './domains';
+import { domainSurvives, survivalAssets, provinceController, realmSelectable, taxableBy } from './domains';
 import { domainPower } from './selectors';
 import {
   beginDomainAction,
@@ -96,6 +96,7 @@ export function createCampaign(
   difficulty: CampaignDifficulty = 'medium',
   eventOptions: CampaignEventOptions = DEFAULT_CAMPAIGN_EVENTS,
   unrestrictedDiplomacy = false,
+  historyMode: 'full' | 'recent' = 'recent',
 ): Campaign {
   if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295)
     throw new Error('Seed must be a uint32');
@@ -182,6 +183,7 @@ export function createCampaign(
       : {}),
     log: [],
     history: [],
+    ...(historyMode === 'recent' ? { recentHistory: { history: 0, log: 0, eventHistory: 0 } } : {}),
     pendingEvents: [],
     outcome: 'ongoing',
     ...(usesPCStrategy(scenario) ? { victoryTarget } : {}),
@@ -232,6 +234,7 @@ export function createBirthright15Foundation(
     difficulty,
     options.eventOptions,
     options.unrestrictedDiplomacy,
+    'full', // 1.5 owns its separate Court and Regency journals.
   );
   const state: Birthright15Campaign = {
     ...original,
@@ -276,8 +279,9 @@ function adjustLoyalty(state: Campaign, provinceId: string, delta: number) {
   if (p) p.loyalty = Math.max(0, Math.min(4, p.loyalty + delta));
 }
 function checkOutcome(state: Campaign, scenario: Scenario) {
+  const assets = survivalAssets(state);
   for (const r of state.realms) {
-    if (!r.eliminated && (r.bankrupt || !domainSurvives(state, scenario, r.id))) {
+    if (!r.eliminated && (r.bankrupt || !domainSurvives(state, scenario, r.id, assets))) {
       r.eliminated = true;
       state.armies = state.armies.filter((a) => a.realmId !== r.id);
       for (const h of state.holdings)
@@ -354,8 +358,8 @@ function execute(
     beginDomainAction(state, scenario, actor, cmd, paidActions);
     refreshOccupations(state, scenario);
     refreshTradeRoutes(state, scenario);
-    refreshLeyLines(state);
-    if (!state.pendingDomainAction) checkOutcome(state, scenario);
+    if (state.pendingDomainAction) refreshLeyLines(state);
+    else checkOutcome(state, scenario);
     return;
   }
   switch (cmd.type) {
@@ -626,7 +630,6 @@ function execute(
   }
   refreshOccupations(state, scenario);
   refreshTradeRoutes(state, scenario);
-  refreshLeyLines(state);
   checkOutcome(state, scenario);
 }
 function settleEconomy(state: Campaign, scenario: Scenario) {
@@ -971,8 +974,67 @@ export function applyCommand(
         detail: 'Legacy campaigns do not accept 1.5 commands or overlays',
       },
     };
-  return applyLegacyCommand(state, scenario, actor, input, context, legacyReplay);
+  const result = applyLegacyCommand(state, scenario, actor, input, context, legacyReplay);
+  // Autoplay labels its nested commands by index. Only retire entries after the
+  // entire public command has succeeded and the scheduler has finished.
+  if (result.ok && state.recentHistory &&
+      (state.turn !== result.state.turn ||
+       state.pendingGorgonScenes.length > result.state.pendingGorgonScenes.length))
+    return { ok: true, state: recentLegacyWindow(result.state) };
+  return result;
 }
+
+/** Cumulative positions include previously retired entries. */
+export function legacyHistoryLength(s: Pick<Campaign, 'history' | 'recentHistory'>) {
+  return (s.recentHistory?.history ?? 0) + s.history.length;
+}
+export function legacyLogLength(s: Pick<Campaign, 'log' | 'recentHistory'>) {
+  return (s.recentHistory?.log ?? 0) + s.log.length;
+}
+
+/** Autoplay counts only the current season's free orders. Keep the prior
+ * season for review and any pending plot scene until its acknowledgement. */
+function recentLegacyWindow(s: Campaign): Campaign {
+  const keep = (entry: { turn: number }) => entry.turn >= s.turn - 1;
+  const history = s.history.filter(keep);
+  const eventHistory = s.eventHistory.filter(keep);
+  const log = s.log.filter((e) => keep(e) ||
+    (e.code === 'event.gorgon-plot' && s.pendingGorgonScenes.some((stage) => stage === e.data.stage)));
+  return {
+    ...s,
+    history,
+    eventHistory,
+    log,
+    recentHistory: {
+      history: legacyHistoryLength(s) - history.length,
+      log: legacyLogLength(s) - log.length,
+      eventHistory: (s.recentHistory?.eventHistory ?? 0) + s.eventHistory.length - eventHistory.length,
+    },
+  };
+}
+
+/** Opt an existing campaign into bounded journals. The original remains
+ * available for diagnostics. A full replay needs the original uncut history. */
+export function enableRecentLegacyHistory(s: Campaign): Campaign {
+  return forkLegacy(recentLegacyWindow(s));
+}
+
+/** Legacy callers can edit their own results, so no mutable entries may be
+ * shared. The log schema has only primitive payloads. Commands with choices,
+ * paths or other nested data still require a recursive copy. */
+function copyLegacyCommand<T extends Command>(command: T): T {
+  for (const key in command) {
+    if (typeof command[key] === 'object') return structuredClone(command);
+  }
+  return { ...command };
+}
+function forkLegacy(state: Campaign): Campaign {
+  const next: Campaign = structuredClone({ ...state, log: [], history: [] });
+  next.log = state.log.map((entry) => ({ ...entry, data: { ...entry.data } }));
+  next.history = state.history.map((entry) => ({ ...entry, command: copyLegacyCommand(entry.command) }));
+  return next;
+}
+
 function applyLegacyCommand(
   state: Campaign,
   scenario: Scenario,
@@ -987,7 +1049,7 @@ function applyLegacyCommand(
   if (error) return { ok: false, state, error };
   const command = commandSchema.parse(input);
   if (command.type === 'AutoplayStep') {
-    const normalized = structuredClone(state);
+    const normalized = forkLegacy(state);
     if (usesPCDomainActions(scenario) && normalized.seasonFlow?.phase === 'actions' && normalized.domainTurn && !normalized.pendingDomainAction)
       advanceDomainSchedule(normalized, scenario, battle, false, legacyReplay, true);
     if (normalized.outcome !== 'ongoing') return { ok: true, state: normalized };
@@ -1000,7 +1062,9 @@ function applyLegacyCommand(
     if (result.ok) for (const entry of result.state.history.slice(historyIndex)) entry.source = 'ai';
     return result;
   }
-  const next = structuredClone(state);
+  // Autoplay already owns the normalized private copy. Its recursive command
+  // is the only single-step caller and validates before further mutation.
+  const next = singleStep ? state : forkLegacy(state);
   next.history.push({
     actor,
     command: structuredClone(command),
@@ -1053,7 +1117,7 @@ function applyLegacyCommand(
       respondDomainAction(next, scenario, command.regency, paidActions);
       refreshOccupations(next, scenario);
       refreshTradeRoutes(next, scenario);
-      refreshLeyLines(next);
+      if (next.pendingDomainAction) refreshLeyLines(next);
       if (!next.pendingDomainAction) {
         checkOutcome(next, scenario);
         advanceDomainSchedule(next, scenario, battle, actions > 0, legacyReplay, singleStep);
@@ -1113,6 +1177,8 @@ export function replay(
   initial: Campaign,
   history: Campaign['history'],
 ): Campaign {
+  if (history.length && history[0]!.turn > initial.turn)
+    throw new Error('Replay requires full history or a checkpoint from the first retained turn.');
   let state = structuredClone(initial);
   const legacyReplay = state.settlementVersion === 1;
   if (legacyReplay && usesPCDomainActions(scenario)) {

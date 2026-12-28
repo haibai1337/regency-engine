@@ -11,16 +11,26 @@ import {
   courtEvent15Codec,
   courtProjection15Codec,
   type CourtProjection15,
+  type CourtRequest15,
 } from './court-actions-state15';
 import { maintenanceProjection15Codec } from './maintenance-state15';
+import { militaryProjection15Codec } from './warfare-state15';
 import {
   regencyProjection15Codec,
   regencyState15Codec,
   type RegencyProjection15,
 } from './regency-state15';
-import { isImmutableData, sameData, sameDefinedData } from './immutable-data';
+import { frozenLookup, isImmutableData, sameData, sameDefinedData } from './immutable-data';
+import { verifiedCourtShape15 } from './court-actions15';
+import { verifiedRegencyProjection15 } from './regency15';
+
+export function courtEventCount15(s: State) {
+  const d = s.courtActions15;
+  return d ? (d.checkpoint?.eventOffset ?? 0) + d.events.length : 0;
+}
 
 export const courtJournalOpenings15 = [
+  'checkpoint',
   'opening',
   'commerceOpening',
   'politicsOpening',
@@ -46,6 +56,8 @@ const historyLists15: readonly { path: readonly string[]; finished?: (item: Item
     finished: (o) => o.status === 'completed' || o.status === 'released',
   },
   { path: ['courtActions15', 'state', 'military', 'reports'] },
+  { path: ['courtActions15', 'state', 'characterProgress', 'awards'] },
+  { path: ['courtActions15', 'state', 'campaignEvents', 'boundaries'] },
   {
     path: ['courtActions15', 'state', 'maintenance', 'boundaries'],
     finished: (b) => b.stage === 'closed',
@@ -63,17 +75,45 @@ const at = (root: unknown, path: readonly string[]) => {
  * history (activation checkpoints and the recorded items of historyLists15) and, unless
  * `shareRegency` is false, the Regency journal are referenced instead of copied wherever they are
  * deeply frozen. A write to shared history throws (frozen data); it can never alter another state. */
-export function forkCampaign15(s: State, shareRegency = true): State {
+export function forkCampaign15(
+  s: State,
+  shareRegency = true,
+  world?: 'orders' | 'military',
+): State {
   const d = s.courtActions15;
   const lean: Item = { ...s };
+  // Order placement, response and commitment change the Court projection and accounts.
+  // A v2 march also needs provinces, characters and armies, but never changes treaties.
+  // Political suppression is refreshed after *every* request and may write to holdings.
+  const sharedWorld: Item = {};
+  if (world) {
+    const share = (k: keyof State) => {
+      if (frozen(s[k])) {
+        sharedWorld[k] = s[k];
+        delete lean[k];
+      }
+    };
+    share('treaties');
+    share('reports');
+    if (!d?.state.politics?.military.some((m) => m.active) &&
+        frozenLookup(s.holdings, noSuppression15))
+      share('holdings');
+    if (world === 'orders') {
+      share('armies');
+      share('provinces');
+      share('characters');
+      share('fortifications');
+    }
+  }
   const regency = shareRegency && frozen(s.regency15) ? s.regency15 : undefined;
   if (regency) lean.regency15 = undefined;
-  const shared: { path: readonly string[]; items: readonly unknown[]; keep: boolean[] }[] = [];
+  const shared: { path: readonly string[]; items: readonly unknown[]; keep?: boolean[] }[] = [];
   for (const { path, finished } of historyLists15) {
     const items = at(s, path);
     if (!Array.isArray(items) || !items.length) continue;
-    const keep = items.map((x) => frozen(x) && (!finished || finished(x as Item)));
-    if (!keep.includes(true)) continue;
+    const complete = frozen(items) && (!finished || items.every(finished));
+    const keep = complete ? undefined : items.map((x) => frozen(x) && (!finished || finished(x as Item)));
+    if (keep && !keep.includes(true)) continue;
     // Shallow-copy each container on the way down once, then leave a placeholder per kept item.
     let from = s as unknown as Item,
       to = lean;
@@ -82,7 +122,7 @@ export function forkCampaign15(s: State, shareRegency = true): State {
       if (to[k] === from) to[k] = { ...from };
       to = to[k] as Item;
     }
-    to[path.at(-1)!] = items.map((x, i) => (keep[i] ? null : x));
+    to[path.at(-1)!] = keep ? items.map((x, i) => (keep[i] ? null : x)) : [];
     shared.push({ path, items, keep });
   }
   const openings = d ? courtJournalOpenings15.filter((k) => frozen(d[k])) : [];
@@ -91,11 +131,98 @@ export function forkCampaign15(s: State, shareRegency = true): State {
     for (const k of openings) (lean.courtActions15 as Item)[k] = undefined;
   }
   const n = structuredClone(lean) as State;
+  Object.assign(n, sharedWorld);
   if (regency) n.regency15 = regency;
   if (d) for (const k of openings) Object.assign(n.courtActions15!, { [k]: d[k] });
   for (const { path, items, keep } of shared) {
     const copy = at(n, path) as unknown[];
-    for (let i = 0; i < items.length; i++) if (keep[i]) copy[i] = items[i];
+    if (keep) {
+      for (let i = 0; i < items.length; i++) if (keep[i]) copy[i] = items[i];
+    } else for (const item of items) copy.push(item);
+  }
+  return n;
+}
+function noSuppression15(holdings: State['holdings']) {
+  return !holdings.some((h) => h.suppression15);
+}
+
+/** A short order, a non-final slot or military movement on a deeply frozen world.
+ * The scheduler chooses that scope in forkStep15. Copy just the writable records
+ * and append targets. Any write outside this set fails on a frozen object before
+ * publication, leaving the full private-copy retry available. */
+export function forkOrder15(
+  s: State,
+  request: CourtRequest15,
+  intentRealm?: string,
+): State {
+  const military = request.kind === 'military' || request.kind === 'controller-military';
+  const d = s.courtActions15!, p = d.state;
+  if (!isImmutableData(s) || s.characterEditor || p.incorporations?.length)
+    return forkCampaign15(s, true, request.kind === 'resolve' ? undefined : military ? 'military' : 'orders');
+  const state = { ...p };
+  const n = {
+    ...s,
+    realms: s.realms.map((r) => ({ ...r })),
+    courtActions15: { ...d, state },
+  };
+  if (request.kind === 'end-slot' || request.kind === 'controller-end') {
+    n.domainTurn = { ...s.domainTurn! };
+    state.endedSlots = p.endedSlots.slice();
+  }
+  if (request.kind === 'reserve') state.orders = p.orders.slice();
+  else if ('orderId' in request)
+    state.orders = p.orders.map((o) => o.id === request.orderId ? structuredClone(o) : o);
+  if (request.kind === 'resolve') {
+    const order = p.orders.find((o) => o.id === request.orderId);
+    const kind = order?.order.kind;
+    if (kind === 'rule-province' || kind === 'rule-holding' || kind === 'realm-rule' ||
+        kind === 'create-holding') {
+      const target = order!.quote.targets[order!.index]?.provinceId;
+      if (kind === 'rule-province')
+        n.provinces = s.provinces.map((r) => r.id === target ? { ...r } : r);
+      n.holdings = kind === 'create-holding' ? s.holdings.slice()
+        : s.holdings.map((h) => h.provinceId === target ? { ...h } : h);
+    } else if (kind === 'build-road') {
+      if (s.roads) n.roads = s.roads.slice();
+    } else if (kind === 'fortify') {
+      if (s.fortifications) n.fortifications = structuredClone(s.fortifications);
+      n.provinces = s.provinces.map((r) => ({ ...r }));
+    } else return forkCampaign15(s);
+    if (p.characterProgress)
+      state.characterProgress = { ...p.characterProgress, awards: p.characterProgress.awards.slice() };
+  }
+  const actor = 'authorization' in request ? request.authorization.realmId : undefined;
+  if (p.originalAI)
+    state.originalAI = {
+      ...p.originalAI,
+      realms: p.originalAI.realms.map((r) => r.realmId === actor || r.realmId === intentRealm
+        ? { ...r, tried: r.tried.slice() } : r),
+    };
+  if (p.strategicItems)
+    state.strategicItems = { ...p.strategicItems, sightings: p.strategicItems.sightings.slice() };
+  if (p.politics) {
+    const politics = p.politics;
+    state.politics = {
+      ...politics,
+      contested: politics.contested.map((c) => ({ ...c })),
+      preparations: politics.preparations.map((c) => ({ ...c })),
+      military: politics.military.map((c) => ({ ...c })),
+      occupationFunding: military ? politics.occupationFunding.slice() : politics.occupationFunding,
+    };
+    if (politics.military.some((m) => m.active) || !frozenLookup(s.holdings, noSuppression15))
+      n.holdings = structuredClone(s.holdings);
+  }
+  if (military) {
+    n.log = s.log.slice();
+    n.provinces = s.provinces.map((r) => ({ ...r }));
+    if (s.characters) n.characters = s.characters.map((r) => ({ ...r }));
+    n.armies = s.armies.map((a) => ({ ...a, units: a.units.map((u) => ({ ...u })) }));
+    if (p.military) {
+      const m = p.military;
+      state.military = { ...m, reports: m.reports.slice(), funding: m.funding.slice() };
+      if (m.engagements) state.military.engagements = m.engagements.slice();
+      if (m.pillages) state.military.pillages = m.pillages.slice();
+    }
   }
   return n;
 }
@@ -107,7 +234,7 @@ export function adoptHistory15(shadow: State, s: State): void {
   for (const { path, finished } of historyLists15) {
     const mine = at(shadow, path),
       recorded = at(s, path);
-    if (!Array.isArray(mine) || !Array.isArray(recorded)) continue;
+    if (mine === recorded || !Array.isArray(mine) || !Array.isArray(recorded) || isImmutableData(mine)) continue;
     for (let i = 0; i < mine.length && i < recorded.length; i++) {
       const item = recorded[i];
       if (
@@ -125,6 +252,15 @@ export function adoptHistory15(shadow: State, s: State): void {
  * hold exactly the parent's data are replaced by the parent's own frozen objects. Contents are
  * unchanged; the next step then neither re-freezes nor re-validates them. */
 export function shareUnchanged15(next: State, parent: State): void {
+  // A move refreshes all provinces, and resource transfers visit all balances.
+  // Keep the exact old rows even when another row changes. The per-row codecs
+  // then have to validate only those rows that were actually written.
+  for (const k of ['realms', 'provinces', 'armies', 'holdings'] as const) {
+    const list: unknown[] = next[k], old = parent[k];
+    if (list === old || !isImmutableData(old) || isImmutableData(list)) continue;
+    for (let i = 0; i < list.length && i < old.length; i++)
+      if (list[i] !== old[i] && sameData(list[i], old[i])) list[i] = old[i];
+  }
   const share = (to: Record<string, unknown>, from: Record<string, unknown>, skip: string[]) => {
     for (const k of Object.keys(to)) {
       const v = to[k],
@@ -156,6 +292,35 @@ const noUnknownKeys = (value: object, shape: object) => {
   for (const k of Object.keys(value)) if (!Object.hasOwn(shape, k)) throw Error('Unrecognized key');
 };
 const boundaryCodec15 = maintenanceProjection15Codec.shape.boundaries.element;
+const recordWires = new WeakMap<Codec, WeakMap<object, unknown[]>>();
+// Only arrays without array-level constraints may be split this way. Index explicitly
+// so that a sparse element is still checked by its codec, just as in Zod.
+function records(codec: Codec, values: unknown) {
+  if (!Array.isArray(values)) throw Error('Expected journal records');
+  let known: WeakMap<object, unknown[]> | undefined;
+  if (frozen(values)) {
+    known = recordWires.get(codec);
+    if (!known) recordWires.set(codec, (known = new WeakMap()));
+    const prior = known.get(values);
+    if (prior) return prior;
+  }
+  const wire = new Array<unknown>(values.length);
+  for (let i = 0; i < values.length; i++) wire[i] = encodePart(codec, values[i]);
+  if (known) {
+    Object.freeze(wire);
+    known.set(values, wire);
+  }
+  return wire;
+}
+
+function encodeMilitary(value: NonNullable<CourtProjection15['military']>) {
+  const shape = militaryProjection15Codec.shape;
+  noUnknownKeys(value, shape);
+  const encoded: Record<string, unknown> = {};
+  for (const k of Object.keys(shape) as (keyof typeof shape)[])
+    encoded[k] = k === 'reports' ? records(shape.reports.element, value.reports) : encodePart(shape[k], value[k]);
+  return encoded;
+}
 /** z.encode(courtProjection15Codec, p), member by member: these strict objects have no
  * cross-field checks, so each member (and each Maintenance boundary) is encoded on its own and a
  * frozen one only once. Any failure re-encodes the whole projection to raise its usual error. */
@@ -166,11 +331,14 @@ export function encodeCourtProjection15(p: CourtProjection15): z.input<typeof co
     noUnknownKeys(p, shape);
     for (const k of Object.keys(shape)) {
       const v = (p as Record<string, unknown>)[k];
-      if (k === 'maintenance' && v) {
+      if (k === 'orders' || k === 'endedSlots') {
+        wire[k] = records(courtProjection15Codec.shape[k].element, v);
+      } else if (k === 'military' && p.military) {
+        wire[k] = encodeMilitary(p.military);
+      } else if (k === 'maintenance' && v) {
         const m = v as NonNullable<CourtProjection15['maintenance']>;
         noUnknownKeys(m, maintenanceProjection15Codec.shape);
-        if (!Array.isArray(m.boundaries)) throw Error('Invalid Maintenance boundaries');
-        wire[k] = { boundaries: m.boundaries.map((b) => encodePart(boundaryCodec15, b)) };
+        wire[k] = { boundaries: records(boundaryCodec15, m.boundaries) };
       } else wire[k] = encodePart(shape[k]!, v);
     }
     return wire as z.input<typeof courtProjection15Codec>;
@@ -193,9 +361,8 @@ export function encodeRegencyProjection15(
         wire[k] = encodePart(shape[k]!, v);
         continue;
       }
-      if (!Array.isArray(v)) throw Error('Invalid Regency records');
       const record = regencyProjection15Codec.shape[k].element;
-      wire[k] = v.map((x) => encodePart(record, x));
+      wire[k] = records(record, v);
     }
     return wire as z.input<typeof regencyProjection15Codec>;
   } catch {
@@ -208,33 +375,53 @@ export function encodeRegencyProjection15(
 const shapedCampaigns = new WeakSet<State>();
 export function validateCampaignShape15(s: State): void {
   if (isImmutableData(s) && shapedCampaigns.has(s)) return;
-  try {
-    const shape = birthright15CampaignCodec.shape as unknown as Record<string, Codec>;
-    for (const k of Object.keys(shape)) {
-      if (k === 'courtActions15' && s.courtActions15) courtJournalShape15(s.courtActions15);
-      else if (k === 'regency15' && s.regency15) {
-        const r = s.regency15,
-          journal = regencyState15Codec.shape as unknown as Record<string, Codec>;
-        noUnknownKeys(r, journal);
-        if (!Array.isArray(r.events)) throw Error('Invalid Regency events');
-        for (const j of Object.keys(journal))
-          if (j === 'events')
-            for (const e of r.events) encodePart(regencyState15Codec.shape.events.element, e);
-          else if (j === 'state') encodeRegencyProjection15(r.state);
-          else encodePart(journal[j]!, (r as Record<string, unknown>)[j]);
-      } else encodePart(shape[k]!, (s as Record<string, unknown>)[k]);
-    }
-  } catch {
-    z.encode(birthright15CampaignCodec, s);
-  }
+  campaignMembers15(s, true);
   if (isImmutableData(s)) shapedCampaigns.add(s);
 }
-function courtJournalShape15(d: CourtActionsState15): void {
+/** The very same member encodings used to validate a command, in schema order.
+ * The caller stringifies immediately. Never expose mutable cache entries to the UI. */
+export function encodeCampaign15(s: State): z.input<typeof birthright15CampaignCodec> {
+  return campaignMembers15(s, false);
+}
+function campaignMembers15(s: State, validateOnly: boolean): z.input<typeof birthright15CampaignCodec> {
+  try {
+    const shape = birthright15CampaignCodec.shape as unknown as Record<string, Codec>;
+    const wire: Record<string, unknown> = {};
+    for (const k of Object.keys(shape)) {
+      if (k === 'courtActions15' && s.courtActions15) {
+        // A resumed check validates each new event, opening and projection. The
+        // strict outer key set must still be checked even on this exact state.
+        if (validateOnly && verifiedCourtShape15(s))
+          noUnknownKeys(s.courtActions15, courtActions15Codec.shape);
+        else wire[k] = encodeCourtJournal15(s.courtActions15);
+      }
+      else if (k === 'regency15' && s.regency15) {
+        if (validateOnly && verifiedRegencyProjection15(s.regency15)) continue;
+        const r = s.regency15,
+          journal = regencyState15Codec.shape as unknown as Record<string, Codec>,
+          encoded: Record<string, unknown> = {};
+        noUnknownKeys(r, journal);
+        for (const j of Object.keys(journal))
+          if (j === 'events') encoded[j] = records(regencyState15Codec.shape.events.element, r.events);
+          else if (j === 'state') encoded[j] = encodeRegencyProjection15(r.state);
+          else encoded[j] = encodePart(journal[j]!, (r as Record<string, unknown>)[j]);
+        wire[k] = encoded;
+      } else if (k === 'log' || k === 'realms' || k === 'provinces' || k === 'armies' || k === 'holdings')
+        wire[k] = records(birthright15CampaignCodec.shape[k].element, s[k]);
+      else wire[k] = encodePart(shape[k]!, (s as Record<string, unknown>)[k]);
+    }
+    return wire as z.input<typeof birthright15CampaignCodec>;
+  } catch {
+    return z.encode(birthright15CampaignCodec, s);
+  }
+}
+function encodeCourtJournal15(d: CourtActionsState15) {
   const shape = courtActions15Codec.shape as unknown as Record<string, Codec>;
+  const wire: Record<string, unknown> = {};
   noUnknownKeys(d, shape);
-  if (!Array.isArray(d.events)) throw Error('Invalid Court events');
   for (const k of Object.keys(shape))
-    if (k === 'events') for (const e of d.events) encodePart(courtEvent15Codec, e);
-    else if (k === 'state') encodeCourtProjection15(d.state);
-    else encodePart(shape[k]!, (d as Record<string, unknown>)[k]);
+    if (k === 'events') wire[k] = records(courtEvent15Codec, d.events);
+    else if (k === 'state') wire[k] = encodeCourtProjection15(d.state);
+    else wire[k] = encodePart(shape[k]!, (d as Record<string, unknown>)[k]);
+  return wire;
 }

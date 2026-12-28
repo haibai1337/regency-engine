@@ -2,17 +2,21 @@
 
 An open-source engine for *Birthright: The Gorgon's Alliance* (1997).
 
-**0.9-b1 · Beta 1**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
+**0.9-b2 · Beta 2**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
 
 [Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-**Beta 1 is a work in progress.** Three 3D adventures are playable, but their new HD artwork is still in development. Some graphics and animations throughout the game are from the 1997 original.
+**[Download RegencyEngine-0.9-b2.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2.zip)** · [All Beta 2 files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b2)
+
+Beta 2 puts 14 Legacy actions beside the map. Inspect an army, check the cost of marching to a neighbour and issue the order without leaving the map. Birthright 1.5 gets clearer Maintenance and character controls. Both modes benefit from changes to NPC turn processing, financial forecasts and saving. See [what changed since Beta 1](CHANGELOG.md).
+
+**Before you upgrade**, back up `%LOCALAPPDATA%\RegencyEngine\saves` and start a new campaign. Different betas share that folder.
 
 ## Getting started
 
-You need your own legally obtained copy of the original PC game. Beta 1 supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
+You need your own legally obtained copy of the original PC game. Beta 2 supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
 
-1. Open **Releases** and download **`RegencyEngine-0.9-b1.zip`**. This is the only download you need to play. It includes `HD.pack`.
+1. Download the portable ZIP above. It includes `HD.pack`.
 2. Extract the entire folder and run `RegencyEngine.exe`.
 3. Select your game image and choose **Import & Continue**. After this one-time import you can play offline.
 
@@ -24,7 +28,7 @@ The borders of your realm tell only part of the story. A rival guild can profit 
 
 Regency Engine runs **Birthright HD**. This free, unofficial fan project aims to keep the 1997 game playable, introduce new players to Birthright and give longtime fans a reason to return to the setting and its official publications.
 
-## What you can play in Beta 1
+## What you can play in Beta 2
 
 - **Anuire** has 206 provinces, 51 domains and 116 regent records. Expanded faction selection opens additional starts. These figures describe the campaign data. Only a subset of regents can lead a campaign.
 - **Realm management** brings together holdings, taxation, trade, diplomacy, warfare and realm magic. Strategic AI runs the other domains. Manage your characters and choose who will take the field.
@@ -34,9 +38,15 @@ Regency Engine runs **Birthright HD**. This free, unofficial fan project aims to
 
 Classic rules use seasonal declarations of war. Enhanced rules allow wars to continue across seasons. Faction access is a separate setting. For tactical combat and adventures, choose Birthright 1.5 when starting a campaign.
 
+## Saves and recovery
+
+Manual saves and autosaves have independent backups. If the latest copy fails validation, the game tries the previous copy in that slot and tells you when recovery succeeds. A backup may be only one checkpoint behind. Keep your own copies for longer rollbacks.
+
+Legacy retains the current and previous seasons and pending messages. Birthright 1.5 resumes from a seasonal checkpoint. Full replay from the first turn is off by default.
+
 ## Beta status and plans
 
-AI decisions can be uneven and some turns take longer than others. Only the three adventures listed above are playable in this beta. See [known issues](KNOWN_ISSUES.md) and the [roadmap](ROADMAP.md).
+AI decisions can be uneven and some turns take longer than others. The three playable adventures still use original artwork while HD work continues. See [known issues](KNOWN_ISSUES.md) and the [roadmap](ROADMAP.md).
 
 **Save game compatibility between beta releases is not guaranteed. Stable save game compatibility is planned from version 1.0 onward.**
 

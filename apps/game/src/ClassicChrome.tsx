@@ -2,22 +2,31 @@ import { useEffect, useState } from 'react';
 import {
   rulingRegent,
   forecast,
+  legacyLogLength,
   sourcePotential,
-  bloodlineStrength,
+  legacyHistoryLength,
+  strategicArmy,
+  playerControls,
   type Campaign,
   type Command,
   type Scenario,
 } from '../../../packages/core';
-import { actionRound, logText, playerJournal, season, signed } from '../../../packages/ui/strings';
+import { actionRound, playerJournal, season, signed } from '../../../packages/ui/strings';
 import { assetUrl, type OriginalAssets } from './original-assets';
-import { MapPanel } from './MapPanel';
+import { LegacyMap } from './LegacyMap';
+import { LegacySeason } from './LegacySeason';
+import { DiplomacyShield15 } from './DiplomacyShield15';
+import { legacyActions, legacyLine, orderReceipt, type Receipt } from './legacy-orders';
+import './legacy-game.css';
 import { Sidebar, type Panel } from './Sidebar';
 import { CouncilScreen } from './CouncilScreen';
 import { MaintenanceScreen } from './MaintenanceScreen';
 import type { MapOverlay } from '../../../packages/rendering/types';
 import type { Settings } from './storage';
-import { CouncilIcon, StrategicImage, strategicMaterials } from './StrategicArt';
+import { SierraActionIcon, StrategicImage, strategicMaterials } from './StrategicArt';
 import { CharacterPortrait } from './CharacterPortrait';
+import { loadStatusArt, statusTextWidth, type StatusArt } from './character-status-art';
+import { SierraText } from './SierraText';
 
 export function OriginalImage({
   pack,
@@ -50,7 +59,9 @@ export function ClassicMainMenu({
 }: {
   pack: OriginalAssets;
   inGame?: boolean;
-  onAction: (action: 'return' | 'new' | 'load' | 'save' | 'settings' | 'help' | 'quit' | 'editor') => void;
+  onAction: (
+    action: 'return' | 'new' | 'load' | 'save' | 'settings' | 'help' | 'quit' | 'editor',
+  ) => void;
 }) {
   const rows = [
     { action: 'return', text: 'Return to Game', label: 'Return to game', disabled: !inGame },
@@ -58,7 +69,12 @@ export function ClassicMainMenu({
     { action: 'load', text: 'Load Saved Game', label: 'Load game' },
     { action: 'save', text: 'Save Current Game', label: 'Save game', disabled: !inGame },
     { action: 'settings', text: 'Options', label: 'Settings' },
-    { action: inGame ? 'editor' : null, text: inGame ? 'Character Editor' : 'Multiplayer', label: inGame ? 'Character Editor' : 'Multiplayer unavailable', disabled: !inGame },
+    {
+      action: inGame ? 'editor' : null,
+      text: inGame ? 'Character Editor' : 'Multiplayer',
+      label: inGame ? 'Character Editor' : 'Multiplayer unavailable',
+      disabled: !inGame,
+    },
     { action: 'help', text: 'Help (F1)', label: 'How to play' },
     {
       action: 'quit',
@@ -102,7 +118,9 @@ export function ClassicMainMenu({
       <p className="classic-build-label">BIRTHRIGHT HD · ANUIRE</p>
       {import.meta.env.MODE === 'engine' && window.regency && !inGame && (
         <div className="desktop-controls">
-          <button onClick={() => window.regency?.fullscreen()} title="Alt+Enter">Toggle fullscreen</button>
+          <button onClick={() => window.regency?.fullscreen()} title="Alt+Enter">
+            Toggle fullscreen
+          </button>
           <button onClick={() => window.regency?.repair()}>Repair game files</button>
           <button onClick={() => window.regency?.exit()}>Exit</button>
         </div>
@@ -112,6 +130,7 @@ export function ClassicMainMenu({
 }
 interface Props {
   observeOnly?: boolean;
+  endingSeason: boolean;
   pack: OriginalAssets;
   state: Campaign;
   scenario: Scenario;
@@ -126,11 +145,46 @@ interface Props {
   onCouncilOpen: () => void;
   onCouncilClose: () => void;
   onToolkit?: () => void;
-  issue: (command: Command) => void;
+  homeRealm: string;
+  issue: (command: Command, report?: (next: Campaign) => void) => void;
   save: () => void;
   open: (dialog: 'new' | 'load' | 'settings' | 'help' | 'menu') => void;
   mainMenu: () => void;
 }
+function RealmTitle({ name }: { name: string }) {
+  const [art, setArt] = useState<StatusArt>();
+  useEffect(() => {
+    let active = true;
+    void loadStatusArt()
+      .then((loaded) => {
+        if (active) setArt(loaded);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+  const font = art?.fonts.get(13);
+  if (!art || !font || [...name].some((c) => !font.glyphs.has(c.codePointAt(0)!)))
+    return <span>{name}</span>;
+  const width = statusTextWidth(art, name, 13);
+  if (width > 230) return <span>{name}</span>;
+  return (
+    <span className="legacy-realm-title" style={{ width }}>
+      <SierraText
+        art={art}
+        text={name}
+        selector={13}
+        native
+        x={0}
+        y={0}
+        spaceWidth={width}
+        spaceHeight={font.height}
+      />
+    </span>
+  );
+}
+
 export function ClassicCampaign({
   pack,
   state,
@@ -150,78 +204,160 @@ export function ClassicCampaign({
   save,
   open,
   mainMenu,
+  homeRealm,
   observeOnly,
+  endingSeason,
 }: Props) {
   const [inspecting, setInspecting] = useState(false);
-  useEffect(() => {
-    if (state.pendingDomainAction) {
-      setInspecting(true);
-      onPanel('province');
-      onSelect(state.pendingDomainAction.checks[state.pendingDomainAction.index]!.provinceId);
-    }
-  }, [state.pendingDomainAction, onPanel, onSelect]);
-  const definition = scenario.realms.find((r) => r.id === state.playerRealm)!,
-    player = { ...definition, regent: rulingRegent(scenario, definition.id, state)! },
-    realm = state.realms.find((r) => r.id === player.id)!,
-    income = forecast(state, scenario, player.id),
-    latest = playerJournal(state).at(-1),
-    petition = state.pendingEvents.find((e) => e.realmId === player.id);
-  const province = state.provinces.find((p) => p.id === selected)!,
-    provinceDef = scenario.provinces.find((p) => p.id === selected)!,
-    provinceOwner = scenario.realms.find((r) => r.id === province.owner),
-    provinceTroops = state.armies
-      .filter((a) => a.provinceId === selected)
-      .reduce((n, a) => n + a.units.length, 0);
-  const maintenanceMode = state.seasonFlow?.phase === 'maintenance';
-  const show = (p: Panel) => {
-    onPanel(p);
-    setInspecting(true);
-  };
-  const showCouncil = () => {
+  const [previous, setPrevious] = useState<Panel>();
+  const [armyId, setArmyId] = useState<string>();
+  const [picking, setPicking] = useState(false);
+  const [mode, setMode] = useState<'hold' | 'end' | 'reaction'>();
+  const [receipt, setReceipt] = useState<Receipt>();
+  const [march, setMarch] = useState('');
+  const pending = state.pendingDomainAction;
+  const phase = state.seasonFlow?.phase ?? 'actions';
+  const maintenanceMode = phase === 'maintenance';
+  const active = state.playerRealm;
+  const definition = scenario.realms.find((r) => r.id === active)!;
+  const ruler = rulingRegent(scenario, active, state)!;
+  const realm = state.realms.find((r) => r.id === active)!;
+  const income = forecast(state, scenario, active);
+  const province = state.provinces.find((p) => p.id === selected)!;
+  const place = scenario.provinces.find((p) => p.id === selected)!;
+  const latest = playerJournal(state).at(-1);
+  const petition = state.pendingEvents.find((e) => e.realmId === active);
+  const waiting = state.domainTurn && state.domainTurn.order[state.domainTurn.cursor] !== active;
+  const controlled = playerControls({ ...state, playerRealm: homeRealm }, scenario, active);
+  const reason =
+    observeOnly || !controlled
+      ? 'Take control to give orders.'
+      : pending
+        ? 'Answer the regency dispute first.'
+        : state.outcome !== 'ongoing'
+          ? 'The campaign has ended.'
+          : waiting || phase !== 'actions'
+            ? 'Wait for your action round.'
+            : '';
+  const count = legacyHistoryLength(state);
+
+  function close() {
     setInspecting(false);
-    onCouncilOpen();
-  };
-  const select = (id: string) => {
-    onSelect(id);
+    setPicking(false);
+    setPrevious(undefined);
+    setReceipt(undefined);
+  }
+  function show(id: Panel, from?: Panel, army?: string) {
+    setPrevious(from);
+    setReceipt(undefined);
+    setArmyId(army);
+    setPicking(false);
+    if (id === 'hold') {
+      setMode('hold');
+      return;
+    }
+    onPanel(id);
     setInspecting(true);
-  };
+  }
+  function select(id: string) {
+    onSelect(id);
+    setPicking(false);
+  }
+  function respond() {
+    close();
+    setMode('reaction');
+  }
+  function reports() {
+    if (observeOnly || endingSeason) return;
+    if (receipt) close();
+    onCouncilOpen();
+  }
+  function submit(command: Command, label: string) {
+    if (observeOnly || endingSeason || !controlled) return;
+    issue(command, (next) => {
+      const result = orderReceipt(state, next, scenario, command, label);
+      setReceipt(result);
+      setPrevious(undefined);
+      setInspecting(false);
+      if ('armyId' in command) {
+        const army = strategicArmy(next, command.armyId);
+        setArmyId(army?.id);
+        if (army) select(army.provinceId);
+      }
+      if (command.type === 'MoveArmy') setMarch(label + ' · ' + result.cost.gold + ' GB');
+    });
+  }
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (councilOpen) return;
-      if (e.target instanceof HTMLElement && e.target.closest('input,select,textarea,dialog'))
+    setPicking(false);
+    setInspecting(false);
+    if (observeOnly) setReceipt(undefined);
+    setPrevious(undefined);
+    setMode(undefined);
+  }, [active, phase, observeOnly]);
+  useEffect(() => {
+    if (pending && !observeOnly && !receipt) {
+      setInspecting(false);
+      setPicking(false);
+      setMode('reaction');
+      onSelect(pending.checks[pending.index]!.provinceId);
+    }
+  }, [pending, observeOnly, receipt, onSelect]);
+  useEffect(() => {
+    if (!march) return;
+    const t = setTimeout(() => setMarch(''), 5500);
+    return () => clearTimeout(t);
+  }, [march]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        councilOpen ||
+        document.querySelector('dialog[open],.in-game-menu')
+      )
         return;
-      if (e.key === 'Escape') {
-        setInspecting(false);
+      const k = event.key.toLowerCase();
+      if (k === 'f1' || (k === 's' && (event.ctrlKey || event.metaKey))) {
+        event.preventDefault();
+        if (!endingSeason && !observeOnly) k === 'f1' ? open('help') : save();
         return;
       }
-      if (e.key === 'F1') {
-        e.preventDefault();
-        open('help');
+      if (endingSeason || observeOnly || mode || event.ctrlKey || event.metaKey || event.altKey)
+        return;
+      if (k === 'escape' && picking) {
+        setPicking(false);
+        return;
       }
-      if (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        save();
-      }
-      if (e.key.toLowerCase() === 'p') show('province');
-      if (e.key.toLowerCase() === 'm') show('military');
-      if (e.key.toLowerCase() === 'd') show('diplomacy');
+      if (
+        phase !== 'actions' ||
+        (event.target instanceof HTMLElement && event.target.closest('input,select,textarea'))
+      )
+        return;
+      if (k === 'p') show('province');
+      if (k === 'r') show('treasury');
+      if (k === 'm' && !reason) show('military');
+      if (k === 'd' && !reason) show('diplomacy');
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [councilOpen, open, save]);
-  const actionRows: [Panel, string, number][] = [
-    ['realm', 'Realm', 2],
-    ['diplomacy', 'Diplomacy', 3],
-    ['province', 'Provinces', 4],
-    ['military', 'Military', 7],
-  ];
+  });
+  const primary = !maintenanceMode && phase === 'actions';
+  const showWindow = !!receipt || inspecting;
   return (
     <div
-      className={`classic-game hd-strategy ${maintenanceMode ? 'maintenance-active' : ''}`}
+      className={
+        'classic-game hd-strategy legacy-game ' +
+        (maintenanceMode ? 'maintenance-active' : 'br15-game sierra15')
+      }
       style={strategicMaterials(pack)}
       data-testid="classic-layout"
+      inert={endingSeason}
+      aria-busy={endingSeason}
     >
-      <aside className="classic-council" aria-label="Regent and domain actions">
+      <aside
+        inert={observeOnly || (!controlled && maintenanceMode)}
+        className={'classic-council ' + (maintenanceMode ? '' : 'br15-council sierra-council')}
+        aria-label="Regent and domain actions"
+      >
         {maintenanceMode ? (
           <MaintenanceScreen
             pack={pack}
@@ -229,314 +365,265 @@ export function ClassicCampaign({
             scenario={scenario}
             selected={selected}
             onSelect={select}
-            onCouncil={showCouncil}
+            onCouncil={reports}
             issue={issue}
           />
         ) : (
           <>
-            <button
-              className="classic-realm-name"
-              onClick={() => show('realm')}
-              title="Open the realm ledger"
-            >
-              {player.name}
-            </button>
-            <div className="classic-regent">
+            <header className="sierra-identity">
+              <h1 aria-label={definition.name}>
+                <DiplomacyShield15
+                  pack={pack}
+                  index={
+                    typeof definition.original?.index === 'number'
+                      ? definition.original.index
+                      : undefined
+                  }
+                />
+                <RealmTitle name={definition.name} />
+              </h1>
               <CharacterPortrait
                 pack={pack}
                 state={state}
-                character={player.regent}
-                className="regent-portrait"
+                character={ruler}
+                className="br15-portrait"
               />
-              <div
-                className="hd-regent-identity"
-                title={`${player.regent.bloodline.derivation} bloodline · Strength ${bloodlineStrength(state, scenario, player.id)}`}
-              >
-                <StrategicImage
-                  pack={pack}
-                  id="UI/DSHLD_IC.PCX"
-                  className="hd-council-emblem"
-                  alt="Council emblem"
-                />
-                <h2>{player.regent.name}</h2>
-                <span className="hd-regent-class">{player.regent.class} regent</span>
-                <span className="hd-bloodline">
-                  {player.regent.bloodline.derivation} bloodline
-                  <br />
-                  Strength {bloodlineStrength(state, scenario, player.id)}
-                </span>
-              </div>
-            </div>
-            <dl className="classic-balances">
               <div>
-                <dt>
-                  <StrategicImage pack={pack} id="UI/GOLD03_A.PCX" className="hd-gold" />
-                  <span>Treasury</span>
-                </dt>
-                <dd data-testid="treasury">
-                  {realm.treasury}
-                  <small>GB</small>
-                </dd>
+                <strong>{ruler.name}</strong>
+                {active !== homeRealm ? (
+                  <small data-testid="vassal-command">Commanding {definition.name}</small>
+                ) : (
+                  <small>Legacy · {state.ruleset === 'CLASSIC' ? 'Classic' : 'Enhanced'}</small>
+                )}
               </div>
-              <div>
-                <dt>
-                  <StrategicImage pack={pack} id="UI/CROWN_TL.PCX" className="hd-regency" />
-                  <span>Regency</span>
-                </dt>
-                <dd>
-                  {realm.regency}
-                  <small> RP</small>
-                </dd>
+              <div className="sierra-resources">
+                <button
+                  onClick={() => show('treasury')}
+                  title="Treasury and accounts"
+                  aria-label="Treasury"
+                >
+                  <StrategicImage pack={pack} id="UI/GOLD03_A.PCX" />
+                  <strong data-testid="treasury">{realm.treasury} GB</strong>
+                </button>
+                <button
+                  onClick={() => show('realm')}
+                  title="Regent and bloodline"
+                  aria-label="Regency"
+                >
+                  <StrategicImage pack={pack} id="UI/CROWN_TL.PCX" />
+                  <strong data-testid="regency">{realm.regency} RP</strong>
+                </button>
               </div>
-            </dl>
-            <p className="classic-income" title="Expected seasonal balance">
-              <span className="hd-income-label">Seasonal forecast: </span>
-              {signed(income.net)} GB · +{income.regency} RP
-              <span className="hd-income-period"> / season</span>
-            </p>
-            <div className="classic-turn">
-              <strong>{season(state.turn)}</strong>
-              {realm.controller !== 'player' && (
-                <span role="status" data-testid="vassal-command">
-                  Commanding {player.name} · own treasury and actions
-                </span>
-              )}
+            </header>
+            <div className="sierra-turn" role="status">
               <span>
-                <span className="hd-turn-domain">DOMAIN </span>TURN {state.turn}
-                {actionRound(state) && ` · Round ${actionRound(state)}/3`}
+                Forecast · {signed(Number(income.net.toFixed(2)))} GB · +{income.regency} RP
               </span>
-              <div className="hd-action-budget">
-                <span className="hd-action-seals" aria-hidden="true">
-                  {[0, 1, 2].map((n) => (
-                    <i key={n} className={n < realm.actions ? 'available' : ''} />
-                  ))}
-                </span>
-                <strong data-testid="actions-left">{realm.actions} of 3 remaining</strong>
-              </div>
+              <strong data-testid="legacy-turn">
+                Turn {state.turn} · Round {actionRound(state) ?? '—'} / 3
+              </strong>
+              <span>
+                {season(state.turn)} ·{' '}
+                <b data-testid="actions-left">{realm.actions} of 3 remaining</b>
+              </span>
             </div>
-            <button className="classic-council-entry" onClick={showCouncil}>
-              Council of advisors
-            </button>
-            <div className="hd-section-caption">Domain councils</div>
-            <nav className="classic-actions" aria-label="Council panels">
-              {actionRows.map(([id, label, row]) => (
+            <h2 className="sierra-caption">Select a Domain Action</h2>
+            <nav className="sierra-actions" aria-label="Domain actions">
+              {legacyActions.map(([id, label, icon]) => (
                 <button
                   key={id}
-                  aria-pressed={panel === id && inspecting}
+                  disabled={!!reason}
+                  title={reason || label}
+                  aria-pressed={(inspecting && panel === id) || (id === 'hold' && mode === 'hold')}
                   onClick={() => show(id)}
-                  title={`Open ${label.toLowerCase()} council`}
                 >
-                  <CouncilIcon pack={pack} row={row} />
-                  <b>{label}</b>
-                  <span className="hd-council-arrow" aria-hidden="true">
-                    ›
-                  </span>
+                  <SierraActionIcon pack={pack} index={icon} />
+                  <span>{label}</span>
                 </button>
               ))}
             </nav>
             <button
-              className="classic-end-season hd-council-end-season"
-              disabled={state.outcome !== 'ongoing'}
-              onClick={() => issue({ type: 'EndTurn' })}
+              className="sierra-finish"
+              title={reason || 'Review remaining actions'}
+              disabled={!!reason}
+              onClick={() => setMode('end')}
             >
-              End season <span aria-hidden="true">▸</span>
+              End season
             </button>
           </>
         )}
       </aside>
       <section className="classic-map-area" aria-label="Strategic map">
         <div className="hd-map-heading">
-          <div className="hd-map-title">
-            <span>ANUIRE</span>
-            <small>The domain map</small>
-          </div>
           <button
             className="hd-selected-name"
+            aria-label="Open province window"
+            disabled={!primary}
             onClick={() => show('province')}
-            title="Inspect the selected province"
+            title="Inspect province · P"
           >
-            <strong>{provinceDef.name}</strong>
+            <strong>{place.name}</strong>
             <span>
-              {provinceOwner?.name} · {provinceDef.terrain}
-              {province.occupiedBy &&
-                ` · Occupied: ${scenario.realms.find((r) => r.id === province.occupiedBy)?.name}`}
-              {province.contested && ' · Contested'}
+              Level {province.level} · Source {sourcePotential(scenario, selected, province.level)}{' '}
+              · {scenario.realms.find((r) => r.id === province.owner)?.name}
             </span>
           </button>
-          <dl className="hd-selected-stats" aria-label="Selected province information">
-            <div>
-              <dt>Province</dt>
-              <dd>
-                {province.level}
-                <small> / {provinceDef.maxLevel}</small>
-              </dd>
-            </div>
-            <div>
-              <dt>Source</dt>
-              <dd>{sourcePotential(scenario, selected, province.level)}</dd>
-            </div>
-            <div>
-              <dt>Fort</dt>
-              <dd>{province.fort}</dd>
-            </div>
-            <div>
-              <dt>Troops</dt>
-              <dd>{provinceTroops}</dd>
-            </div>
-          </dl>
+          {primary && (
+            <nav className="sierra-management" aria-label="Realm management">
+              <button onClick={reports} aria-label="Council of advisors">
+                Council &amp; Reports
+              </button>
+              {(
+                [
+                  ['military', 'Armies'],
+                  ['treasury', 'Finances'],
+                  ['realm', 'Realm'],
+                  ['chronicle', 'Chronicle'],
+                ] as const
+              ).map(([id, label]) => (
+                <button key={id} onClick={() => show(id)} aria-pressed={inspecting && id === panel}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
         </div>
-        <MapPanel
-          observeOnly={observeOnly}
+        <LegacyMap
           state={state}
           scenario={scenario}
+          pack={pack}
+          settings={settings}
           selected={selected}
           overlay={overlay}
-          labels={settings.labels}
-          onSelect={(id) => {
-            if (panel !== 'military') onPanel('province');
+          observeOnly={observeOnly}
+          blocked={showWindow || councilOpen || !!mode || (!!reason && !maintenanceMode)}
+          picking={picking}
+          onSelect={select}
+          onInspect={(id) => {
             select(id);
+            show('province');
           }}
-          original={pack}
+          onRule={(id) => {
+            select(id);
+            show('rule');
+          }}
+          onMilitary={(id) => show('military', undefined, id)}
+          issue={issue}
+          onMessage={setMarch}
         />
         <button
           className="classic-game-menu"
           aria-label="Open game menu"
           onClick={() => open('menu')}
         >
-          <img
-            src="/art/branding/birthright-logo-hd.png"
-            alt=""
-            width={1377}
-            height={768}
-            draggable={false}
-          />
           Menu
         </button>
-        {inspecting && (
-          <section className="classic-inspector" aria-label={`${panel} window`}>
-            <header>
-              <strong>
-                {panel === 'province'
-                  ? scenario.provinces.find((p) => p.id === selected)?.name
-                  : panel}
-              </strong>
-              <button
-                aria-label="Close council window"
-                onClick={() => {
-                  setInspecting(false);
-                }}
-              >
-                ×
-              </button>
-            </header>
-            <Sidebar
-              pack={pack}
-              eventReports={pack.eventReports}
-              state={state}
-              scenario={scenario}
-              selected={selected}
-              panel={panel}
-              select={select}
-              issue={issue}
-            />
-          </section>
+        {pending && !mode && !receipt && !observeOnly && (
+          <button className="legacy-attention" onClick={respond}>
+            Regency dispute · Respond
+          </button>
+        )}
+        {picking && (
+          <button className="legacy-attention" onClick={() => setPicking(false)}>
+            Choose a province · Cancel
+          </button>
+        )}
+        {showWindow && !observeOnly && (
+          <Sidebar
+            key={[active, panel, count, phase, receipt ? 'result' : 'draft'].join('/')}
+            state={state}
+            scenario={scenario}
+            pack={pack}
+            panel={panel}
+            selected={selected}
+            select={select}
+            close={close}
+            open={(id) => show(id, panel)}
+            back={previous ? () => show(previous) : undefined}
+            armyId={armyId}
+            picking={picking}
+            onPick={() => setPicking(true)}
+            onIssue={submit}
+            receipt={receipt}
+            observeOnly={!controlled}
+            onReact={respond}
+            onReturn={() => show(panel, undefined, armyId)}
+          />
         )}
       </section>
-      <footer className="classic-toolbar">
-        <div className="classic-map-overlay-bar" aria-label="Map overlays">
-          <span className="hd-toolbar-caption">Map view</span>
-          <div>
-            {(['political', 'military', 'economic', 'magical'] as const).map((o) => (
-              <button
-                key={o}
-                aria-label={`Map overlay: ${o}`}
-                aria-pressed={overlay === o}
-                title={`Show ${o} information`}
-                onClick={() => onOverlay(o)}
-              >
-                {o}
-              </button>
-            ))}
-          </div>
+      <footer className="legacy-tools">
+        <nav aria-label="Map overlays">
+          {(
+            [
+              ['political', 192],
+              ['military', 22],
+              ['economic', 90],
+              ['magical', 158],
+            ] as const
+          ).map(([o, x]) => (
+            <button
+              key={o}
+              aria-label={'Map overlay: ' + o}
+              aria-pressed={o === overlay}
+              onClick={() => onOverlay(o)}
+            >
+              <span aria-hidden="true" style={{ backgroundPositionX: -x }} />
+              {o}
+            </button>
+          ))}
+        </nav>
+        <div
+          className="legacy-dispatch"
+          role="status"
+          key={legacyLogLength(state)}
+          title={latest && legacyLine(latest, scenario, pack.eventReports)}
+        >
+          {march ||
+            (pending
+              ? 'Regency dispute · Response required'
+              : primary
+                ? definition.name + '’s turn'
+                : 'Realm management')}
         </div>
-        <button
-          className="hd-toolbar-province"
-          aria-label="Open province window"
-          onClick={() => show('province')}
-        >
-          <CouncilIcon pack={pack} row={4} size={44} />
-          Province
-        </button>
-        <label>
-          Inspect province
-          <select
-            aria-label="Inspect province"
-            value={selected}
-            onChange={(e) => {
-              onPanel('province');
-              select(e.target.value);
-            }}
-          >
-            {scenario.provinces.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="hd-toolbar-muster"
-          onClick={() => show('military')}
-          title="Recruit troops or issue a march"
-        >
-          Muster / march
-        </button>
-        <button
-          className="hd-toolbar-chronicle"
-          aria-label="Open chronicle window"
-          onClick={() => show('chronicle')}
-        >
-          Chronicle
-        </button>
-        <div className="hd-toolbar-utilities">
-          <button onClick={save} aria-label="Save game" title="Save campaign · Ctrl+S">
+        <nav aria-label="Game controls">
+          <button onClick={save} aria-label="Save game" disabled={observeOnly}>
             Save
+          </button>
+          <button onClick={() => open('load')} aria-label="Load game" disabled={observeOnly}>
+            Load
           </button>
           <button onClick={() => open('settings')} aria-label="Settings">
             Options
           </button>
-          <button onClick={() => open('help')} aria-label="How to play" title="Field guide · F1">
+          <button onClick={() => open('help')} aria-label="How to play">
             Help
           </button>
-        </div>
-        <button
-          className="classic-end-season hd-toolbar-end-season"
-          disabled={state.outcome !== 'ongoing' || state.seasonFlow?.phase !== 'actions'}
-          onClick={() => issue({ type: 'EndTurn' })}
-        >
-          End season <span aria-hidden="true">▸</span>
-        </button>
-        <span className="classic-profile">
-          {state.ruleset}
-          <small>Anuire campaign</small>
-        </span>
+        </nav>
       </footer>
-      <div
-        className="classic-map-readout"
-        role="status"
-        aria-live="polite"
-        title={latest ? logText(latest, scenario, pack.eventReports) : `${player.name}'s turn`}
-      >
-        <span className="hd-message-label">Council dispatch</span>
-        <span key={state.log.length}>
-          {latest ? logText(latest, scenario, pack.eventReports) : `${player.name}'s turn`}
-        </span>
-        <span className="hd-map-help">Scroll to zoom · Drag to explore</span>
-      </div>
-      {petition && (
+      {mode && !councilOpen && !observeOnly && (mode !== 'reaction' || pending) && (
+        <LegacySeason
+          key={mode + count}
+          state={state}
+          scenario={scenario}
+          homeRealm={homeRealm}
+          pack={pack}
+          mode={mode}
+          issue={(cmd) => {
+            if (cmd.type === 'RespondDomainAction') submit(cmd, 'Response');
+            else {
+              close();
+              issue(cmd);
+            }
+          }}
+          onClose={() => setMode(undefined)}
+        />
+      )}
+      {petition && !pending && !showWindow && !observeOnly && (
         <div className="petition" role="region" aria-label="Council petition">
           <div>
-            <strong>A petition to the crown</strong>
+            <strong>
+              Petition from {scenario.provinces.find((p) => p.id === petition.provinceId)?.name}
+            </strong>
             <p>Grant 2 GB for +1 loyalty, or decline for −1 loyalty.</p>
           </div>
           <button
@@ -550,7 +637,7 @@ export function ClassicCampaign({
           </button>
         </div>
       )}
-      {state.outcome !== 'ongoing' && (
+      {state.outcome !== 'ongoing' && !receipt && (
         <div className="outcome" role="status">
           <h2>{state.outcome === 'victory' ? 'Your crown endures.' : 'Your reign has ended.'}</h2>
           <button onClick={() => open('new')}>Begin another reign</button>
@@ -560,7 +647,7 @@ export function ClassicCampaign({
           <button onClick={mainMenu}>Main menu</button>
         </div>
       )}
-      {councilOpen && (
+      {councilOpen && !receipt && (
         <CouncilScreen
           pack={pack}
           state={state}

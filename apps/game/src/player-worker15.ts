@@ -1,5 +1,6 @@
 import {
   applyCommand,
+  commandRealm,
   freezeData,
   sameData,
   diffData,
@@ -8,6 +9,8 @@ import {
   createBirthright15Campaign,
   deserializeCampaign,
   serializeCampaign,
+  packCampaign,
+  unpackCampaign,
   developmentOrderQuote15,
   actionOpportunities15,
   economicForecast15,
@@ -15,6 +18,7 @@ import {
   autoplayCommand15,
   isBirthright15Campaign,
   type StoredCampaign,
+  type RuleError,
   type Campaign,
   type Scenario,
   type CharacterOverlays35,
@@ -39,6 +43,9 @@ export type PlayerWork15 =
       mode: 'basic' | 'advanced' | 'expert';
     }
   | { kind: 'load'; text: string }
+  | { kind: 'save'; state: StoredCampaign }
+  | { kind: 'release' }
+  | { kind: 'legacy-end'; state: Campaign }
   | { kind: 'command'; state: Birthright15Campaign; command: PlayerCommand15 | CharacterEditCommand | AdventureHealthCommand15 | AdventureRunCommand15 }
   | { kind: 'autoplay'; state: StoredCampaign }
   | {
@@ -52,6 +59,7 @@ export type PlayerWorkResult15 = {
   state?: Birthright15Campaign;
   saveText?: string;
   legacyState?: Campaign;
+  legacyError?: RuleError;
   quote?: ReturnType<typeof developmentOrderQuote15>;
   opportunities?: ReturnType<typeof actionOpportunities15>;
   forecast?: ReturnType<typeof economicForecast15>;
@@ -73,7 +81,7 @@ let last: Birthright15Campaign | undefined;
 let lastToken = 0;
 const received = (state: Birthright15Campaign) =>
   last && sameData(state, last) ? last : freezeData(state);
-self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: number }>) => {
+self.onmessage = async (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: number }>) => {
   const { id, work, reuse } = event.data;
   // The state the page holds, when it named this worker's last reply instead of posting a copy.
   let base: Birthright15Campaign | undefined;
@@ -87,22 +95,42 @@ self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: 
   }
   try {
     let state: Birthright15Campaign | undefined;
-    // New/loaded campaigns always carry their save text; other replies only when an autosave
-    // is due (end of the player's round or a one-off checkpoint), to skip needless serialization.
-    let saveDue = work.kind === 'create' || work.kind === 'load';
     if (work.kind === 'init') {
       scenario = freezeData(work.scenario);
       overlays = freezeData(work.overlays ?? { characters: null, handlers: null });
+    } else if (work.kind === 'release') {
+      if (base) last = undefined;
+    } else if (work.kind === 'legacy-end') {
+      // The legacy scheduler resolves a season or stops for a player response in
+      // one command. Run that same command, including its normal battle resolver.
+      const step = applyCommand(work.state, scenario, commandRealm(work.state, scenario), { type: 'EndTurn' });
+      self.postMessage({
+        id, result: step.ok ? { legacyState: step.state } : { legacyError: step.error },
+      } satisfies PlayerReply15);
+      return;
     } else if (work.kind === 'create') {
       state = createBirthright15Campaign(scenario, work.realmId, overlays, work.options, work.mode);
+    } else if (work.kind === 'save') {
+      // Capture the exact revision before compression yields. This read-only request must
+      // never replace the base of a newer command, even if the save finishes after it.
+      const input = isBirthright15Campaign(work.state) ? received(work.state) : work.state;
+      const saveText = await packCampaign(serializeCampaign(input));
+      self.postMessage({ id, result: { saveText } } satisfies PlayerReply15);
+      return;
     } else if (work.kind === 'load') {
-      state = deserializeCampaign(work.text, scenario, {
-        domainRules: 'birthright-1.5',
+      const loaded = deserializeCampaign(await unpackCampaign(work.text), scenario, {
+        domainRules: 'auto',
         expectedOverlays: references35(overlays),
         overlayContent: overlays,
-        // Frozen here, so the load's own complete replay also serves the first command.
+        // The first command can reuse validation of the frozen opening and retained events.
         immutable: true,
       });
+      if (!isBirthright15Campaign(loaded)) {
+        last = undefined;
+        self.postMessage({ id, result: { legacyState: loaded } } satisfies PlayerReply15);
+        return;
+      }
+      state = loaded;
     } else if (work.kind === 'autoplay') {
       if (isBirthright15Campaign(work.state)) {
         const input = received(work.state);
@@ -111,18 +139,15 @@ self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: 
         const result = applyCommand(input, scenario, input.playerRealm, autoplayCommand15(input, scenario), overlays);
         if (!result.ok) throw Error(result.error.detail);
         state = result.state;
-        saveDue = autosaveDue(input, state, scenario);
       } else {
         const result = applyCommand(work.state, scenario, work.state.playerRealm, { type: 'AutoplayStep', delegationVersion: 1 });
         if (!result.ok) throw Error(result.error.detail ?? result.error.code);
-        const saveText = autosaveDue(work.state, result.state, scenario)
-          ? serializeCampaign(result.state)
-          : undefined;
-        self.postMessage({ id, result: { legacyState: result.state, saveText } });
+        self.postMessage({ id, result: { legacyState: result.state } });
         return;
       }
     } else if (work.kind === 'command') {
       const input = received(work.state);
+      const started = performance.now();
       const result = applyCommand(input, scenario, input.playerRealm, work.command, overlays);
       if (!result.ok) throw Error(result.error.detail);
       state = result.state;
@@ -130,11 +155,15 @@ self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: 
       // steps. Every step still passes applyCommand; stop for players and visible developments.
       if (work.command.type === 'AdvanceOther15') {
         let running: Birthright15Campaign = result.state;
+        let previous = input;
+        // On fast runs publish less bookkeeping. Still yield regularly for map
+        // progress and control changes, and never cross a save/response boundary.
         for (
           let i = 1;
-          i < 6 &&
+          i < 18 && performance.now() - started < 180 &&
           canAdvanceOther15(running, scenario) &&
-          !hasForeignDevelopment15(input, running);
+          !autosaveDue(previous, running, scenario, 'AdvanceOther15') &&
+          !hasForeignDevelopment15(previous, running);
           i++
         ) {
           const next = applyCommand(
@@ -145,11 +174,11 @@ self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: 
             overlays,
           );
           if (!next.ok) throw Error(next.error.detail);
+          previous = running;
           running = next.state;
         }
         state = running;
       }
-      saveDue = autosaveDue(input, state, scenario, work.command.type);
     } else if (work.kind === 'quote') {
       const input = received(work.state);
       const quote = developmentOrderQuote15(
@@ -186,12 +215,11 @@ self.onmessage = (event: MessageEvent<{ id: number; work: PlayerWork15; reuse?: 
       return;
     }
     last = freezeData(state);
-    const token = ++lastToken,
-      saved = saveDue ? { saveText: serializeCampaign(state) } : {};
+    const token = ++lastToken;
     self.postMessage(
       (base
-        ? { id, token, result: saved, patch: { data: diffData(base, state) } }
-        : { id, token, result: { state, ...saved } }) satisfies PlayerReply15,
+        ? { id, token, patch: { data: diffData(base, state) } }
+        : { id, token, result: { state } }) satisfies PlayerReply15,
     );
   } catch (error) {
     self.postMessage({ id, error: error instanceof Error ? error.message : String(error) });

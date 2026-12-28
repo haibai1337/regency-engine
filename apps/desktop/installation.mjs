@@ -2,7 +2,7 @@ import {
   existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statfsSync,
   statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import fs, { rm } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { OriginalDisc } from '../../packages/import-tools/disc.ts';
@@ -58,6 +58,88 @@ export function storageFile(root, key) {
     throw Error('Invalid slot');
   const id = createHash('sha256').update(key).digest('hex').slice(0, 24);
   return join(root, 'saves', (key.startsWith('birthright-hd.auto.') ? 'auto-' : 'manual-') + id + '.json');
+}
+
+const slotBytes = 128 * 1024 * 1024;
+const tooLarge = 'Campaign exceeds the supported file size. The existing save was left intact.';
+
+async function readSlot(file) {
+  const handle = await fs.open(file, 'r').catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!handle) return null;
+  try {
+    if ((await handle.stat()).size > slotBytes) throw Error(tooLarge);
+    return await handle.readFile('utf8');
+  } finally { await handle.close(); }
+}
+
+async function replaceSlot(file, value, recovering) {
+  if (typeof value !== 'string' || !value) throw Error('Invalid campaign data.');
+  if (Buffer.byteLength(value) > slotBytes) throw Error(tooLarge);
+  const temp = join(dirname(file), '.' + randomUUID() + '.tmp');
+  const backup = temp + '.previous';
+  try {
+    await fs.writeFile(temp, value, { flag: 'wx', flush: true });
+    if (!recovering) {
+      // The old file is immutable. Publish a second name for it before replacing
+      // the primary. Fall back to a flushed copy on volumes without hard links.
+      let exists = true;
+      try {
+        await fs.link(file, backup);
+      } catch (error) {
+        if (error.code === 'ENOENT') exists = false;
+        else {
+          if (!['EPERM', 'ENOTSUP', 'ENOSYS', 'EXDEV', 'EINVAL'].includes(error.code)) throw error;
+          const prior = await readSlot(file);
+          if (prior === null) exists = false;
+          else await fs.writeFile(backup, prior, { flag: 'wx', flush: true });
+        }
+      }
+      if (exists) await fs.rename(backup, file + '.previous');
+    }
+    await fs.rename(temp, file);
+  } catch (error) {
+    await Promise.all([temp, backup].map(path => fs.unlink(path).catch(() => {})));
+    throw error;
+  }
+}
+
+/** Serialize the sandboxed renderer's requests, including recovery after a failed
+ * load. Never rotate a rejected primary over the copy used to resume play. */
+export function campaignStorage(root) {
+  const recovering = new Set();
+  let tail;
+  async function access(operation, key, value) {
+    try {
+      if (key === 'birthright-hd.settings') throw Error('Invalid slot');
+      const file = storageFile(root, key);
+      if (operation === 'read') return { value: await readSlot(file) };
+      if (operation === 'previous') {
+        const prior = await readSlot(file + '.previous');
+        if (prior !== null) recovering.add(file);
+        return { value: prior };
+      }
+      if (operation !== 'write') throw Error('Invalid slot');
+      await replaceSlot(file, value, recovering.has(file));
+      recovering.delete(file);
+      return { value: true };
+    } catch (error) {
+      if (error.message === tooLarge) return { error: tooLarge };
+      if (['ENOSPC', 'EDQUOT'].includes(error.code))
+        return { error: 'The save drive is full. Free space and retry.' };
+      return { error: 'Cannot access this campaign. Check the local save folder and permissions.' };
+    }
+  }
+  return {
+    get pending() { return tail; },
+    request(...args) {
+      const job = Promise.resolve(tail).then(() => access(...args));
+      tail = job;
+      void job.then(() => { if (tail === job) tail = undefined; });
+      return job;
+    },
+  };
 }
 
 export function createStage(data) {

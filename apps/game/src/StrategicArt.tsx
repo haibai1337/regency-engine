@@ -1,6 +1,9 @@
-import type { CSSProperties } from 'react';
+import { createContext, type CSSProperties } from 'react';
 import selections from '../../../packages/import-tools/art-selections.json';
 import { assetUrl, type OriginalAssets } from './original-assets';
+
+/** Some Legacy panels also use the sierra15 layout classes. Scope HD lettering to the actual campaign. */
+export const HDControls15 = createContext(false);
 
 interface Selection {
   status: string;

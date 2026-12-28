@@ -1,6 +1,8 @@
 import {
+  courtEventCount15,
   isBirthright15Campaign,
   playerControls,
+  type Birthright15Campaign,
   type Scenario,
   type StoredCampaign,
 } from '../../../packages/core';
@@ -20,6 +22,14 @@ const CHECKPOINT_COMMANDS = new Set([
   'SetRealmControl',
   'Management15',
 ]);
+
+/** Council may retire an entire prefix between two worker replies. Locate
+ * new events by cumulative position even when the retained list shrinks. */
+function newCourtEvents(prev: StoredCampaign, next: Birthright15Campaign) {
+  const before = isBirthright15Campaign(prev) ? courtEventCount15(prev) : 0;
+  const start = Math.max(0, before - (next.courtActions15?.checkpoint?.eventOffset ?? 0));
+  return next.courtActions15?.events.slice(start) ?? [];
+}
 
 /** True when a player-controlled domain's slot ended between the two states (legacy rules:
  * also the player's End Turn advancing the season). NPC/autoplay steps, including the one that
@@ -41,13 +51,11 @@ export function endsPlayerRound(
   )
     return true;
   if (!modern) return false;
-  return (next.courtActions15?.events ?? [])
-    .slice(prev.courtActions15?.events.length ?? 0)
-    .some(
-      (e) =>
-        e.request.kind === 'end-slot' &&
-        playerControls(next, scenario, e.request.authorization.realmId),
-    );
+  return newCourtEvents(prev, next).some(
+    (e) =>
+      e.request.kind === 'end-slot' &&
+      playerControls(next, scenario, e.request.authorization.realmId),
+  );
 }
 
 /** Autosave only at the end of the player's round and at explicit one-off checkpoints. */
@@ -64,13 +72,11 @@ export function autosaveDue(
         (isBirthright15Campaign(prev)
           ? prev.courtActions15?.state.military?.tactical?.pending?.fingerprint
           : undefined) ||
-        next.courtActions15?.events
-          .slice(isBirthright15Campaign(prev) ? (prev.courtActions15?.events.length ?? 0) : 0)
-          .some((e) =>
-            ['battle-policy', 'battle-save', 'battle-auto', 'battle-complete', 'adventure-enable'].includes(
-              e.request.kind,
-            ),
-          ))) ||
+        newCourtEvents(prev, next).some((e) =>
+          ['battle-policy', 'battle-save', 'battle-auto', 'battle-complete', 'adventure-enable'].includes(
+            e.request.kind,
+          ),
+        ))) ||
     endsPlayerRound(prev, next, scenario)
   );
 }

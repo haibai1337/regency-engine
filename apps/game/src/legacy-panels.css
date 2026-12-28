@@ -1,0 +1,308 @@
+/* Scoped to the bodies of Legacy orders. The shared Sierra frame owns the footer. */
+.sierra-action-content .legacy-panel {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  color: #382412;
+  font:
+    15px/1.2 Georgia,
+    serif;
+}
+.sierra-action-content .legacy-panel :is(p, label, h4) {
+  margin: 0;
+  line-height: 1.2;
+}
+.legacy-panel > *,
+.legacy-panel .legacy-pair > *,
+.legacy-panel .legacy-line > * {
+  min-width: 0;
+}
+.legacy-panel .legacy-reason {
+  color: #761f12;
+  font-weight: bold;
+}
+.legacy-panel .legacy-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 5px 10px;
+}
+.legacy-panel .legacy-tabs,
+.legacy-panel .legacy-pick,
+.legacy-panel .legacy-pick label,
+.legacy-panel .legacy-quantity,
+.legacy-panel .legacy-foreign,
+.legacy-panel .legacy-line {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.legacy-panel .legacy-line {
+  justify-content: space-between;
+}
+.legacy-panel .legacy-line.legacy-band:has(.legacy-portrait) {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.legacy-panel .legacy-terms .legacy-quantity {
+  justify-content: space-between;
+}
+.legacy-panel .legacy-route {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+  text-align: center;
+  text-transform: capitalize;
+}
+.legacy-panel .legacy-route span {
+  font-size: 24px;
+  color: #742819;
+}
+.legacy-panel .legacy-tabs {
+  border-bottom: 1px solid #977546;
+  padding-bottom: 6px;
+}
+.legacy-panel .legacy-pick label,
+.legacy-panel .legacy-foreign .legacy-pick,
+.legacy-panel .legacy-line .legacy-pick {
+  flex: 1;
+}
+.legacy-panel .legacy-spell-art {
+  width: 40px;
+  height: 28px;
+  object-fit: contain;
+  flex: none;
+}
+.legacy-panel .legacy-connections {
+  gap: 8px;
+}
+.legacy-panel .legacy-connections h4 {
+  padding-bottom: 3px;
+}
+.legacy-panel .legacy-connections .sierra-list-search input {
+  min-height: 27px;
+  padding: 3px 4px;
+}
+.legacy-panel .legacy-connections .sierra-choice-rows button {
+  display: flex;
+  justify-content: center;
+  padding: 2px 4px;
+  min-height: 31px;
+  font:
+    14px/1.1 Georgia,
+    serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  text-transform: none;
+  text-align: center;
+}
+.legacy-panel .legacy-connections .sierra-choice-rows button:hover {
+  background-color: #ffe4ae;
+}
+.legacy-panel .legacy-connections .sierra-choice-rows button[aria-pressed='true'] {
+  background-color: #c59c5f8c;
+  color: #861e18;
+}
+.legacy-panel .legacy-connections .sierra-list-pages button {
+  background: #e8c994;
+  border: 1px outset #a28153;
+  padding: 2px 6px;
+  color: #442616;
+  font:
+    bold 14px Georgia,
+    serif;
+  text-shadow: none;
+}
+.legacy-panel .legacy-pick label > span,
+.legacy-panel .legacy-quantity > span {
+  flex: none;
+}
+.legacy-panel .legacy-pick select,
+.legacy-panel .legacy-pick input,
+.legacy-panel .legacy-quantity input {
+  min-height: 30px;
+  min-width: 0;
+  padding: 3px 5px;
+  border: 1px solid #84633d;
+  border-radius: 0;
+  background: #fff0cda6;
+  color: #32200f;
+  box-shadow:
+    inset 1px 1px 3px #71492e66,
+    1px 1px 0 #fff6cf;
+  font: inherit;
+}
+.legacy-panel .legacy-pick select {
+  flex: 1;
+  width: auto;
+}
+.legacy-panel .legacy-pick input {
+  flex: 0 0 22%;
+  width: 22%;
+}
+.legacy-panel .legacy-quantity input {
+  width: 78px;
+}
+.legacy-panel .legacy-foreign .diplomacy-native-shield {
+  flex: none;
+  width: 30px;
+  height: 25px;
+  image-rendering: pixelated;
+}
+.legacy-panel .legacy-tabs button,
+.legacy-panel button.legacy-choice,
+.legacy-panel button.legacy-card {
+  min-width: 0;
+  min-height: 31px;
+  padding: 4px 7px;
+  margin: 0;
+  border: 1px solid #8e6d41;
+  border-radius: 0;
+  background:
+    linear-gradient(#f6dfaca8, #c2985788),
+    var(--hd-parchment) left bottom / 400% auto;
+  color: #38240e;
+  box-shadow:
+    inset 1px 1px #fff3cc,
+    inset -1px -1px #825b29;
+  font:
+    bold 15px/1.15 Georgia,
+    serif;
+  text-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.legacy-panel .legacy-tabs button {
+  flex: 1;
+}
+.legacy-panel button:is(.legacy-choice, .legacy-card) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.legacy-panel button.legacy-choice {
+  width: 100%;
+  justify-content: space-between;
+}
+.legacy-panel button.legacy-card {
+  justify-content: center;
+}
+.legacy-panel button.legacy-card .battlecard-miniature {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+}
+.legacy-panel .legacy-tabs button:hover,
+.legacy-panel button:is(.legacy-choice, .legacy-card):hover {
+  filter: brightness(1.09);
+}
+.legacy-panel .legacy-tabs button[aria-pressed='true'],
+.legacy-panel button.legacy-choice[aria-pressed='true'] {
+  color: #fff4ca;
+  background:
+    linear-gradient(#6a2817bd, #491909de),
+    var(--hd-wood) center / 100% 100%;
+  border-color: #512215;
+  box-shadow:
+    inset 1px 1px 4px #34130a,
+    1px 1px #fff0ca;
+}
+.legacy-panel .legacy-list {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  max-height: clamp(146px, 26vh, 286px);
+  padding: 2px 6px 2px 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: #755231 #e7cd96;
+}
+.legacy-panel .legacy-list.legacy-short {
+  max-height: clamp(82px, 14vh, 164px);
+}
+.legacy-panel .legacy-list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.legacy-panel .legacy-list input:is([type='checkbox'], [type='radio']) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: #76281d;
+}
+.legacy-panel .legacy-band {
+  background: #ebcd8e4a;
+  border-block: 1px solid #996f3e;
+  padding: 5px;
+}
+.legacy-panel .legacy-band strong,
+.legacy-panel h4 {
+  color: #742819;
+}
+.legacy-panel .legacy-portrait {
+  height: 54px;
+  width: 46px;
+  object-fit: contain;
+  border: 2px ridge #ae8444;
+}
+.legacy-panel .legacy-roster > :is(label, .legacy-line) {
+  border-bottom: 1px solid #a87b3d66;
+  padding-block: 3px;
+}
+.legacy-panel .legacy-roster label {
+  flex: 1;
+}
+.legacy-panel .legacy-roster button.legacy-card {
+  min-height: 30px;
+  padding: 0 6px;
+}
+.legacy-panel .legacy-roster button.legacy-card .battlecard-miniature {
+  width: 29px;
+  height: 29px;
+}
+@media (max-height: 710px) {
+  .sierra-action-content .legacy-panel {
+    gap: 5px;
+    font-size: 14px;
+  }
+  .legacy-panel .legacy-portrait {
+    height: 40px;
+    width: 36px;
+  }
+  .legacy-panel .legacy-band {
+    padding-block: 2px;
+  }
+  .legacy-panel .legacy-tabs button,
+  .legacy-panel button.legacy-choice,
+  .legacy-panel button.legacy-card {
+    min-height: 29px;
+    padding: 3px 5px;
+    font-size: 14px;
+  }
+  .legacy-panel .legacy-list {
+    max-height: 130px;
+  }
+  .legacy-panel .legacy-list.legacy-short {
+    max-height: 74px;
+  }
+}
+@media (max-width: 650px) {
+  .legacy-panel .legacy-pair {
+    grid-template-columns: 1fr;
+  }
+  .legacy-panel .legacy-tabs {
+    flex-wrap: wrap;
+  }
+  .legacy-panel .legacy-pick input {
+    flex-basis: 21%;
+  }
+  .legacy-panel .legacy-pick label {
+    flex-wrap: wrap;
+  }
+}

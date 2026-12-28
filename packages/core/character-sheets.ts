@@ -4,7 +4,7 @@ import { characterDeceased15, characterSucceeded15, characterHired15 } from './c
 import type { Scenario, StoredCampaign } from './schema';
 import { realmRegentCandidates, rulingRegent } from './regents';
 import { canonicalOverlayJSON, overlayFingerprint } from './overlay-fingerprint';
-import { isImmutableData } from './immutable-data';
+import { findById, frozenLookup, isImmutableData, freezeData } from './immutable-data';
 import {
   ABILITIES35,
   type Abilities35,
@@ -257,7 +257,7 @@ export function character35(overlay: CharacterOverlay35, id: string, state?: Cha
   realms?: readonly {regentId?:string;bloodlineStrength?:number}[];
   regency15?: {state:{bloodlines:readonly {characterId:string;currentScore:bigint}[]}};
 }): CharacterSheet35 {
-  const sheet = overlay.records.find((r) => r.id === id);
+  const sheet = findById(overlay.records, id);
   if (!sheet) throw new Error(`Missing character overlay: ${id}`);
   const v = characterEdit(state,id);
   if (!v) return sheet;
@@ -306,6 +306,11 @@ export function character35(overlay: CharacterOverlay35, id: string, state?: Cha
   return result;
 }
 export function skillRanks35(sheet: CharacterSheet35): Record<string, number> {
+  // The Character Editor owns and modifies the returned ranks.
+  const cached = frozenLookup(sheet, computeSkillRanks35);
+  return cached ? { ...cached } : computeSkillRanks35(sheet);
+}
+function computeSkillRanks35(sheet: CharacterSheet35): Record<string, number> {
   if (sheet.editorValues) return {...sheet.editorValues.skills};
   if (sheet.exceptionalProfile?.monsterSheet)
     return spiderRanks35(sheet.exceptionalProfile.monsterSheet);
@@ -421,6 +426,12 @@ export function wholeRatedRP35(
   return numerator / 100n;
 }
 export function casting35(sheet: CharacterSheet35) {
+  return frozenLookup(sheet, frozenCasting35) ?? computeCasting35(sheet);
+}
+function frozenCasting35(sheet: CharacterSheet35) {
+  return freezeData(computeCasting35(sheet));
+}
+function computeCasting35(sheet: CharacterSheet35) {
   const s = sheet.reconstruction;
   const levels: Record<string, number> = {};
   for (const l of s?.levels ?? []) levels[l.classId] = (levels[l.classId] ?? 0) + 1;
@@ -1142,6 +1153,15 @@ export function validateCharacterOverlays35(
     scenarios.set(scenario, actual);
   }
 }
+function handlersByCharacter35(records: HandlerOverlay35['records']) {
+  const byCharacter = new Map<string, HandlerOverlay35['records']>();
+  for (const record of records) {
+    const list = byCharacter.get(record.characterId);
+    if (list) list.push(record);
+    else byCharacter.set(record.characterId, [record]);
+  }
+  return byCharacter;
+}
 export function characterActor35(
   bundle: CharacterOverlays35,
   scenario: Scenario,
@@ -1161,18 +1181,24 @@ export function characterActor35(
   const sheet = character35(bundle.characters, characterId, state),
     casting = casting35(sheet);
   if (!casting.approved) return { eligible: false, reason: 'character-not-qualified' };
-  if (state.realms.find((r) => r.id === realmId)?.eliminated)
+  if (findById<{ id: string; eliminated: boolean }>(state.realms, realmId)?.eliminated)
     return { eligible: false, reason: 'domain-eliminated' };
   const ruler = rulingRegent(scenario, realmId, state)?.id === characterId;
-  const deployment = state.characters?.find(
-    (c) => c.regentId === characterId && c.realmId === realmId,
-  );
+  let deployment: NonNullable<typeof state.characters>[number] | undefined;
+  let deployed = 0;
+  for (const c of state.characters ?? []) {
+    if (c.regentId !== characterId) continue;
+    deployed++;
+    if (!deployment && c.realmId === realmId) deployment = c;
+  }
   const authority = ruler ? 'ruler' : deployment?.role === 'lieutenant' ? 'lieutenant' : null;
   if (!authority) return { eligible: false, reason: 'not-authorized-in-domain' };
   // One original person cannot be simultaneously deployed under two independently acting identities.
-  if ((state.characters ?? []).filter((c) => c.regentId === characterId).length > 1)
+  if (deployed > 1)
     return { eligible: false, reason: 'duplicate-character-deployment' };
-  const entry = bundle.handlers.records.find(
+  const index = frozenLookup(bundle.handlers.records, handlersByCharacter35);
+  const handlers = index ? index.get(characterId) ?? [] : bundle.handlers.records;
+  const entry = handlers.find(
     (h) =>
       h.realmId === realmId &&
       h.characterId === characterId &&
@@ -1194,7 +1220,7 @@ export function characterActor35(
       (a) =>
         a.realmId === realmId && a.characterId === characterId && a.deploymentId === deployment.id,
     ) &&
-    bundle.handlers.records.some(
+    handlers.some(
       (h) =>
         h.realmId === deployment.originRealm &&
         h.characterId === characterId &&
@@ -1304,17 +1330,28 @@ export function spellEntitlement35(sheet: CharacterSheet35, spellId: string) {
     executionActive: false as const,
   };
 }
+type SpellEvent15 = {
+  characterRevision?: number;
+  request: { kind: string; instanceId?: string; operation?: { kind: string } };
+};
 type LearnedRealmSpells15 = CharacterEditorState & { courtActions15?: {
-  events?: readonly {characterRevision?:number;request:{kind:string;instanceId?:string;operation?:{kind:string}}}[];
+  events?: readonly SpellEvent15[];
+  checkpoint?: { evidence?: readonly SpellEvent15[] };
   state: { strategicItems?: { learnedSpells: {characterId:string;spellId:string;instanceId?:string}[] } };
 } };
 /** Earned personal knowledge is separate from immutable reviewed starting sheets. */
 export function knownRealmSpells15(state: LearnedRealmSpells15, sheet: CharacterSheet35) {
   let revision=0;
   state.characterEditor?.revisions.forEach((r,index)=>{if(r.characterId===sheet.id)revision=index+1;});
-  const learned=state.courtActions15?.state.strategicItems?.learnedSpells.filter((x)=>x.characterId===sheet.id &&
-    (!sheet.editorValues || state.courtActions15?.events?.some((e)=>
-      (e.characterRevision??0)>=revision && e.request.kind==='strategic-item' && e.request.instanceId===x.instanceId && e.request.operation?.kind==='use'))).map((x)=>x.spellId)??[];
+  const court = state.courtActions15;
+  const learned = court?.state.strategicItems?.learnedSpells.filter((x) => {
+    if (x.characterId !== sheet.id) return false;
+    if (!sheet.editorValues) return true;
+    const learnedAfterEdit = (e: SpellEvent15) =>
+      (e.characterRevision ?? 0) >= revision && e.request.kind === 'strategic-item' &&
+      e.request.instanceId === x.instanceId && e.request.operation?.kind === 'use';
+    return court.events?.some(learnedAfterEdit) || court.checkpoint?.evidence?.some(learnedAfterEdit);
+  }).map((x) => x.spellId) ?? [];
   return [...new Set([...sheet.knownRealmSpells,
     ...learned])];
 }

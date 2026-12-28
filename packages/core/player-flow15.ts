@@ -12,6 +12,7 @@ import {
 import { initializeRegency15, validateRegencyState15, applyRegency15 } from './regency15';
 import {
   applyCourtAction15,
+  checkpointCampaign15,
   initializeCourtActions15,
   previewCourtRequest15,
   validateCourtActions15,
@@ -29,7 +30,7 @@ import { playerControls } from './fealty';
 import { campaignOutcomeBoundary15, campaignOutcomeDecision15 } from './campaign-outcomes15';
 import { changedToolkit } from './dm-toolkit';
 import { toolkitState, realmControlMode } from './dm-toolkit-state';
-import { validateCampaignShape15 } from './journal-sharing15';
+import { courtEventCount15, validateCampaignShape15 } from './journal-sharing15';
 
 export function maintenanceChoiceRealm15(s: State, sc: Scenario): string | null {
   const m = maintenanceBoundary15(s);
@@ -88,10 +89,12 @@ export function hasForeignDevelopment15(before: State, after: State): boolean {
         ].includes(r.kind),
       ) ||
     next.orders.some(
-      (o) =>
+      (o, i) =>
+        o !== old.orders[i] &&
         o.status === 'completed' &&
         ['declare-war', 'diplomacy', 'investiture'].includes(o.order.kind) &&
-        old.orders.find((p) => p.id === o.id)?.status !== 'completed',
+        (old.orders[i]?.id === o.id ? old.orders[i] : old.orders.find((p) => p.id === o.id))
+          ?.status !== 'completed',
     )
   );
 }
@@ -178,6 +181,7 @@ export function createBirthright15Campaign(
   b: CharacterOverlays35,
   options: Birthright15NewGameOptions = {},
   mode: 'basic' | 'advanced' | 'expert' = 'advanced',
+  history: 'recent' | 'full' = 'recent',
 ): State {
   validateCharacterOverlays35(b, sc, options.overlays ?? references35(b));
   const s = initializeRegency15(
@@ -185,6 +189,7 @@ export function createBirthright15Campaign(
     sc,
   );
   s.playerManagement15 = { version: 1, mode, payroll: 'gold-first', growth: false };
+  if (history === 'full') s.fullHistory15 = true;
   return s;
 }
 /** Each accepted step remains an existing validated Court transition. IDs derive only from saved history. */
@@ -214,6 +219,9 @@ function executePlayerCommandBody15(
     )
   )
     throw Error('Resolve the pending battle first. Auto-resolution remains available.');
+  // The preceding round's autosave still includes its command. Seal that
+  // season before the first transaction of the following Council.
+  if (s.playerManagement15 && s.seasonFlow?.phase === 'council') s = checkpointCampaign15(s, sc, b);
   if (!s.playerManagement15)
     throw Error(
       'This headless/foundation save has no player-flow activation. Start an explicit Birthright 1.5 campaign; no automatic migration is available.',
@@ -223,7 +231,7 @@ function executePlayerCommandBody15(
       state,
       sc,
       b,
-      `ui-${state.turn}-${state.courtActions15!.events.length}`,
+      `ui-${state.turn}-${courtEventCount15(state)}`,
       request,
     );
   if (cmd.type === 'SetRealmControl') {
@@ -348,7 +356,8 @@ function executePlayerCommandBody15(
       ...playerAuthorization15(s, sc),
       reference: 'explicit-player-sacrifice',
     };
-    const next = applyRegency15(s, sc, b, `ui-resource-${s.turn}-${s.regency15!.events.length}`, {
+    const resourceCount = (s.regency15!.opening.checkpoint?.eventOffset ?? 0) + s.regency15!.events.length;
+    const next = applyRegency15(s, sc, b, `ui-resource-${s.turn}-${resourceCount}`, {
       kind: 'sacrifice',
       authorization,
       points: cmd.points,
@@ -391,7 +400,7 @@ function executePlayerCommandBody15(
       s,
       sc,
       b,
-      `ui-${s.turn}-${s.courtActions15!.events.length}`,
+      `ui-${s.turn}-${courtEventCount15(s)}`,
       action,
       plan,
     );
@@ -456,7 +465,7 @@ export function executePlayerCommand15(
     next,
     sc,
     b,
-    `ui-outcome-${next.turn}-${next.courtActions15!.events.length}`,
+    `ui-outcome-${next.turn}-${courtEventCount15(next)}`,
     {
       kind: 'campaign-outcome',
     },

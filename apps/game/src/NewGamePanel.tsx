@@ -260,12 +260,14 @@ export function NewGamePanel({
             </label>
             <p className="campaign-goal">
               {domain15 ? 'For tactical battles, open Armies on the map. Choose Adventure to enable discoveries or play the tutorial.'
-                : available15 ? 'Choose Birthright 1.5 for tactical battles and Adventures.' : 'Birthright 1.5 unavailable. ' + unavailable15}
+                : !available15 && unavailable15 ? 'Birthright 1.5 unavailable. ' + unavailable15 : scenario.victory.metric === 'empire-points'
+                  ? 'Win ' + victoryTarget + ' Empire points through sovereignty, fealty and alliances.'
+                  : 'Lead your domain to victory through expansion and alliances.'}
             </p>
           </section>
         </div>
       )}
-      <footer className="new-game-footer">
+      <footer className="new-game-footer" data-rules={domain15 ? '1.5' : 'legacy'}>
         <button type="button" disabled={busy} onClick={onBack}>Back to menu</button>
         <button type="button" disabled={busy} aria-expanded={advanced} onClick={()=>setAdvanced(!advanced)}>
           {advanced ? 'Back to selection' : 'Advanced options'}

@@ -3,6 +3,7 @@ import { lazy, Suspense, useState } from 'react';
 import { App } from './App';
 import './styles.css';
 import './birthright15.css';
+import './sierra-controls.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root missing');
 const BattlefieldReview = import.meta.env.DEV ? lazy(() => import('./BattlefieldReview')) : null;

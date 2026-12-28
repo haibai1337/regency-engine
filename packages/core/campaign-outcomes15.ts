@@ -1,7 +1,7 @@
 import { itemEmpirePoints15 } from './strategic-items15';
 /** Strategic outcomes over the current world; no numeric legacy accounts, RNG or rewards. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
-import { domainSurvives } from './domains';
+import { domainSurvives, survivalAssets } from './domains';
 import { rulingRegent } from './regents';
 import { characterDeceased15 } from './character-lifecycle15';
 import { relation } from './selectors';
@@ -71,9 +71,10 @@ export function campaignOutcomeDecision15(s: State, sc: Scenario, death?: Campai
       d.ruler && d.realmId === s.playerRealm && !(d.successionVersion === 2 && d.successorId));
     if (fact) death = { ...fact, sourceEventId: fact.id };
   }
+  const assets = survivalAssets(s);
   const eliminated = s.realms
     .filter((r) => {
-      const def = sc.realms.find((d) => d.id === r.id);
+      const def = findById(sc.realms, r.id);
       return (
         !r.eliminated &&
         r.controller !== 'passive' &&
@@ -81,7 +82,7 @@ export function campaignOutcomeDecision15(s: State, sc: Scenario, death?: Campai
         !r.incorporatedInto &&
         !['special', 'inactive'].includes(def?.domainType ?? '') &&
         r.behavior !== 'monsters' &&
-        !domainSurvives(s, sc, r.id)
+        !domainSurvives(s, sc, r.id, assets)
       );
     })
     .map((r) => r.id)
@@ -94,7 +95,7 @@ export function campaignOutcomeDecision15(s: State, sc: Scenario, death?: Campai
   )
     throw Error('A regent-death outcome requires a legal producer and the actual current ruler');
   const defeated =
-    !!s.realms.find((r) => r.id === s.playerRealm)?.eliminated ||
+    !!findById(s.realms, s.playerRealm)?.eliminated ||
     eliminated.includes(s.playerRealm);
   const record = death && s.courtActions15?.state.intelligence?.deaths.find((d) =>
     d.id === death.sourceEventId && d.characterId === death.characterId && d.realmId === death.realmId);

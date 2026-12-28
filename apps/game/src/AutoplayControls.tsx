@@ -1,4 +1,10 @@
-import type { StoredCampaign, Scenario } from '../../../packages/core';
+import {
+  courtEventCount15,
+  isBirthright15Campaign,
+  legacyHistoryLength,
+  type StoredCampaign,
+  type Scenario,
+} from '../../../packages/core';
 import type { AutoplayStatus, AutoplaySpeed } from './autoplay-session';
 import { strategicMaterials } from './StrategicArt';
 import { actionRound } from '../../../packages/ui/strings';
@@ -38,11 +44,7 @@ export function AutoplayControls({
       aria-label="Autoplay controls"
       data-status={status}
       data-busy={busy}
-      data-actions={
-        'courtActions15' in state
-          ? (state.courtActions15?.events.length ?? 0)
-          : state.history.length
-      }
+      data-actions={isBirthright15Campaign(state) ? courtEventCount15(state) : legacyHistoryLength(state)}
     >
       {status === 'off' ? (
         <>

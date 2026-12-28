@@ -1,5 +1,5 @@
 import { campaignCharacter, stackCharacters, stackSize, type Scenario, type StoredCampaign } from '../../../packages/core';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { CharacterPortrait } from './CharacterPortrait';
 import { BattleCardMiniature } from './UnitBattleCard';
 import { cardRealmIndex } from './unit-battlecard-data';
@@ -14,6 +14,7 @@ export interface StackMenu15 {
   onClose: () => void;
   onNext: (id: string) => void;
   onOrders?: () => void;
+  destinations?: ReactNode;
 }
 
 /** Work in local pixels, also on a CSS-scaled Full HD surface. Reserve space around
@@ -21,7 +22,8 @@ export interface StackMenu15 {
 export function placeStackMenu(el: HTMLElement, map: HTMLElement, x: number, y: number,
   destinations: readonly [number, number][]) {
   const w = el.offsetWidth, h = el.offsetHeight;
-  const right = map.clientWidth - w - 72;
+  const width = map.clientWidth;
+  const right = width - w - 72;
   let best = Infinity;
   let left = 10, top = 68;
   for (const edge of [x + 56, x - w - 56, 10, right]) {
@@ -39,6 +41,7 @@ export function placeStackMenu(el: HTMLElement, map: HTMLElement, x: number, y: 
   }
   el.style.left = Math.round(left) + 'px';
   el.style.top = Math.round(top) + 'px';
+  el.classList.toggle('stack-left', left + w / 2 < width / 2);
 }
 
 /** The map and its pointer controls stay live while a stack is selected. */
@@ -97,6 +100,7 @@ export function MapStack15({
         })}
       </div>
       <p role={menu.error ? 'alert' : 'status'}>{menu.error || hint}</p>
+      {menu.destinations}
       {(local.length > 1 || menu.onOrders) && <footer>
         {local.length > 1 && <button disabled={busy} onClick={() => menu.onNext(local[(position + 1) % local.length]!.id)}
           title="Select the next stack here">Stack {position + 1}/{local.length} ›</button>}

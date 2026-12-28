@@ -1,4 +1,5 @@
 import { partyMembers } from './adventure-participant-state';
+import { detachStackCharacter } from './army-stacks';
 import { characterEditorAtRevision } from './character-editor-state';
 import { validateLiveAdventureParticipantInputs } from './adventure-participant';
 import { enableAdventureSites15, advanceAdventureSites15, adventureSiteProblem15 } from './adventure-sites15';
@@ -101,23 +102,27 @@ import {
 import { sameJSONForm } from './overlay-fingerprint';
 import {
   applyRegencyBatch15,
-  regencyProjectionAt15,
-  regencyProjectionFrom15,
-  regencyProjectionsAt15,
+  checkpointRegency15,
+  maintenanceRegencyCursor15,
+  regencyReplayCursor15,
   regencyOperationForRequest15,
   regencyResources15,
   validateRegencyState15,
+  verifiedRegencyProjection15,
   type RegencyRequest15,
 } from './regency15';
 import type { RegencyAuthorization15, RegencyProjection15 } from './regency-state15';
-import { freezeData, isImmutableData, sameData, sameDefinedData } from './immutable-data';
+import { appendFrozen, freezeData, frozenLookup, isFrozenAppend, isImmutableData, sameData, sameDefinedData } from './immutable-data';
 import {
   adoptHistory15,
+  courtEventCount15,
   courtJournalOpenings15,
   encodeCourtProjection15,
   forkCampaign15,
+  forkOrder15,
   shareUnchanged15,
 } from './journal-sharing15';
+import { compactCourtEvidence15, compactCourtProjection15 } from './court-retention15';
 import { goldUnits, goldFromGB, regencyPoints, type GoldUnits } from './quantities';
 import {
   isStrategicOrder15,
@@ -131,6 +136,7 @@ import {
 import {
   economicForecast15,
   economicHoldingGroups15,
+  trackReplayHoldings15,
   administrateQuote15,
   type EconomicOptions15,
   type EligibleInfrastructureCost15,
@@ -273,6 +279,35 @@ function sourceActor(
     casting35(character35(b.characters!, characterId, s)).sourceRealmMagic
   );
 }
+/** Choose a signer for a proposed response, never repair a submitted command.
+ * The ruler still authorizes NPC policy. Only a qualified mage can sign even
+ * a zero-RP non-political Source response. Retain every already valid choice. */
+export function responseAuthorization15(
+  s: State,
+  scenario: Scenario,
+  b: CharacterOverlays35,
+  order: CourtProjection15['orders'][number],
+  proposed: RegencyAuthorization15,
+): RegencyAuthorization15 {
+  const target = order.quote.targets[order.index];
+  const { realmId, characterId } = proposed;
+  if (order.quote.political || target?.holdingType !== 'source' ||
+      target.responders[order.responseIndex] !== realmId ||
+      sourceActor(s, scenario, b, realmId, characterId))
+    return proposed;
+  const ruler = rulingRegent(scenario, realmId, s)?.id;
+  if (ruler && ruler !== characterId && sourceActor(s, scenario, b, realmId, ruler))
+    return { ...proposed, characterId: ruler };
+  for (const c of s.characters ?? []) {
+    if (c.realmId !== realmId || c.role !== 'lieutenant' || !c.regentId ||
+        !sourceActor(s, scenario, b, realmId, c.regentId)) continue;
+    if (!s.realms.some((r) => r.id !== realmId && !r.eliminated && r.controller !== 'passive' &&
+        !r.lieutenantOf && rulingRegent(scenario, r.id, s)?.id === c.regentId))
+      return { ...proposed, characterId: c.regentId };
+  }
+  // The normal authorization and Source checks must still reject this request.
+  return proposed;
+}
 function modifierGroups(
   s: State,
   scenario: Scenario,
@@ -293,6 +328,41 @@ function modifierGroups(
       (g.type === target.holdingType ||
         (['guild', 'temple'].includes(target.holdingType!) && g.type === 'law')),
   );
+}
+function holdingContacts15(holdings: State['holdings']) {
+  const provinces = new Map<string, { all: Set<string>; sources: Set<string> }>();
+  for (const h of holdings) {
+    if (!holdingContact15(h)) continue;
+    let rows = provinces.get(h.provinceId);
+    if (!rows) provinces.set(h.provinceId, (rows = { all: new Set(), sources: new Set() }));
+    rows.all.add(h.realmId);
+    if (h.type === 'source') rows.sources.add(h.realmId);
+  }
+  return provinces;
+}
+function responders15(
+  s: State,
+  scenario: Scenario,
+  b: CharacterOverlays35,
+  t: DevelopmentQuote15['targets'][number],
+) {
+  // Filter in realm order as before. Frozen lists keep an index across quotes,
+  // mutable replay worlds need just one scan of the current target's contacts.
+  const index = frozenLookup(s.holdings, holdingContacts15);
+  const rows = index?.get(t.provinceId);
+  const contacts = new Set(t.holdingType === 'source' ? rows?.sources : rows?.all);
+  if (!index)
+    for (const h of s.holdings)
+      if (h.provinceId === t.provinceId && (t.holdingType !== 'source' || h.type === 'source') &&
+          holdingContact15(h))
+        contacts.add(h.realmId);
+  if (t.holdingType !== 'source')
+    for (const p of s.provinces) if (p.id === t.provinceId) contacts.add(p.owner);
+  // Keep the original authority checks even for unconnected realms. A malformed
+  // character reference must still be reported before the geographic test.
+  return domainResponseOrder(s.realms.filter((r) =>
+    canRespond(s, scenario, b, t, r.id) && contacts.has(r.id),
+  ).map((r) => r.id));
 }
 function canRespond(
   s: State,
@@ -315,21 +385,9 @@ function canRespond(
     ];
     // A reviewed mage's existing level0 Source contact permits an RP response,
     // while contributing zero typed levels. Those are independent qualifications.
-    return (
-      actors.some((characterId) => sourceActor(s, scenario, b, id, characterId)) &&
-      s.holdings.some(
-        (h) =>
-          h.realmId === id &&
-          h.provinceId === t.provinceId &&
-          h.type === 'source' &&
-          holdingContact15(h),
-      )
-    );
+    return actors.some((characterId) => sourceActor(s, scenario, b, id, characterId));
   }
-  return (
-    s.provinces.some((p) => p.id === t.provinceId && p.owner === id) ||
-    s.holdings.some((h) => h.realmId === id && h.provinceId === t.provinceId && holdingContact15(h))
-  );
+  return true;
 }
 /** Shared by previews and resolution. A review has no responses yet. */
 export function actionThreshold15(
@@ -501,9 +559,7 @@ function baseQuote(
       t.responders =
         q.extension?.kind === 'ley'
           ? leyResponders15(s, scenario, b, q.extension.path)
-          : domainResponseOrder(
-              s.realms.filter((r) => canRespond(s, scenario, b, t, r.id)).map((r) => r.id),
-            );
+          : responders15(s, scenario, b, t);
     }
     return {
       ...q,
@@ -548,10 +604,7 @@ function baseQuote(
       bid: regencyPoints(bid),
       responders: [] as string[],
     };
-    if (ht)
-      t.responders = domainResponseOrder(
-        s.realms.filter((r) => canRespond(s, scenario, b, t, r.id)).map((r) => r.id),
-      );
+    if (ht) t.responders = responders15(s, scenario, b, t);
     targets.push(t);
   };
   if (order.kind === 'create-holding') {
@@ -1268,6 +1321,9 @@ function reduceCore(
         'A genuine unique character deployment is required; candidate lists do not appoint',
       );
     d.role = 'lieutenant';
+    // The appointment moves only this deployment. A character in another
+    // province cannot stay attached to the former army on save or replay.
+    if (d.provinceId !== r.provinceId) detachStackCharacter(s, d.id);
     d.provinceId = r.provinceId;
     if (p.appointments.some((a) => a.characterId === r.characterId))
       throw new Error('Character already explicitly appointed');
@@ -1515,7 +1571,8 @@ function reduceCore(
       {
         kind: 'respond',
         orderId: o.id,
-        authorization: r.authorization,
+        // Keep the ruler's original bid and chosen influence unchanged.
+        authorization: sourceAllowed ? r.authorization : responseAuthorization15(s, scenario, b, o, r.authorization),
         side,
         holdingIds: sourceAllowed ? legal.map((g) => g.records[0]!.id) : [],
         bid: regencyPoints(bid),
@@ -2000,11 +2057,12 @@ function reduce(
   }
   // Increment 6 checkpoint: older events keep immediate marches; new events activate once.
   if (militaryVersion === 1 && !projection(s).militaryRules15)
-    projection(s).militaryRules15 = { version: 1, since: data(s).events.length };
+    projection(s).militaryRules15 = { version: 1, since: courtEventCount15(s) };
   if (strategicItemsVersion) initializeStrategicItems15(s,scenario);
   recordCrystalSight15(s);
-  // Only each order's prior status and result count are compared; no order is copied.
-  const prior = lifecycleVersion ? orderProgress15(s) : undefined;
+  // Only resolve can append a result or complete an order. Other requests used to
+  // allocate and compare the entire order ledger twice for every selector and step.
+  const prior = lifecycleVersion && r.kind === 'resolve' ? orderProgress15(s) : undefined;
   reduceCore(s, scenario, b, eventId, r, f, lifecycleVersion);
   if (prior) awardResolvedExperience15(s,scenario,b,prior);
   recordCrystalSight15(s);
@@ -2063,6 +2121,159 @@ function openingProjection(open: CourtActionsState15['opening']): CourtProjectio
     nominations: [],
   };
 }
+function courtOpening15(n: State, maintenanceFirst: boolean, seasonIndex = n.turn) {
+  return {
+    ...(n.dmToolkit ? { toolkit: structuredClone(n.dmToolkit) } : {}),
+    ...(maintenanceFirst ? { maintenanceFirst: true as const } : {}),
+    seasonIndex,
+    rng: n.rng,
+    nextId: n.nextId,
+    domainTurn: structuredClone(n.domainTurn!),
+    realms: n.realms.map((r) => ({
+      id: r.id,
+      regentId: r.regentId,
+      actions: r.actions,
+      eliminated: r.eliminated,
+      controller: r.controller,
+      lieutenantOf: r.lieutenantOf,
+      incorporatedInto: r.incorporatedInto,
+      court: r.court,
+    })),
+    provinces: structuredClone(n.provinces),
+    holdings: structuredClone(n.holdings),
+    ...(n.characters ? { characters: structuredClone(n.characters) } : {}),
+  };
+}
+
+/** The same opening data starts each subsystem at first use or at a seasonal checkpoint. */
+function courtOpenings15(n: State, atEventIndex: number) {
+  return {
+    outcomeOpening: () => ({
+      atEventIndex, outcome: n.outcome, crowned: n.crowned,
+      victoryTarget: n.victoryTarget, campaignOutcomes15: structuredClone(n.campaignOutcomes15),
+    }),
+    campaignOpening: () => ({
+      atEventIndex, eventOptions: structuredClone(n.eventOptions), difficulty: n.difficulty,
+      gorgonPlotStage: n.gorgonPlotStage, gorgonAllyRealmId: n.gorgonAllyRealmId,
+      pendingGorgonScenes: [...n.pendingGorgonScenes], lastCampaignEventTurn: n.lastCampaignEventTurn,
+      eventHistory: structuredClone(n.eventHistory), log: structuredClone(n.log),
+      surplus: n.realms.map((r) => ({ realmId: r.id, amount: r.surplusIncome })),
+    }),
+    warfareOpening: () => ({ atEventIndex, log: structuredClone(n.log) }),
+    fealtyOpening: () => ({
+      atEventIndex,
+      allowLandedVassalIncorporation: n.allowLandedVassalIncorporation ?? false,
+      ...(n.ports ? { ports: structuredClone(n.ports) } : {}),
+    }),
+    diplomacyOpening: () => ({
+      atEventIndex,
+      ...(n.tributes ? { tributes: structuredClone(n.tributes) } : {}),
+      ...(n.warDeclarations ? { warDeclarations: structuredClone(n.warDeclarations) } : {}),
+    }),
+    maintenanceOpening: () => ({
+      atEventIndex,
+      reports: structuredClone(n.reports),
+      ...(n.seasonFlow
+        ? {
+            seasonFlow: {
+              phase: n.seasonFlow.phase,
+              transitionId: n.seasonFlow.transitionId,
+              ...(n.seasonFlow.initialCouncil === undefined
+                ? {}
+                : { initialCouncil: n.seasonFlow.initialCouncil }),
+            },
+          }
+        : {}),
+    }),
+    politicsOpening: () => ({ atEventIndex, treaties: structuredClone(n.treaties) }),
+    commerceOpening: () => ({
+      atEventIndex,
+      armies: structuredClone(n.armies),
+      effects: structuredClone(n.effects),
+      tradeRoutes: structuredClone(n.tradeRoutes),
+      ...(n.fortifications ? { fortifications: structuredClone(n.fortifications) } : {}),
+      ...(n.leyLines ? { leyLines: structuredClone(n.leyLines) } : {}),
+      ...(n.roads ? { roads: structuredClone(n.roads) } : {}),
+    }),
+  };
+}
+
+type CouncilBase15 = NonNullable<CourtActionsState15['checkpoint']>;
+/** Covers the two synchronized openings, including all previously active subsystems.
+ * This detects accidental damage. Local saves are not authenticated audit logs. */
+function councilFingerprint15(s: State) {
+  const d = s.courtActions15!, { fingerprint, ...base } = d.checkpoint!;
+  const content = {
+    scenario: s.scenarioFingerprint, rules: s.domainRules, opening: d.opening, base,
+    modules: base.activated.map(k => d[k]), resources: s.regency15!.opening,
+  };
+  return overlayFingerprint(JSON.parse(JSON.stringify(content, (_, v) =>
+    typeof v === 'bigint' ? v.toString() : v)));
+}
+
+/** Roll both verified journals together only at a closed, parked Council. */
+export function checkpointCampaign15(s: State, scenario: Scenario, b: CharacterOverlays35): State {
+  const previous = s.courtActions15;
+  if (!previous?.opening.maintenanceFirst || s.turn < 2 || s.fullHistory15 ||
+      s.seasonFlow?.phase !== 'council' || previous.checkpoint?.seasonIndex === s.turn ||
+      s.regency15?.events.at(-1)?.seasonIndex === s.turn) return s;
+  const projection = compactCourtProjection15(s);
+  if (projection === previous.state) return s;
+  validateCourtActions15(s, scenario, b);
+  const recent = (entry: { turn: number }) => entry.turn >= s.turn - 1;
+  const n: State = {
+    ...s,
+    regency15: checkpointRegency15(s, scenario, b),
+    log: s.log.filter(recent),
+    eventHistory: s.eventHistory.filter(recent),
+    reports: s.reports.filter(recent),
+  };
+  const factories = courtOpenings15(n, 0);
+  const activated = (Object.keys(factories) as CouncilBase15['activated']).filter(k => previous[k]);
+  const checkpoint: CouncilBase15 = {
+    version: 1, seasonIndex: s.turn, eventOffset: courtEventCount15(s),
+    logOffset: (previous.checkpoint?.logOffset ?? 0) + s.log.length - n.log.length,
+    characterRevision: s.characterEditor?.revisions.length ?? 0,
+    projection: isImmutableData(s) ? projection : structuredClone(projection),
+    evidence: compactCourtEvidence15(s), activated, fingerprint: '',
+  };
+  // The original season is still needed for the initial Council's special rules.
+  n.courtActions15 = {
+    version: 1, opening: courtOpening15(n, true, previous.opening.seasonIndex),
+    checkpoint, events: [], state: projection,
+  };
+  for (const k of activated) Object.assign(n.courtActions15, { [k]: factories[k]() });
+  checkpoint.fingerprint = councilFingerprint15(n);
+  const result = isImmutableData(s) ? freezeData(n) : structuredClone(n);
+  validateCourtActions15(result, scenario, b);
+  return result;
+}
+
+function validateCouncilBase15(s: State) {
+  const d = s.courtActions15!, base = d.checkpoint, r = s.regency15!;
+  if (!base) {
+    if (r.opening.checkpoint) throw Error('Missing matching Court checkpoint');
+    return;
+  }
+  const last = base.projection.maintenance?.boundaries.at(-1);
+  if (s.fullHistory15 || !d.opening.maintenanceFirst || !r.opening.checkpoint ||
+      base.seasonIndex !== r.startedSeason || base.seasonIndex !== r.opening.checkpoint.closedSeason + 1 ||
+      base.seasonIndex <= d.opening.seasonIndex || base.seasonIndex > s.turn ||
+      base.projection.seasonIndex !== base.seasonIndex || !base.projection.awaitingMaintenance ||
+      last?.stage !== 'closed' || last.season !== base.seasonIndex - 1 ||
+      d.maintenanceOpening?.seasonFlow?.phase !== 'council' ||
+      d.opening.domainTurn.round !== 3 ||
+      d.opening.domainTurn.cursor !== d.opening.domainTurn.order.length - 1 ||
+      base.characterRevision > (s.characterEditor?.revisions.length ?? 0) ||
+      !base.activated.includes('commerceOpening') || !base.activated.includes('politicsOpening') ||
+      !base.activated.includes('maintenanceOpening') ||
+      new Set(base.activated).size !== base.activated.length ||
+      base.activated.some(k => d[k]?.atEventIndex !== 0) ||
+      base.evidence.some(e => e.seasonIndex >= base.seasonIndex) ||
+      base.fingerprint !== councilFingerprint15(s))
+    throw Error('Invalid Court / Regency Council checkpoint');
+}
+
 export function initializeCourtActions15(
   s: State,
   scenario: Scenario,
@@ -2086,27 +2297,7 @@ export function initializeCourtActions15(
     );
   const n = structuredClone(s);
   if (!n.domainTurn) initializeDomainTurn(n, true);
-  const opening = {
-    ...(s.dmToolkit ? { toolkit: structuredClone(s.dmToolkit) } : {}),
-    ...(maintenanceFirst ? { maintenanceFirst: true as const } : {}),
-    seasonIndex: n.turn,
-    rng: n.rng,
-    nextId: n.nextId,
-    domainTurn: structuredClone(n.domainTurn!),
-    realms: n.realms.map((r) => ({
-      id: r.id,
-      regentId: r.regentId,
-      actions: r.actions,
-      eliminated: r.eliminated,
-      controller: r.controller,
-      lieutenantOf: r.lieutenantOf,
-      incorporatedInto: r.incorporatedInto,
-      court: r.court,
-    })),
-    provinces: structuredClone(n.provinces),
-    holdings: structuredClone(n.holdings),
-    ...(n.characters ? { characters: structuredClone(n.characters) } : {}),
-  };
+  const opening = courtOpening15(n, maintenanceFirst);
   n.courtActions15 = { version: 1, opening, events: [], state: openingProjection(opening) };
   validateCourtActions15(n, scenario, b);
   return n;
@@ -2115,7 +2306,7 @@ export function initializeCourtActions15(
  * never trusted across loads, and never mutated after capture (a resume works on a clone). */
 type CourtCheckpoint15 = {
   shadow: State;
-  expectedFinancial: Set<string>;
+  expectedFinancial?: Set<string>;
   resourceCount: number;
   eventCount: number;
   resourcePrefix?: { eventCount: number; projection: RegencyProjection15 };
@@ -2126,6 +2317,11 @@ const verifiedCourt15 = new WeakMap<
   { scenario: Scenario; b: CharacterOverlays35; strict: boolean; checkpoint: CourtCheckpoint15 }
 >();
 let courtReplayMode15: 'incremental' | 'full' | 'cross-check' = 'incremental';
+/** Read-only evidence for the command's structural check. Mutable states and
+ * cross-checks never acquire a shortcut here. */
+export function verifiedCourtShape15(s: State) {
+  return courtReplayMode15 === 'incremental' && verifiedCourt15.has(s);
+}
 const replayCounts15 = { cached: 0, resumed: 0, full: 0 };
 /** Diagnostics: 'full' restores unconditional replay from the opening; 'cross-check' also runs
  * that full replay after every resume and throws if the replay positions differ (exactly, a
@@ -2193,6 +2389,30 @@ const replayOwnedRealmFields15 = [
   'treasury',
   'regency',
 ];
+// The first post-opening Council installs these checkpoints at the next event.
+// Full replay seeds the formerly inherited fields from them *before* processing
+// the prefix. Reuse that prefix only if it would have had exactly the same inputs.
+// The chronicle is reset at the event itself, after its earlier warfare reset.
+function matchesCouncilOpening15(parent: State, d: CourtActionsState15, count: number) {
+  const prior = parent.courtActions15!, opening = d.campaignOpening;
+  if (!prior.warfareOpening || prior.campaignOpening || !opening ||
+      opening.atEventIndex !== count || d.events[count]?.request.kind !== 'campaign-events')
+    return false;
+  for (const key of ['eventOptions', 'difficulty', 'gorgonPlotStage', 'gorgonAllyRealmId',
+    'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory', 'log'] as const)
+    if (!sameData(opening[key], parent[key])) return false;
+  if (!sameDefinedData(opening.surplus, parent.realms.map(r => ({ realmId: r.id, amount: r.surplusIncome }))))
+    return false;
+  // encodeCourtTail15 checks only new events and the projection. Validate every
+  // new opening here, including unknown fields and exact quantity types.
+  z.encode(courtActions15Codec.shape.campaignOpening, opening);
+  if (prior.diplomacyOpening) return sameData(prior.diplomacyOpening, d.diplomacyOpening);
+  const dp = d.diplomacyOpening;
+  if (!dp || dp.atEventIndex !== count || !sameData(dp.tributes, parent.tributes) ||
+      !sameData(dp.warDeclarations, parent.warDeclarations)) return false;
+  z.encode(courtActions15Codec.shape.diplomacyOpening, dp);
+  return true;
+}
 /** A child journal may resume its parent's replay position only when a full replay of the child
  * would reach that same position: identical openings, event and Regency prefixes, character
  * revisions and every field the replay inherits. Anything else replays from the opening. */
@@ -2203,14 +2423,20 @@ function resumable15(parent: State, s: State, from: CourtCheckpoint15) {
     r = s.regency15;
   if (!pd || !d || !pr || !r || pd.version !== d.version) return false;
   if (pd.events.length !== from.eventCount || d.events.length <= from.eventCount) return false;
-  for (const k of courtJournalOpenings15) if (!sameData(pd[k], d[k])) return false;
-  for (let i = 0; i < from.eventCount; i++) if (!sameData(pd.events[i], d.events[i])) return false;
+  const council = !pd.campaignOpening && d.campaignOpening && matchesCouncilOpening15(parent, d, from.eventCount);
+  for (const k of courtJournalOpenings15) {
+    if (council && (k === 'campaignOpening' || k === 'diplomacyOpening')) continue;
+    if (!sameData(pd[k], d[k])) return false;
+  }
+  if (!isFrozenAppend(pd.events, d.events))
+    for (let i = 0; i < from.eventCount; i++) if (!sameData(pd.events[i], d.events[i])) return false;
   const regencyKeys = new Set([...Object.keys(pr), ...Object.keys(r)]);
   for (const k of regencyKeys)
     if (k !== 'events' && k !== 'state' && !sameData(pr[k as keyof typeof pr], r[k as keyof typeof r]))
       return false;
   if (r.events.length < pr.events.length) return false;
-  for (let i = 0; i < pr.events.length; i++) if (!sameData(pr.events[i], r.events[i])) return false;
+  if (!isFrozenAppend(pr.events, r.events))
+    for (let i = 0; i < pr.events.length; i++) if (!sameData(pr.events[i], r.events[i])) return false;
   if (!sameData(parent.characterEditor, s.characterEditor)) return false;
   const owned = replayOwnedFields15(d);
   for (const k of new Set([...Object.keys(parent), ...Object.keys(s)]))
@@ -2235,6 +2461,10 @@ export function validateCourtActions15(
   b?: CharacterOverlays35,
   allowSeasonHandoff = false,
 ) {
+  // Serialization needs only the structural checks below. The exact frozen state
+  // already passed those (including duplicate IDs) during its strict semantic replay.
+  if (!scenario && !b && courtReplayMode15 === 'incremental' && verifiedCourt15.get(s)?.strict)
+    return;
   verifyCourtActions15(s, scenario, b, allowSeasonHandoff, {});
 }
 /** Same verdict as validateCourtActions15(s), resuming from `parent`'s validated replay position
@@ -2246,7 +2476,23 @@ export function validateCourtActionsAfter15(
   b: CharacterOverlays35,
 ) {
   const checkpoint = verifyCourtActions15(parent, scenario, b, false, { capture: true });
-  verifyCourtActions15(s, scenario, b, false, { resume: { parent, checkpoint } });
+  verifyAfter15(s, parent, scenario, b, checkpoint);
+}
+/** The narrow private fork can encounter a newly writable branch. Discard its
+ * uncommitted shadow and require the complete independent replay in that case. */
+function verifyAfter15(
+  s: State,
+  parent: State,
+  scenario: Scenario,
+  b: CharacterOverlays35,
+  checkpoint?: CourtCheckpoint15,
+) {
+  try {
+    verifyCourtActions15(s, scenario, b, false, { resume: { parent, checkpoint } });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    verifyCourtActions15(s, scenario, b, false, {});
+  }
 }
 /** Full semantic replay, or (in-session only) a cached verdict for the same deeply frozen state
  * and rules inputs, or a resume from the parent's validated replay position. */
@@ -2265,31 +2511,59 @@ function verifyCourtActions15(
     }
   }
   const d = s.courtActions15;
+  if (!d && s.regency15?.opening.checkpoint) throw Error('Missing matching Court checkpoint');
   if (!d && s.campaignOutcomes15) throw Error('Campaign outcomes require their Court execution journal');
   if (s.holdings.some((h) => h.suppression15) && !d?.state.politics)
     throw new Error('Holding suppression requires its political execution journal');
   if (!d) return;
+  const fullResources = courtReplayMode15 === 'incremental' && s.regency15 &&
+    verifiedRegencyProjection15(s.regency15);
   const from =
     scenario &&
     b &&
     courtReplayMode15 !== 'full' &&
     run.resume?.checkpoint &&
+    (fullResources || run.resume.checkpoint.expectedFinancial) &&
     resumable15(run.resume.parent, s, run.resume.checkpoint)
       ? run.resume.checkpoint
       : undefined;
   const wire = from ? encodeCourtTail15(d, from.eventCount) : z.encode(courtActions15Codec, d);
   if (!s.regency15) throw new Error('Court actions require the shared RP journal');
-  if (new Set(d.events.map((e) => e.id)).size !== d.events.length)
+  const replayed = from ? d.events.slice(from.eventCount) : d.events;
+  const lastId = d.events.at(-1)?.id;
+  if (from && d.events.length === from.eventCount + 1
+      ? d.events.findIndex((e) => e.id === lastId) !== from.eventCount
+      : new Set(d.events.map((e) => e.id)).size !== d.events.length)
     throw new Error('Duplicate court/action transaction ID');
   // Structure alone is sufficient for serialization; full semantic replay is mandatory on load/execution.
   if (!scenario || !b) return;
+  if (!from) validateCouncilBase15(s);
+  const base = d.checkpoint;
+  const alreadyActive = (opening: { atEventIndex: number } | undefined) =>
+    !!opening && base?.activated.some(k => d[k] === opening);
   const cacheable = isImmutableData(s) && isImmutableData(scenario) && isImmutableData(b);
   replayCounts15[from ? 'resumed' : 'full']++;
   // A resumed shadow shares its closed Maintenance boundaries (see the checkpoint below).
-  const shadow = from ? forkCampaign15(from.shadow) : structuredClone(s),
+  const single = from && replayed.length === 1 ? replayed[0] : undefined;
+  const shadow = from
+    ? forkStep15(from.shadow, scenario, single?.request, single?.npcIntent)
+    // Both journals are rebuilt immediately from their openings and event prefixes.
+    : structuredClone({ ...s, courtActions15: undefined, regency15: undefined }) as State,
     open = d.opening;
   const oo = d.outcomeOpening;
-  const firstOutcome = d.events.findIndex((e) => ['campaign-outcome', 'continue-empire'].includes(e.request.kind) ||
+  // resumable15 proved the entire prefix and its activation indices identical.
+  // A new activation can therefore occur only in the tail. For the two one-shot
+  // systems a second activation in that tail still invalidates the journal.
+  const first = (
+    opening: { atEventIndex: number } | undefined,
+    matches: (event: CourtActionsState15['events'][number]) => boolean,
+  ) => {
+    if (alreadyActive(opening)) return 0;
+    if (from && opening && opening.atEventIndex < from.eventCount) return opening.atEventIndex;
+    const i = replayed.findIndex(matches);
+    return i < 0 ? -1 : (from?.eventCount ?? 0) + i;
+  };
+  const firstOutcome = first(oo, (e) => ['campaign-outcome', 'continue-empire'].includes(e.request.kind) ||
     (e.request.kind === 'battle-complete' && e.request.replay.version===8) ||
     (e.request.kind === 'reserve' && e.request.order.kind === 'assassinate-character'));
   if ((firstOutcome >= 0 && (!oo || oo.atEventIndex !== firstOutcome)) ||
@@ -2302,35 +2576,34 @@ function verifyCourtActions15(
     shadow.campaignOutcomes15 = structuredClone(oo.campaignOutcomes15);
   }
   const mo = d.maintenanceOpening,
-    begins = d.events
-      .map((e, i) => (e.request.kind === 'maintenance-begin' ? i : -1))
-      .filter((i) => i >= 0);
-  if ((mo && mo.atEventIndex !== begins[0]) || (!mo && begins.length))
+    begin = first(mo, (e) => e.request.kind === 'maintenance-begin');
+  if ((mo && mo.atEventIndex !== begin) || (!mo && begin >= 0))
     throw new Error('Missing Maintenance execution checkpoint');
   if (mo && !from) {
     shadow.reports = structuredClone(mo.reports);
     shadow.seasonFlow = structuredClone(mo.seasonFlow);
   }
-  if (
+  if (!base && (
     open.domainTurn.round !== 1 ||
     open.domainTurn.cursor !== 0 ||
     open.realms.some(
       (r) => hasActionBudget(scenario, { ...realm(s, r.id), ...r }) && r.actions !== 3,
     )
-  )
+  ))
     throw new Error('Invalid unused seasonal action checkpoint');
   if (!from) {
-    shadow.turn = open.seasonIndex;
+    shadow.turn = base?.seasonIndex ?? open.seasonIndex;
     shadow.rng = open.rng;
     shadow.nextId = open.nextId;
     shadow.domainTurn = structuredClone(open.domainTurn);
     shadow.provinces = structuredClone(open.provinces);
     shadow.holdings = structuredClone(open.holdings);
+    if (courtReplayMode15 !== 'full') trackReplayHoldings15(shadow.holdings);
     shadow.characters = structuredClone(open.characters);
   }
   const cp = d.commerceOpening;
   const eo = d.campaignOpening;
-  const firstCampaign = d.events.findIndex((e) => ['campaign-events', 'campaign-options', 'campaign-scene', 'adventure-enable'].includes(e.request.kind));
+  const firstCampaign = first(eo, (e) => ['campaign-events', 'campaign-options', 'campaign-scene', 'adventure-enable'].includes(e.request.kind));
   if ((firstCampaign >= 0 && (!eo || eo.atEventIndex !== firstCampaign)) || (firstCampaign < 0 && eo))
     throw Error('Missing original campaign-event execution checkpoint');
   if (eo && !from) {
@@ -2345,11 +2618,11 @@ function verifyCourtActions15(
   const mandatoryFealty = (r: CourtRequest15) =>
     ['incorporation-option', 'fealty-pledge', 'fealty-donation'].includes(r.kind) ||
     (r.kind === 'reserve' && isTitleOrder15(r.order));
-  const firstMandatory = d.events.findIndex((e) => mandatoryFealty(e.request));
+  const firstMandatory = first(fo, (e) => mandatoryFealty(e.request));
   const activation = fo && d.events[fo.atEventIndex]?.request;
   if (
     (!fo && firstMandatory >= 0) ||
-    (fo &&
+    (fo && !alreadyActive(fo) &&
       (!activation ||
         (firstMandatory >= 0 && firstMandatory < fo.atEventIndex) ||
         !(
@@ -2367,7 +2640,10 @@ function verifyCourtActions15(
     shadow.allowLandedVassalIncorporation = fo.allowLandedVassalIncorporation;
   }
   const wf = d.warfareOpening;
-  const firstWarfare = d.events.findIndex(
+  // An empty saved suffix has no first event to restore the prior chronicle.
+  if (!from && base && !d.events.length && (eo || wf))
+    shadow.log = structuredClone((eo ?? wf)!.log);
+  const firstWarfare = first(wf,
     (e) =>
       e.request.kind === 'military' ||
       e.request.kind === 'controller-military' ||
@@ -2377,7 +2653,7 @@ function verifyCourtActions15(
   if ((firstWarfare >= 0 && (!wf || wf.atEventIndex !== firstWarfare)) || (firstWarfare < 0 && wf))
     throw Error('Missing warfare execution checkpoint');
   const dp = d.diplomacyOpening;
-  const firstDiplomacy = d.events.findIndex(
+  const firstDiplomacy = first(dp,
     (e) =>
       ['incorporation-option', 'fealty-pledge', 'fealty-donation'].includes(e.request.kind) ||
       e.request.kind === 'campaign-events' ||
@@ -2395,19 +2671,20 @@ function verifyCourtActions15(
     shadow.warDeclarations = structuredClone(dp.warDeclarations);
   }
   const pp = d.politicsOpening,
-    politicalEnables = d.events
+    politicalEnables = replayed
       .map((e, i) => (e.request.kind === 'enable-politics' ? i : -1))
       .filter((i) => i >= 0);
   if (
-    (pp && (politicalEnables.length !== 1 || politicalEnables[0] !== pp.atEventIndex)) ||
-    (!pp && politicalEnables.length)
+    (pp && !from && !base && (politicalEnables.length !== 1 || politicalEnables[0] !== pp.atEventIndex)) ||
+    ((!pp || from || base) && politicalEnables.length)
   )
     throw new Error('Missing or duplicated Increment7 activation checkpoint');
   if (pp && !from) shadow.treaties = structuredClone(pp.treaties);
-  const enables = d.events
+  const enables = replayed
     .map((e, i) => (e.request.kind === 'enable-commerce' ? i : -1))
     .filter((i) => i >= 0);
-  if ((cp && (enables.length !== 1 || enables[0] !== cp.atEventIndex)) || (!cp && enables.length))
+  if ((cp && !from && !base && (enables.length !== 1 || enables[0] !== cp.atEventIndex)) ||
+      ((!cp || from || base) && enables.length))
     throw new Error('Missing or duplicated Increment6 activation checkpoint');
   if (cp && !from)
     for (const k of [
@@ -2434,16 +2711,20 @@ function verifyCourtActions15(
       else Object.assign(dest, { [k]: r[k] });
     }
   }
+  const priorCourt = single && run.resume?.parent.courtActions15;
+  const sharedEvents = priorCourt && isFrozenAppend(priorCourt.events, d.events)
+    ? priorCourt.events : undefined;
   if (from) {
     // As in a full replay, the journal's own events and checkpoints are referenced, not copied.
     const j = shadow.courtActions15!;
-    j.events = d.events.slice(0, from.eventCount);
+    j.events = sharedEvents ?? d.events.slice(0, from.eventCount);
     for (const k of courtJournalOpenings15) if (d[k] !== undefined) Object.assign(j, { [k]: d[k] });
   } else shadow.courtActions15 = {
     version: 1,
     opening: open,
     events: [],
-    state: openingProjection(open),
+    state: base ? structuredClone(base.projection) : openingProjection(open),
+    ...(base ? { checkpoint: base } : {}),
     ...(cp ? { commerceOpening: cp } : {}),
     ...(pp ? { politicsOpening: pp } : {}),
     ...(mo ? { maintenanceOpening: mo } : {}),
@@ -2453,25 +2734,33 @@ function verifyCourtActions15(
     ...(eo ? { campaignOpening: eo } : {}),
     ...(oo ? { outcomeOpening: oo } : {}),
   };
-  const expectedFinancial = new Set<string>(from?.expectedFinancial);
-  const replayed = from ? d.events.slice(from.eventCount) : d.events;
-  // Many consecutive action events share one financial prefix. Reuse its pure replay only
-  // within this validation call; a mutable view is cloned before use and no cross-load cache is
-  // trusted (see frozenResources below for the deeply frozen, in-session case).
-  // A resume continues the parent's last prefix view over the identical Regency journal prefix.
-  const resourcePrefixes = from
-    ? new Map<number, RegencyProjection15>()
-    : regencyProjectionsAt15(
-        s,
-        d.events.map((e) => e.resourceEventCount),
-      );
+  // An independently verified Regency journal has globally unique IDs. Every
+  // Court link consumes a different increasing index and matches that ID, so a
+  // new link cannot repeat any from the verified prefix. Retain the tail only.
+  // Without this proof (including diagnostics) retain and compare every link.
+  const expectedFinancial = new Set<string>(fullResources ? undefined : from?.expectedFinancial);
+  // Only the private replay shadow sees the cursor. Reducers inspect the before-event
+  // balances and emit financial requests, never writing to this journal. Advance the
+  // private projection and event list in place, freezing only a retained checkpoint
+  // or a Maintenance view (nested resource validations may then reuse its proof).
+  // The independent diagnostic path continues to copy every before-event projection.
+  const resources = s.regency15;
+  const priorResources = single && run.resume?.parent.regency15;
+  const priorPosition = fullResources && priorResources && isFrozenAppend(priorResources.events, resources.events)
+    ? verifiedRegencyProjection15(priorResources) : undefined;
+  const cursor = regencyReplayCursor15(s, from?.resourcePrefix);
+  const resourceAt = (count: number) => fullResources && count === resources.events.length
+    ? fullResources : priorPosition && count === priorResources!.events.length
+      ? priorPosition : cursor(count);
   let resourceCount = from?.resourceCount ?? 0;
-  // Court reduction never writes Regency data (applyCourtAction15 reduces on the frozen journal
-  // itself). With a deeply frozen journal each prefix view is frozen and shared with the shadow
-  // instead of copied per event; a write would throw, never alter the view.
-  const frozenResources = courtReplayMode15 !== 'full' && isImmutableData(s.regency15);
+  const frozenResources = courtReplayMode15 !== 'full' && isImmutableData(resources);
+  const checkMaintenance = maintenanceRegencyCursor15();
+  let resourceEvents: typeof resources.events = [];
+  const byRealm = new Map<string, State['realms'][number]>();
+  for (const r of shadow.realms) if (!byRealm.has(r.id)) byRealm.set(r.id, r);
   const validateFutureCoverage = (from: number, to: number) => {
-    for (const e of s.regency15!.events.slice(from, to)) {
+    for (let i = from; i < to && i < resources.events.length; i++) {
+      const e = resources.events[i]!;
       const op = e.operation;
       if (
         op.kind === 'payroll' &&
@@ -2485,7 +2774,7 @@ function verifyCourtActions15(
         throw new Error('Future payroll has no genuine parked action/season checkpoint');
     }
   };
-  let battleRevision = from ? shadow.characterEditor?.revisions.length ?? 0 : 0;
+  let battleRevision = from ? shadow.characterEditor?.revisions.length ?? 0 : base?.characterRevision ?? 0;
   for (const e of replayed) {
     if ((e.characterRevision??0)<battleRevision) throw Error('Court event precedes a battle character revision');
     shadow.characterEditor=characterEditorAtRevision(s,e.characterRevision);
@@ -2497,25 +2786,36 @@ function verifyCourtActions15(
       throw new Error('Court event season/round replay mismatch');
     if (e.resourceEventCount < resourceCount)
       throw new Error('Order resources cannot precede earlier commitments');
-    let resourcePrefix = resourcePrefixes.get(e.resourceEventCount);
-    if (!resourcePrefix) {
-      const base = from?.resourcePrefix;
-      resourcePrefix =
-        base && e.resourceEventCount >= base.eventCount
-          ? frozenResources && e.resourceEventCount === base.eventCount && isImmutableData(base.projection)
-            ? base.projection // The same prefix: its frozen view needs no copy to continue.
-            : regencyProjectionFrom15(s, base, e.resourceEventCount)
-          : regencyProjectionAt15(s, e.resourceEventCount);
-      resourcePrefixes.set(e.resourceEventCount, resourcePrefix);
+    const resourcePrefix = resourceAt(e.resourceEventCount);
+    if (!frozenResources || e.resourceEventCount === resources.events.length) {
+      resourceEvents = frozenResources ? resources.events : resources.events.slice(0, e.resourceEventCount);
+    } else if (priorPosition && e.resourceEventCount === priorResources!.events.length) {
+      resourceEvents = priorResources!.events;
+    } else if (resourceEvents.length === 0) {
+      resourceEvents = resources.events.slice(0, e.resourceEventCount);
+    } else if (resourceEvents.length < e.resourceEventCount) {
+      if (isImmutableData(resourceEvents)) resourceEvents = resourceEvents.slice();
+      while (resourceEvents.length < e.resourceEventCount)
+        resourceEvents.push(resources.events[resourceEvents.length]!);
     }
-    if (frozenResources) freezeData(resourcePrefix);
-    shadow.regency15 = {
-      ...s.regency15,
-      events: s.regency15.events.slice(0, e.resourceEventCount),
+    // The before-event view of a direct child can be its exact verified parent.
+    // Preserve that identity for nested Maintenance validation. A reconstructed
+    // projection, an imported prefix or a different opening takes the usual path.
+    if (resourcePrefix === resources.state && resourceEvents === resources.events)
+      shadow.regency15 = resources;
+    else if (
+      priorResources && priorPosition && priorResources.opening === resources.opening &&
+      resourcePrefix === priorResources.state && resourceEvents === priorResources.events
+    )
+      shadow.regency15 = priorResources;
+    else shadow.regency15 = {
+      ...resources,
+      events: resourceEvents,
       state: frozenResources ? resourcePrefix : structuredClone(resourcePrefix),
     };
     for (const a of shadow.regency15.state.accounts) {
-      const r = realm(shadow, a.realmId);
+      const r = byRealm.get(a.realmId);
+      if (!r) throw Error('Unknown domain');
       r.treasury = a.gold;
       r.regency = a.rp;
     }
@@ -2548,7 +2848,15 @@ function verifyCourtActions15(
     };
     const versions = [e.lifecycleVersion, e.strategicItemsVersion, e.militaryVersion, e.payrollVersion] as const;
     if (e.npcIntent) reduce(shadow, scenario, b, e.id, e.npcIntent, finance, ...versions);
-    reduce(shadow, scenario, b, e.id, e.request, finance, ...versions, !!e.npcIntent);
+    // Only the opening and growth-plan stages make nested resource queries.
+    // Keep their derived positions immutable, including their receipts. The
+    // cursor forks before advancing, so a later season cannot alter them.
+    if (frozenResources && (e.request.kind === 'maintenance-begin' ||
+        e.request.kind === 'maintenance-decide' || e.request.kind === 'maintenance-automatic' ||
+        e.request.kind === 'maintenance-pay'))
+      checkMaintenance(freezeData(shadow.regency15), () =>
+        reduce(shadow, scenario, b, e.id, e.request, finance, ...versions, !!e.npcIntent));
+    else reduce(shadow, scenario, b, e.id, e.request, finance, ...versions, !!e.npcIntent);
     if (e.request.kind==='battle-complete' && e.request.replay.version===8) {
       const revisions=shadow.characterEditor?.revisions??[];
       if(!equal(revisions,characterEditorAtRevision(s,revisions.length)?.revisions??[]))
@@ -2556,7 +2864,8 @@ function verifyCourtActions15(
       battleRevision=revisions.length;
     }
     resourceCount = financeIndex;
-    shadow.courtActions15!.events.push(e);
+    if (sharedEvents) shadow.courtActions15!.events = d.events;
+    else shadow.courtActions15!.events.push(e);
   }
   let checkpoint: CourtCheckpoint15 | undefined;
   if (run.capture || cacheable || (from && courtReplayMode15 === 'cross-check')) {
@@ -2575,21 +2884,27 @@ function verifyCourtActions15(
         s.courtActions15?.state.strategicItems && s.characterEditor
           ? structuredClone(detached)
           : detached,
-      expectedFinancial: new Set(expectedFinancial),
+      expectedFinancial: fullResources ? undefined : expectedFinancial,
       resourceCount,
       eventCount: d.events.length,
       ...(last
         ? {
             resourcePrefix: {
               eventCount: last.resourceEventCount,
-              projection: resourcePrefixes.get(last.resourceEventCount)!,
+              projection: frozenResources
+                ? freezeData(resourceAt(last.resourceEventCount))
+                : resourceAt(last.resourceEventCount),
             },
           }
         : {}),
     };
   }
   validateFutureCoverage(resourceCount, s.regency15.events.length);
-  for (const e of s.regency15.events) {
+  // The parent's verified, identical prefix is already covered. The expected set
+  // only gains IDs and no old link can become invalid when the tail is appended.
+  const checkedResources = from ? run.resume!.parent.regency15!.events.length : 0;
+  for (let index = checkedResources; index < s.regency15.events.length; index++) {
+    const e = s.regency15.events[index]!;
     const op = e.operation;
     const reservationId =
       'reservationId' in op ? op.reservationId : op.kind === 'reserve' ? op.reservation.id : null;
@@ -2678,7 +2993,7 @@ function verifyCourtActions15(
       const full = verifyCourtActions15(s, scenario, b, allowSeasonHandoff, { capture: true })!;
       if (
         !sameDefinedData(full.shadow, checkpoint!.shadow) ||
-        !sameData([...full.expectedFinancial], [...checkpoint!.expectedFinancial]) ||
+        !sameData([...full.expectedFinancial!], [...checkpoint!.expectedFinancial!]) ||
         full.resourceCount !== checkpoint!.resourceCount ||
         !sameData(full.resourcePrefix, checkpoint!.resourcePrefix)
       )
@@ -2700,7 +3015,7 @@ function verifyCourtActions15(
     for (const k of courtJournalOpenings15) delete journal[k];
     checkpoint = {
       ...checkpoint,
-      shadow: { ...s, regency15: undefined, courtActions15: journal } as unknown as State,
+      shadow: freezeData({ ...s, regency15: undefined, courtActions15: journal }) as unknown as State,
     };
   }
   if (cacheable && courtReplayMode15 !== 'full')
@@ -2731,6 +3046,30 @@ function sameReplayPosition15(shadow: State, s: State) {
     sameDefinedData(shadow.courtActions15!.state, s.courtActions15!.state)
   );
 }
+/** Share frozen world lists only when the reducer's writes are confined to the order
+ * ledger, the account/actor data or military movement. A slot ending the round can
+ * trigger battles, so keep its full private world. Other requests use the full fork. */
+function forkStep15(
+  s: State,
+  scenario: Scenario,
+  request?: CourtRequest15,
+  intent?: OriginalNPCIntent15,
+) {
+  const kind = request?.kind;
+  if (kind === 'military' || kind === 'controller-military' || kind === 'resolve')
+    return forkOrder15(s, request, intent?.authorization.realmId);
+  if (kind === 'end-slot' || kind === 'controller-end') {
+    const ph = s.domainTurn!;
+    const next = ph.order[ph.cursor + 1];
+    if (next && hasActionBudget(scenario, realm(s, next)))
+      return forkOrder15(s, request, intent?.authorization.realmId);
+  }
+  if (kind === 'original-npc-intent' || kind === 'reserve' || kind === 'commit' ||
+      kind === 'release' || kind === 'respond' || kind === 'npc-response' ||
+      kind === 'diplomatic-response')
+    return forkOrder15(s, request, intent?.authorization.realmId);
+  return forkCampaign15(s);
+}
 export function applyCourtAction15(
   s: State,
   scenario: Scenario,
@@ -2758,7 +3097,7 @@ export function applyCourtAction15(
   const frozenIn = isImmutableData(s) && isImmutableData(scenario) && isImmutableData(b);
   let result: State;
   try {
-    result = reduceCourtAction15(forkCampaign15(s), s, scenario, b, id, request, npcIntent);
+    result = reduceCourtAction15(forkStep15(s, scenario, request, npcIntent), s, scenario, b, id, request, npcIntent);
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     result = reduceCourtAction15(
@@ -2774,13 +3113,7 @@ export function applyCourtAction15(
     shareUnchanged15(result, s);
     freezeData(result);
   }
-  try {
-    verifyCourtActions15(result, scenario, b, false, { resume: { parent: s, checkpoint: parent } });
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    // Same verdict by definition: the complete replay from the opening shares no resumed state.
-    verifyCourtActions15(result, scenario, b, false, {});
-  }
+  verifyAfter15(result, s, scenario, b, parent);
   return result;
 }
 /** One accepted event on the private copy `n` of the validated state `s`. */
@@ -2794,38 +3127,26 @@ function reduceCourtAction15(
   npcIntent?: OriginalNPCIntent15,
 ): State {
   const d = data(n);
+  const openings = courtOpenings15(n, d.events.length);
   if ((['campaign-outcome', 'continue-empire'].includes(request.kind) ||
       (request.kind==='battle-complete' && request.replay.version===8) ||
       (request.kind === 'reserve' && request.order.kind === 'assassinate-character')) && !d.outcomeOpening)
-    d.outcomeOpening = {
-      atEventIndex: d.events.length, outcome: n.outcome, crowned: n.crowned,
-      victoryTarget: n.victoryTarget, campaignOutcomes15: structuredClone(n.campaignOutcomes15),
-    };
+    d.outcomeOpening = openings.outcomeOpening();
   if (['campaign-events', 'campaign-options', 'campaign-scene', 'adventure-enable'].includes(request.kind) && !d.campaignOpening)
-    d.campaignOpening = {
-      atEventIndex: d.events.length, eventOptions: structuredClone(n.eventOptions), difficulty: n.difficulty,
-      gorgonPlotStage: n.gorgonPlotStage, gorgonAllyRealmId: n.gorgonAllyRealmId,
-      pendingGorgonScenes: [...n.pendingGorgonScenes], lastCampaignEventTurn: n.lastCampaignEventTurn,
-      eventHistory: structuredClone(n.eventHistory), log: structuredClone(n.log),
-      surplus: n.realms.map((r) => ({ realmId: r.id, amount: r.surplusIncome })),
-    };
+    d.campaignOpening = openings.campaignOpening();
   const militaryEvent =
     request.kind === 'military' ||
     request.kind === 'controller-military' ||
     (request.kind === 'reserve' && ['declare-war', 'assassinate', 'assassinate-character'].includes(request.order.kind));
   if (militaryEvent && !d.warfareOpening)
-    d.warfareOpening = { atEventIndex: d.events.length, log: structuredClone(n.log) };
+    d.warfareOpening = openings.warfareOpening();
   const fealtyEvent =
     ['incorporation-option', 'fealty-pledge', 'fealty-donation'].includes(request.kind) ||
     (request.kind === 'reserve' &&
       (isTitleOrder15(request.order) ||
         (request.order.kind === 'diplomacy' && request.order.treaty === 'vassal')));
   if ((fealtyEvent || request.kind === 'end-slot' || request.kind === 'campaign-events') && !d.fealtyOpening)
-    d.fealtyOpening = {
-      atEventIndex: d.events.length,
-      allowLandedVassalIncorporation: n.allowLandedVassalIncorporation ?? false,
-      ...(n.ports ? { ports: structuredClone(n.ports) } : {}),
-    };
+    d.fealtyOpening = openings.fealtyOpening();
   if (
     !d.diplomacyOpening &&
     (request.kind === 'renounce-agreement' ||
@@ -2835,45 +3156,19 @@ function reduceCourtAction15(
       (request.kind === 'reserve' && request.order.kind === 'assassinate-character') ||
       (request.kind === 'reserve' && request.order.kind === 'diplomacy'))
   )
-    d.diplomacyOpening = {
-      atEventIndex: d.events.length,
-      ...(n.tributes ? { tributes: structuredClone(n.tributes) } : {}),
-      ...(n.warDeclarations ? { warDeclarations: structuredClone(n.warDeclarations) } : {}),
-    };
+    d.diplomacyOpening = openings.diplomacyOpening();
   if (request.kind === 'maintenance-begin' && !d.maintenanceOpening)
-    d.maintenanceOpening = {
-      atEventIndex: d.events.length,
-      reports: structuredClone(n.reports),
-      ...(n.seasonFlow
-        ? {
-            seasonFlow: {
-              phase: n.seasonFlow.phase,
-              transitionId: n.seasonFlow.transitionId,
-              ...(n.seasonFlow.initialCouncil === undefined
-                ? {}
-                : { initialCouncil: n.seasonFlow.initialCouncil }),
-            },
-          }
-        : {}),
-    };
+    d.maintenanceOpening = openings.maintenanceOpening();
   if (request.kind === 'enable-politics') {
     if (d.politicsOpening || n.holdings.some((h) => h.suppression15))
       throw new Error('Political state requires its original execution journal');
-    d.politicsOpening = { atEventIndex: d.events.length, treaties: structuredClone(n.treaties) };
+    d.politicsOpening = openings.politicsOpening();
   }
   if (request.kind === 'enable-commerce') {
     if (d.commerceOpening) throw new Error('Increment6 is already initialized');
     if (n.effects.some((e) => e.cast15) || n.tradeRoutes.some((r) => r.contract15))
       throw new Error('Increment6 cast/contract metadata requires its original execution journal');
-    d.commerceOpening = {
-      atEventIndex: d.events.length,
-      armies: structuredClone(n.armies),
-      effects: structuredClone(n.effects),
-      tradeRoutes: structuredClone(n.tradeRoutes),
-      ...(n.fortifications ? { fortifications: structuredClone(n.fortifications) } : {}),
-      ...(n.leyLines ? { leyLines: structuredClone(n.leyLines) } : {}),
-      ...(n.roads ? { roads: structuredClone(n.roads) } : {}),
-    };
+    d.commerceOpening = openings.commerceOpening();
   }
   if (d.events.some((e) => e.id === id) || s.regency15!.events.some((e) => e.id === id))
     throw new Error('Duplicate transaction ID');
@@ -2897,7 +3192,9 @@ function reduceCourtAction15(
   const collect: Financial = (id, request) => void finances.push({ id, request });
   if (npcIntent) reduce(n, scenario, b, id, structuredClone(npcIntent), collect, 1, 1, 1, 1);
   reduce(n, scenario, b, id, structuredClone(request), collect, 1, 1, 1, 1, !!npcIntent);
-  d.events.push(structuredClone(event));
+  const recorded = structuredClone(event);
+  if (isImmutableData(d.events)) d.events = appendFrozen(d.events, [recorded]);
+  else d.events.push(recorded);
   // `n` is already this step's private copy: the resource entries are applied to it in place.
   return finances.length ? applyRegencyBatch15(n, scenario, b, finances, true) : n;
 }
@@ -2915,7 +3212,7 @@ export function previewCourtRequest15(
     return n;
   };
   try {
-    return preview(forkCampaign15(s));
+    return preview(forkStep15(s, scenario, request));
   } catch (error) {
     if (!(error instanceof TypeError)) throw error;
     return preview(structuredClone(s));

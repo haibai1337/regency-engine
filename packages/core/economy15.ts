@@ -9,7 +9,7 @@ import { regencyCollectionQuotes15, regencyForecast15, regencyPayrollQuote15 } f
 import type { PayrollSelection15 } from './regency-state15';
 import { regencyPoints } from './quantities';
 import { domainRulesOf } from './domain-rules';
-import { freezeData, isImmutableData } from './immutable-data';
+import { findById, freezeData, frozenLookup, isImmutableData } from './immutable-data';
 import { campaignMagicIncome15 } from './campaign-magic-income15';
 import { rulerDeceased15 } from './character-lifecycle15';
 import {
@@ -76,8 +76,36 @@ export const holdingGroupKey15 = (h: Pick<Holding, 'realmId' | 'provinceId' | 't
 /** Groups of a deeply frozen holdings list, by identity: the list cannot change, so neither can
  * its groups. They are frozen as well; every caller only filters and reads them. */
 const frozenHoldingGroups15 = new WeakMap<readonly Holding[], HoldingGroup15[]>();
+/** The private shadow of a full Court replay mutates one list in place. Compare all
+ * grouping inputs (including current suppression) on every read. No session or load
+ * can reuse the shadow, and ordinary mutable callers continue to get fresh results. */
+type ReplayHolding15 = Pick<Holding, 'id' | 'sourceId' | 'provinceId' | 'realmId' | 'type' | 'level'> &
+  { active: number };
+const replayGroups15 = new WeakMap<readonly Holding[], {
+  inputs: ReplayHolding15[];
+  groups: HoldingGroup15[];
+} | null>();
+export function trackReplayHoldings15(holdings: readonly Holding[]) {
+  replayGroups15.set(holdings, null);
+}
 export function economicHoldingGroups15(holdings: readonly Holding[]): HoldingGroup15[] {
-  if (!isImmutableData(holdings)) return holdingGroups15(holdings);
+  if (!isImmutableData(holdings)) {
+    const prior = replayGroups15.get(holdings);
+    if (prior === undefined) return holdingGroups15(holdings);
+    if (prior && prior.inputs.length === holdings.length && prior.inputs.every((v, i) => {
+      const h = holdings[i]!;
+      return v.id === h.id && v.sourceId === h.sourceId && v.provinceId === h.provinceId &&
+        v.realmId === h.realmId && v.type === h.type && Object.is(v.level, h.level) &&
+        v.active === activeHoldingLevel15(h);
+    })) return prior.groups;
+    const groups = freezeData(holdingGroups15(holdings));
+    const inputs = holdings.map((h) => ({
+      id: h.id, sourceId: h.sourceId, provinceId: h.provinceId, realmId: h.realmId,
+      type: h.type, level: h.level, active: activeHoldingLevel15(h),
+    }));
+    replayGroups15.set(holdings, { inputs, groups });
+    return groups;
+  }
   let groups = frozenHoldingGroups15.get(holdings);
   if (!groups) frozenHoldingGroups15.set(holdings, (groups = freezeData(holdingGroups15(holdings))));
   return groups;
@@ -434,6 +462,56 @@ export function economicForecasts15(
   scenario: Scenario,
   options: EconomicOptions15 = {},
 ): EconomicForecast15[] {
+  return forecastRows15(state, scenario, forecastInputs15(state, scenario, options));
+}
+
+/** One synchronous decision only. The caller may advance the selector/RNG, but must
+ * discard this reader before any economic input changes. No state-keyed cache:
+ * replay also uses this reader on the private, mutable Court shadow. */
+export function npcDecisionForecast15(
+  state: Birthright15Campaign,
+  scenario: Scenario,
+  overlays: CharacterOverlays35,
+) {
+  let inputs: ReturnType<typeof forecastInputs15> | undefined;
+  const rows = new Map<string, EconomicForecast15>();
+  return (realmId: string) => {
+    if (!rows.has(realmId)) {
+      inputs ??= forecastInputs15(state, scenario, { overlays, includeRegency: false });
+      // Only tribute uses another row's result. Settle its entire graph together,
+      // preserving payer order, apportionment, transfer validation and no relay.
+      // Bilateral trade continues to inspect the whole world even for one row.
+      const requested = state.tributes?.length ? undefined : realmId;
+      for (const row of forecastRows15(state, scenario, inputs, requested))
+        rows.set(row.realmId, row);
+    }
+    const row = rows.get(realmId);
+    if (!row) throw Error(`Unknown economic domain ${realmId}`);
+    return row;
+  };
+}
+export function npcOperatingForecast15(
+  state: Birthright15Campaign,
+  scenario: Scenario,
+  overlays: CharacterOverlays35,
+  realmId: string,
+): EconomicForecast15 {
+  return npcDecisionForecast15(state, scenario, overlays)(realmId);
+}
+function holdingGroupsByRealm15(groups: readonly HoldingGroup15[]) {
+  const byRealm = new Map<string, HoldingGroup15[]>();
+  for (const group of groups) {
+    const list = byRealm.get(group.realmId);
+    if (list) list.push(group);
+    else byRealm.set(group.realmId, [group]);
+  }
+  return byRealm;
+}
+function forecastInputs15(
+  state: Birthright15Campaign,
+  scenario: Scenario,
+  options: EconomicOptions15,
+) {
   if (state.courtActions15?.state.politics && options.taxModifiers?.length)
     throw new Error('Persistent political tax modifiers cannot be replaced by forecast overrides');
   if (state.courtActions15) {
@@ -447,9 +525,8 @@ export function economicForecasts15(
     };
   }
   assertContext(state, scenario, options);
-  const seen = new Set<string>(),
-    all: EconomicForecast15[] = [];
   const groups = economicHoldingGroups15(state.holdings);
+  const groupsByRealm = frozenLookup(groups, holdingGroupsByRealm15) ?? holdingGroupsByRealm15(groups);
   // Province owners by ID, once per forecast instead of one scan per road/group and domain.
   const provinceOwners = new Map<string, Set<string>>();
   for (const p of state.provinces) {
@@ -457,8 +534,21 @@ export function economicForecasts15(
     if (owners) owners.add(p.owner);
     else provinceOwners.set(p.id, new Set([p.owner]));
   }
-  for (const realm of [...state.realms].sort((a, b) => cmp(a.id, b.id))) {
-    const def = scenario.realms.find((r) => r.id === realm.id);
+  return { options, groupsByRealm, provinceOwners };
+}
+function forecastRows15(
+  state: Birthright15Campaign,
+  scenario: Scenario,
+  { options, groupsByRealm, provinceOwners }: ReturnType<typeof forecastInputs15>,
+  onlyRealm?: string,
+): EconomicForecast15[] {
+  const seen = new Set<string>(),
+    all: EconomicForecast15[] = [];
+  const realms = onlyRealm === undefined
+    ? [...state.realms].sort((a, b) => cmp(a.id, b.id))
+    : state.realms.filter((r) => r.id === onlyRealm);
+  for (const realm of realms) {
+    const def = findById(scenario.realms, realm.id);
     if (!def) throw new Error(`Unknown forecast realm ${realm.id}`);
     const accounting = economicAccountKind15(realm, scenario, state);
     const lines: EconomicLine15[] = [],
@@ -568,7 +658,7 @@ export function economicForecasts15(
                 : 'No current taxable entitlement',
         );
       }
-    for (const g of groups.filter((g) => g.realmId === realm.id)) {
+    for (const g of groupsByRealm.get(realm.id) ?? []) {
       if (!provinceOwners.has(g.provinceId))
         throw new Error('Holding group requires an existing province');
       const assets = g.records.map((r) => r.id),
@@ -672,7 +762,7 @@ export function economicForecasts15(
     const waived = npcPayrollExempt(state, scenario, realm.id);
     for (const army of state.armies.filter((a) => a.realmId === realm.id))
       for (const unit of army.units) {
-        const profile = scenario.units.find((p) => p.id === unit.type),
+        const profile = findById(scenario.units, unit.type),
           sourceIds = [unit.sourceId ?? unit.id, unit.type];
         if (!profile) {
           line(

@@ -709,10 +709,6 @@
 }
 .sierra15 .sierra-hold .sierra-court-options p { margin: 8px 0; font-size: 16px; }
 .sierra15 .sierra-hold .sierra-court-options h4 { color: #642018; font: bold 18px Georgia, serif; margin: 7px 0; }
-.sierra15 .sierra-hold .modal-body > button, .sierra15 .sierra-delegate .modal-body>button {
-  background:var(--hd-scroll) center/100% 100%; color:#371c0d;
-  font:bold 16px Georgia; padding:10px 24px;min-height:44px;margin-right:10px;
-}
 .app:has(.sierra15 .br15-inspector) .autoplay-idle {left:calc(24vw + 16px);right:auto; bottom:78px}
 @media (max-height: 752px) {
   .app[data-display='window'] .sierra15 .sierra-caption {display:none}

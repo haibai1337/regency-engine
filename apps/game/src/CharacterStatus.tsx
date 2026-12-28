@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { HDControls15 } from './StrategicArt';
 import { Modal } from './Modal';
 import { CharacterPortrait } from './CharacterPortrait';
 import { assetUrl, type OriginalAssets } from './original-assets';
@@ -145,6 +146,7 @@ export function CharacterStatus({
   onClose: () => void;
   onInventory: () => void;
 }) {
+  const hd = useContext(HDControls15);
   const [art, setArt] = useState<StatusArt>();
   const [error, setError] = useState('');
   const [action, setAction] = useState<StatusAction>('stand');
@@ -225,6 +227,23 @@ export function CharacterStatus({
       '--status-normal': `url("${assetUrl(pack, `UI/${stem}A.PCX`)}")`,
       '--status-active': `url("${assetUrl(pack, `UI/${stem}${active ? 'B' : 'A'}.PCX`)}")`,
     }) as CSSProperties;
+  const buttonText = (label: string, color = 1) => {
+    if (hd) return <span className="character-button-label">{label}</span>;
+    if (!art) return label;
+    return (
+      <SierraText
+        art={art}
+        text={label}
+        selector={3}
+        color={color}
+        x={42}
+        y={8}
+        align="center"
+        spaceWidth={84}
+        spaceHeight={28}
+      />
+    );
+  };
   return (
     <Modal
       title={`Character Status — ${model.name}`}
@@ -317,21 +336,7 @@ export function CharacterStatus({
             title="Play character animations (M)"
             aria-label="Move — play character animations"
           >
-            {art ? (
-              <SierraText
-                art={art}
-                text="Move"
-                selector={3}
-                color={1}
-                x={42}
-                y={8}
-                align="center"
-                spaceWidth={84}
-                spaceHeight={28}
-              />
-            ) : (
-              'Move'
-            )}
+            {buttonText('Move')}
           </button>
           <button
             className={`status-original-button status-inventory ${model.own ? '' : 'foreign-inventory'}`}
@@ -343,21 +348,7 @@ export function CharacterStatus({
             aria-label="Inventory"
             title={model.inventory.reason}
           >
-            {art ? (
-              <SierraText
-                art={art}
-                text="Inventory"
-                selector={3}
-                color={model.own ? 1 : 16}
-                x={42}
-                y={8}
-                align="center"
-                spaceWidth={84}
-                spaceHeight={28}
-              />
-            ) : (
-              'Inventory'
-            )}
+            {buttonText('Inventory', model.own ? 1 : 16)}
           </button>
           <button
             className="status-original-button status-done"
@@ -366,21 +357,7 @@ export function CharacterStatus({
             title="Done (D / Escape)"
             aria-label="Done"
           >
-            {art ? (
-              <SierraText
-                art={art}
-                text="Done"
-                selector={3}
-                color={1}
-                x={42}
-                y={8}
-                align="center"
-                spaceWidth={84}
-                spaceHeight={28}
-              />
-            ) : (
-              'Done'
-            )}
+            {buttonText('Done')}
           </button>
         </div>
         <div className="status-caption">

@@ -7,10 +7,12 @@ import {
   playerCommandRealm15,
   characterActor35,
   characterEdit,
+  courtEventCount15,
   courtQuote15,
   formatGold,
   formatRegency,
   playerAuthorization15,
+  responseAuthorization15,
   regencyPoints,
   sacrificeQuote15,
   rulingRegent,
@@ -436,7 +438,7 @@ export function Orders15(
   const confirmQuote = () => {
     if (!quoted || !quoted.quote.funded || busy || submitting.current) return;
     submitting.current = true;
-    const orderId = `player-order-${s.turn}-${s.courtActions15!.events.length}`;
+    const orderId = `player-order-${s.turn}-${courtEventCount15(s)}`;
     setWatched(orderId);
     props.onConfirmed(orderId);
     void issue({ type: 'Court15', request: { kind: 'reserve', orderId, authorization, order: quoted.order } })
@@ -536,7 +538,7 @@ export function Orders15(
                     send({
                       kind: 'respond',
                       orderId: pending.id,
-                      authorization,
+                      authorization: responseAuthorization15(s, sc, b, pending, authorization),
                       side: responseSide,
                       holdingIds: isStrategicUI15(pending.order.kind) ? [] : targets,
                       bid: points(),
@@ -551,7 +553,7 @@ export function Orders15(
                   send({
                     kind: 'respond',
                     orderId: pending.id,
-                    authorization,
+                    authorization: responseAuthorization15(s, sc, b, pending, authorization),
                     side: 'support',
                     holdingIds: [],
                     bid: regencyPoints(0n),

@@ -36,7 +36,8 @@ export function autoplayCommand(s: Campaign, sc: Scenario, paidActions = false):
   else {
     // Same bounded free-order allowance as the existing legacy scheduler, not a turn cap.
     let free = 0;
-    for (const h of [...s.history].reverse()) {
+    for (let i = s.history.length - 1; i >= 0; i--) {
+      const h = s.history[i]!;
       if (h.turn !== s.turn) break;
       if (h.actor !== actor) continue;
       if (h.command.type === 'AutoplayStep' || (paidActions && h.command.type === 'SetRealmControl')) continue;

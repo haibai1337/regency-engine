@@ -4,25 +4,25 @@ import type { CourtRequest15 } from './court-actions-state15';
 import type { CharacterOverlays35 } from './character-sheets';
 import {
   planStrategicNPC15,
+  strategicDecision15,
   npcAuthorization15,
   planMonsterAcquisition15,
-  npcCashForecasts15,
-  npcCashForecast15,
 } from './strategic-ai15';
 import { randomInt } from './random';
 import { allied, mayInvade } from './warfare';
 import { diplomaticReaction } from './diplomacy';
-import { relation } from './selectors';
-import type { EconomicForecast15 } from './economy15';
+import { relationsFor } from './selectors';
+import { npcDecisionForecast15, type EconomicForecast15 } from './economy15';
 import { playerControls } from './fealty';
 import { sha256Text } from './overlay-fingerprint';
-import { isImmutableData } from './immutable-data';
+import { findById, frozenLookup, isImmutableData } from './immutable-data';
 import { controllerSlot15, planSpecialController15 } from './warfare15';
 
 export const ORIGINAL_AI_ATTEMPTS15 = 50; // Two 25-attempt modes, then a bounded HD pass.
+type OriginalMode15 = NonNullable<Scenario['originalStrategicAI']>['modes'][number];
 /** Versioned HD correction; recovered tables and their fingerprint are never changed. */
 export function originalNPCModeEntries15(
-  mode: NonNullable<Scenario['originalStrategicAI']>['modes'][number],
+  mode: OriginalMode15,
   version: 1 | 2 = 1,
 ) {
   if (version === 1 || ![34, 37].includes(mode.id)) return mode.entries;
@@ -44,6 +44,15 @@ export function originalNPCModeEntries15(
     return { ...entry, cutoff };
   });
 }
+// Keep one entry per legal die face in numeric order. Cutoffs need not increase,
+// so the first match, not a difference of adjacent cutoffs, defines the weight.
+function legalFaces15(mode: OriginalMode15, version: 1 | 2) {
+  const entries = originalNPCModeEntries15(mode, version);
+  return Array.from({ length: 100 }, (_, roll) => entries.findIndex((e) => roll <= e.cutoff))
+    .filter((index) => index >= 0);
+}
+const originalFaces15 = (mode: OriginalMode15) => legalFaces15(mode, 1);
+const correctedFaces15 = (mode: OriginalMode15) => legalFaces15(mode, 2);
 const verifiedCorpora = new WeakSet<object>();
 function verifyCorpus(corpus: NonNullable<Scenario['originalStrategicAI']>) {
   if (isImmutableData(corpus) && verifiedCorpora.has(corpus)) return;
@@ -59,7 +68,7 @@ function verifyCorpus(corpus: NonNullable<Scenario['originalStrategicAI']>) {
   if (isImmutableData(corpus)) verifiedCorpora.add(corpus);
 }
 export function originalNPCProfile15(sc: Scenario, actor: string) {
-  const index = sc.realms.find((r) => r.id === actor)?.original?.index;
+  const index = findById(sc.realms, actor)?.original?.index;
   return sc.originalStrategicAI?.realms.find((r) => r.index === index && r.index > 0);
 }
 function weightedMode(s: State, choices: { mode: number; weight: number }[]) {
@@ -70,42 +79,40 @@ function weightedMode(s: State, choices: { mode: number; weight: number }[]) {
   }
   throw Error('Invalid original AI mode weights');
 }
+type CashReader15 = (realmId: string) => EconomicForecast15 | undefined;
+function triggerTargets15(sc: Scenario) {
+  return sc.realms
+    .filter((r) => Number(r.original?.index) > 0 && Number(r.original?.index) < 35)
+    .sort((a, b) => Number(a.original!.index) - Number(b.original!.index));
+}
 function triggeredMode(
   s: State,
   sc: Scenario,
   actor: string,
   b: CharacterOverlays35,
-  forecasts?: () => readonly EconomicForecast15[],
+  budget: CashReader15 = npcDecisionForecast15(s, sc, b),
 ) {
   const profile = originalNPCProfile15(sc, actor)!;
   const owned = s.provinces.filter((p) => p.owner === actor);
+  const ownIds = new Set(owned.map((p) => p.id));
   const defs = new Map(sc.provinces.map((p) => [p.id, p]));
-  const bordering = (realmId: string) =>
-    owned.some((p) =>
-      defs
-        .get(p.id)!
-        .adjacent.some((id) => s.provinces.some((q) => q.id === id && q.owner === realmId)),
-    );
-  let budgets: Map<string, bigint> | undefined;
-  const income = (id: string) => {
-    budgets ??= new Map(
-      (forecasts ? forecasts() : npcCashForecasts15(s, sc, b)).map((r) => [
-        r.realmId,
-        r.result?.netOperating ?? 0n,
-      ]),
-    );
-    return budgets.get(id) ?? 0n;
+  let neighbours: Set<string> | undefined;
+  const bordering = (realmId: string) => {
+    if (!neighbours) {
+      const adjacent = new Set(owned.flatMap((p) => defs.get(p.id)!.adjacent));
+      neighbours = new Set(s.provinces.filter((p) => adjacent.has(p.id)).map((p) => p.owner));
+    }
+    return neighbours.has(realmId);
   };
-  const targets = sc.realms
-    .filter((r) => Number(r.original?.index) > 0 && Number(r.original?.index) < 35)
-    .sort((a, b) => Number(a.original!.index) - Number(b.original!.index));
+  const income = (id: string) => budget(id)?.result?.netOperating ?? 0n;
+  const targets = frozenLookup(sc, triggerTargets15) ?? triggerTargets15(sc);
+  let treaties: ReadonlyMap<string, State['treaties'][number]> | undefined;
   for (const [ordinal, trigger] of profile.triggers.entries())
     for (const def of targets) {
       const target = def.id,
-        active = s.realms.find((r) => r.id === target);
+        active = findById(s.realms, target);
       if (!active || active.eliminated || active.controller === 'passive') continue;
-      const mask = trigger.tests,
-        t = relation(s, actor, target);
+      const mask = trigger.tests;
       let actualTarget = target;
       const test = (bit: number, condition: () => boolean) => !(mask & (1 << bit)) || condition();
       if (
@@ -113,15 +120,19 @@ function triggeredMode(
           0,
           () =>
             !allied(s, actor, target) &&
-            s.armies.some((a) => a.realmId === target && owned.some((p) => p.id === a.provinceId)),
+            s.armies.some((a) => a.realmId === target && ownIds.has(a.provinceId)),
         ) ||
-        !test(1, () => !!t && !!(t.a === actor ? t.grievanceA : t.grievanceB)) ||
+        !test(1, () => {
+          treaties ??= relationsFor(s.treaties, actor);
+          const t = treaties.get(target);
+          return !!t && !!(t.a === actor ? t.grievanceA : t.grievanceB);
+        }) ||
         !test(3, () => bordering(target)) ||
         !test(2, () =>
           s.provinces.some(
             (p) =>
               p.owner === target &&
-              defs.get(p.id)!.adjacent.some((id) => owned.some((q) => q.id === id)) &&
+              defs.get(p.id)!.adjacent.some((id) => ownIds.has(id)) &&
               s.armies
                 .filter((a) => a.realmId === target && a.provinceId === p.id)
                 .reduce((n, a) => n + a.units.length, 0) > 5,
@@ -141,7 +152,7 @@ function triggeredMode(
           s.provinces.some(
             (p) =>
               p.owner === target &&
-              defs.get(p.id)!.adjacent.some((id) => owned.some((q) => q.id === id)) &&
+              defs.get(p.id)!.adjacent.some((id) => ownIds.has(id)) &&
               !s.armies.some((a) => a.realmId === target && a.provinceId === p.id),
           ),
         ) ||
@@ -174,7 +185,7 @@ export function advanceOriginalNPCIntent15(
   selectorVersion: 1 | 2 = 1,
   delegatePlayer = false,
   /** The cash forecasts of a state holding the same data as `s` apart from RNG/selector rows. */
-  forecasts?: () => readonly EconomicForecast15[],
+  forecasts?: (() => readonly EconomicForecast15[]) | { budget: CashReader15 },
 ) {
   const corpus = sc.originalStrategicAI,
     profile = originalNPCProfile15(sc, actor),
@@ -214,7 +225,10 @@ export function advanceOriginalNPCIntent15(
     row.passedOnce = false;
     if (row.mode >= corpus.modes.length || randomInt(s, 0, 99) < profile.fickleness)
       row.mode = weightedMode(s, profile.modeChoices);
-    const trigger = triggeredMode(s, sc, actor, b, forecasts);
+    let rows: Map<string, EconomicForecast15> | undefined;
+    const trigger = triggeredMode(s, sc, actor, b, typeof forecasts === 'function'
+      ? (id) => (rows ??= new Map(forecasts().map((r) => [r.realmId, r]))).get(id)
+      : forecasts?.budget);
     if (trigger) {
       row.mode = trigger.mode;
       row.target = trigger.target;
@@ -234,11 +248,9 @@ export function advanceOriginalNPCIntent15(
       row.target = null;
     }
     const mode = corpus.modes[row.mode]!;
-    const entries = originalNPCModeEntries15(mode, selectorVersion);
-    // Preserve the first-match meaning of all 100 rolls, including nonmonotone source cutoffs.
-    const rolls = Array.from({ length: 100 }, (_, roll) =>
-      entries.findIndex((e) => roll <= e.cutoff),
-    ).filter((index) => index >= 0 && !row!.tried.includes(index));
+    const build = selectorVersion === 1 ? originalFaces15 : correctedFaces15;
+    const faces = frozenLookup(mode, build) ?? build(mode);
+    const rolls = row.tried.length ? faces.filter((index) => !row!.tried.includes(index)) : faces;
     if (!rolls.length) {
       row.selected = 81;
       row.index = null;
@@ -272,6 +284,9 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
     throw Error('The player or Maintenance owns this checkpoint');
   const monster = planMonsterAcquisition15(s, sc, undefined, delegatePlayer);
   if (monster) return monster;
+  // All attempts and the existing choice read the same economic snapshot. The
+  // shadow below changes only the selector and RNG, neither of which sets prices.
+  const decision = strategicDecision15(s, sc, b);
   const row = cp.originalAI?.realms.find((r) => r.realmId === actor);
   const targetFor = (intent: NonNullable<typeof row>) =>
     intent.target ??
@@ -284,31 +299,29 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
       ? intent.oldEnemy
       : undefined);
   if (row?.season === s.turn && row.round === s.domainTurn!.round && row.selected !== null) {
-    const plan = planStrategicNPC15(s, sc, b, row.selected, targetFor(row), undefined, delegatePlayer);
+    const plan = planStrategicNPC15(s, sc, b, row.selected, targetFor(row), decision, delegatePlayer);
     if (plan.kind !== 'end-slot' || row.selected === 81) return plan;
   }
-  // The selector writes only its RNG position and its own rows, and planning only reads: the
-  // shadow copies exactly those two and shares everything else with `s`.
+  // Only the active selector row, its tried list and the RNG change while probing.
+  // A new actor can append a row, so the list itself also belongs to this shadow.
+  const originalAI = cp.originalAI && {
+    ...cp.originalAI,
+    realms: cp.originalAI.realms.map((r) => r === row ? { ...r, tried: [...r.tried] } : r),
+  };
   const shadow: State = {
     ...s,
     courtActions15: {
       ...s.courtActions15!,
-      state: { ...cp, ...(cp.originalAI ? { originalAI: structuredClone(cp.originalAI) } : {}) },
+      state: { ...cp, ...(originalAI ? { originalAI } : {}) },
     },
   };
-  // The shadow differs from `s` only in selector RNG/intent, which no forecast reads: the
-  // selector's income tests and the planner share the one forecast of `s`.
-  let cash: readonly EconomicForecast15[] | undefined;
-  const forecasts = () => (cash ??= npcCashForecasts15(s, sc, b));
-  let budget: EconomicForecast15 | undefined;
-  const economy = () => (budget ??= npcCashForecast15(forecasts(), actor));
   // Unavailable actions are explored without committing money, units or action opportunities.
   let attempts = 0;
   while (++attempts <= ORIGINAL_AI_ATTEMPTS15) {
-    const intent = advanceOriginalNPCIntent15(shadow, sc, b, actor, 1, 2, delegatePlayer, forecasts);
+    const intent = advanceOriginalNPCIntent15(shadow, sc, b, actor, 1, 2, delegatePlayer, decision);
     if (
       intent.selected === 81 ||
-      planStrategicNPC15(shadow, sc, b, intent.selected!, targetFor(intent), economy, delegatePlayer).kind !==
+      planStrategicNPC15(shadow, sc, b, intent.selected!, targetFor(intent), decision, delegatePlayer).kind !==
         'end-slot'
     )
       break;

@@ -1,5 +1,6 @@
 import { STRATEGIC_ITEMS15, type CourtRequest15 } from '../../../packages/core';
-import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { HDControls15 } from './StrategicArt';
 import { Modal } from './Modal';
 import { SierraParagraph, SierraText } from './SierraText';
 import { assetUrl, type OriginalAssets } from './original-assets';
@@ -42,6 +43,7 @@ export function CharacterInventory({
   initialCategory?: InventoryCategory;
   onItemOperation?: (instanceId: string, operation: Extract<CourtRequest15,{kind:'strategic-item'}>['operation']) => Promise<boolean>;
 }) {
+  const hd = useContext(HDControls15);
   const [loaded, setLoaded] = useState<InventoryArt>();
   const [error, setError] = useState('');
   const [category, setCategory] = useState<InventoryCategory>(initialCategory);
@@ -131,8 +133,9 @@ export function CharacterInventory({
         {...options}
       />
     );
-  const buttonText = (label: string, width: number, height: number, color: number, selector = 2) =>
-    art && (
+  const buttonText = (label: string, width: number, height: number, color: number, selector = 2) => {
+    if (hd) return <span className="character-button-label">{label}</span>;
+    return art && (
       <SierraText
         art={art}
         text={label}
@@ -145,6 +148,7 @@ export function CharacterInventory({
         align="center"
       />
     );
+  };
   const switchCategory = (next: InventoryCategory) => {
     if (next === category) return;
     setCategoryViews((views) => ({ ...views, [category]: { first, selectedId } }));

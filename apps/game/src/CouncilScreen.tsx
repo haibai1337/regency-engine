@@ -255,7 +255,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
     title,
     identity,
     summary,
-    source: 'HD-derived campaign data · not original report text',
+    source: 'Royal archives · Current domain records',
     sections: [],
   });
   const section = (
@@ -266,8 +266,8 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
   const tooEarly = (title: string, identity: string): ReportContent => ({
     title,
     identity,
-    summary: `The original detailed ${title.toLowerCase()} report is not available until Domain Turn 2.`,
-    source: 'Original availability condition preserved',
+    summary: `${realmName(scenario, realmId)} · ${season(state.turn)}`,
+    source: 'Royal archives',
     sections: [],
     unavailable: 'This detailed report begins after the first domain turn.',
   });
@@ -339,6 +339,10 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       const spellIds = realm?.knownSpells ?? [];
       const effects = state.effects.filter((effect) => effect.realmId === realmId);
       const lines = (state.leyLines ?? []).filter((line) => line.realmId === realmId);
+      const sourceName = (id: string) => {
+        const source = state.holdings.find(h => h.id === id);
+        return source ? provinceName(scenario, source.provinceId) : 'Unknown source';
+      };
       return {
         ...active(
           'The Wizard’s Memoranda',
@@ -365,7 +369,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
           section(
             'Ley lines',
             lines.map((line) => ({
-              label: `${line.fromHoldingId} → ${line.toHoldingId}`,
+              label: `${sourceName(line.fromHoldingId)} → ${sourceName(line.toHoldingId)}`,
               value: line.status ?? 'Recorded',
             })),
             'No ley lines are recorded for this realm.',
@@ -383,12 +387,8 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       const report = active(
         title,
         identity,
-        id === 'advisor-spymaster'
-          ? `${realmName(scenario, realmId)} · ${season(state.turn)} · no agent intelligence is modeled`
-          : `${realmName(scenario, realmId)} · ${season(state.turn)}`,
+        `${realmName(scenario, realmId)} · ${season(state.turn)}`,
       );
-      if (id === 'advisor-spymaster')
-        report.source = 'HD-derived treaty status; spy and agent intelligence is not modeled';
       report.sections = [
         section(
           'Treaties involving this realm',
@@ -437,7 +437,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       return {
         ...active(
           'War Report',
-          'Military record · HD-derived',
+          'Military record',
           `${realmName(scenario, realmId)} · ${season(state.turn)}`,
         ),
         sections: [
@@ -483,7 +483,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       return {
         ...active(
           'Loyalty',
-          'Provincial loyalty · HD-derived',
+          'Provincial loyalty',
           `${realmName(scenario, realmId)} · ${season(state.turn)}`,
         ),
         sections: [
@@ -502,7 +502,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       return {
         ...active(
           'Troop Report',
-          'Army inventory · HD-derived',
+          'Army inventory',
           `${realmName(scenario, realmId)} · ${season(state.turn)}`,
         ),
         sections: [
@@ -527,7 +527,7 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
       return {
         ...active(
           'Investiture',
-          'Occupation and investiture preparation · HD-derived',
+          'Occupation and investiture preparation',
           `${realmName(scenario, realmId)} · ${season(state.turn)}`,
         ),
         sections: [
@@ -573,7 +573,7 @@ export function CouncilScreen({
   const voiceStop = useRef<(() => void) | undefined>(undefined);
   const background = assetUrl(pack, art.background);
   const buttonArtwork = assetUrl(pack, 'UI/SCRLBTN0.PCX');
-  const doneButton = assetUrl(pack, 'UI/SCRLBTN5.PCX');
+  const doneButton = isBirthright15Campaign(state) ? undefined : assetUrl(pack, 'UI/SCRLBTN5.PCX');
   const reportParchment = assetUrl(pack, 'UI/REPORT1.PCX');
   const loyaltyParchment = assetUrl(pack, 'UI/REPORT2.PCX');
   const stage = useRef<HTMLDivElement>(null);
@@ -581,13 +581,32 @@ export function CouncilScreen({
   const lastReportButton = useRef<ReportId | null>(null);
   const [view, setView] = useState<CouncilView>({ kind: 'hub' });
   onDoneRef.current = onDone;
-  const report =
-    view.kind === 'report'
-      ? isBirthright15Campaign(snapshot) || view.id.startsWith('advisor-')
-        ? recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex)
-        : contentForReport(view.id, snapshot, scenario)
-      : undefined;
+  const report = (() => {
+    if (view.kind !== 'report') return;
+    if (isBirthright15Campaign(snapshot))
+      return recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
+    const current = contentForReport(view.id, snapshot, scenario);
+    if (!view.id.startsWith('advisor-')) return current;
+    // Keep the original briefing and voice. The ledger underneath reflects the
+    // controlled Legacy domain, including reports reopened after collecting tax.
+    const briefing = recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
+    return {
+      ...briefing,
+      source: briefing.paragraphs?.length
+        ? 'Royal briefing · Current figures below'
+        : current.source,
+      unavailable: recovery ? undefined : briefing.unavailable,
+      sections: current.sections,
+    };
+  })();
   const loyaltyView = view.kind === 'report' && view.id === 'loyalty';
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll: true});
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -818,8 +837,9 @@ export function CouncilScreen({
             Done
           </button>
           <p className="original-council-disclaimer">
-            {recoveryError ||
-              'Original Sierra realm briefings · seasonal reports use the campaign record'}
+            {recoveryError || (isBirthright15Campaign(snapshot)
+              ? 'Original Sierra realm briefings · seasonal reports use the campaign record'
+              : realmName(scenario, snapshot.playerRealm) + ' · ' + season(snapshot.turn))}
           </p>
         </div>
         {report && (
@@ -832,13 +852,13 @@ export function CouncilScreen({
             <div
               className="council-report-parchment"
               style={{
-                backgroundImage:
+                '--report-paper':
                   loyaltyView && loyaltyParchment
                     ? `url("${loyaltyParchment}")`
                     : reportParchment
                       ? `url("${reportParchment}")`
                       : undefined,
-              }}
+              } as CSSProperties}
             >
               <div className="council-report-content">
                 <header className="council-report-heading">

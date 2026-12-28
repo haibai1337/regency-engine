@@ -207,6 +207,16 @@ export const regencyState15Codec = z.strictObject({
     accounts: z.array(account),
     bloodlines: z.array(z.strictObject({ characterId: id, originalScore: rp })),
     rulers: z.array(ruler),
+    // At a later Council the opening already includes the preceding season's
+    // closing balances. Receipts here are history, never operations to apply.
+    checkpoint: z.strictObject({
+      closedSeason: season,
+      eventOffset: count,
+      receiptOffset: count,
+      bloodlines: z.array(bloodline),
+      reservations: z.array(regencyReservation15Codec),
+      receipts: z.array(receipt),
+    }).optional(),
   }),
   events: z.array(event),
   state: regencyProjection15Codec,

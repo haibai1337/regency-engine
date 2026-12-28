@@ -115,3 +115,17 @@ export const autoResolve: BattleResolver = {
     };
   },
 };
+// The built-in strength calculation is synchronous and read-only. In particular
+// it never needs a copy of the complete Court and Regency journals. Keep custom
+// resolvers isolated even if the public autoResolve method was replaced.
+const builtInResolution = autoResolve.resolve;
+export function resolveBattle(battle: BattleResolver, request: BattleRequest) {
+  if (battle === autoResolve && battle.resolve === builtInResolution)
+    return builtInResolution(request);
+  return battle.resolve({
+    ...request,
+    attacker: structuredClone(request.attacker),
+    defenders: structuredClone(request.defenders),
+    state: structuredClone(request.state),
+  });
+}

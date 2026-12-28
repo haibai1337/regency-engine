@@ -8,7 +8,7 @@ import { domainRulesOf } from './domain-rules';
 import { rulingRegent } from './regents';
 import { rulerDeceased15, characterSucceeded15, characterHired15 } from './character-lifecycle15';
 import { canonicalOverlayEqual } from './overlay-fingerprint';
-import { freezeData, isImmutableData, sameData } from './immutable-data';
+import { appendFrozen, freezeData, isFrozenAppend, isImmutableData, sameData } from './immutable-data';
 import { encodeRegencyProjection15, forkCampaign15 } from './journal-sharing15';
 import { activeHoldingLevel15 } from './holding-status15';
 import {
@@ -93,6 +93,22 @@ function rulers(state: Birthright15Campaign, scenario: Scenario) {
     });
 }
 function initialProjection(data: Omit<RegencyState15, 'state'>): RegencyProjection15 {
+  const saved = data.opening.checkpoint;
+  if (saved) {
+    if (saved.closedSeason !== data.startedSeason - 1)
+      throw Error('Regency checkpoint does not precede the opening Council');
+    // Keep the baseline independent from all subsequent writes, including
+    // commitment of a reservation that predates the retained event suffix.
+    return structuredClone({
+      accounts: data.opening.accounts,
+      rulers: data.opening.rulers,
+      bloodlines: saved.bloodlines,
+      reservations: saved.reservations,
+      receipts: saved.receipts,
+      lastClosedSeason: saved.closedSeason,
+      boundary: null,
+    });
+  }
   return {
     accounts: structuredClone(data.opening.accounts),
     rulers: structuredClone(data.opening.rulers),
@@ -243,6 +259,7 @@ function collectionQuote(
   state: Birthright15Campaign,
   scenario: Scenario,
   realmId: string,
+  activeRulers: ReadonlyMap<string, number>,
   bundle?: CharacterOverlays35,
 ): CollectionQuote15 {
   const realm = state.realms.find((r) => r.id === realmId);
@@ -277,11 +294,7 @@ function collectionQuote(
       ids[h.type].push(h.id);
     }
   const sheet = id && bundle?.characters ? character35(bundle.characters, id, state) : null;
-  const duplicate =
-    id &&
-    state.realms.filter(
-      (r) => ordinary(state, scenario, r.id) && rulingRegent(scenario, r.id, state)?.id === id,
-    ).length > 1;
+  const duplicate = id && (activeRulers.get(id) ?? 0) > 1;
   const actor = id && bundle ? characterActor35(bundle, scenario, state, realmId, id) : null;
   const active = ordinary(state, scenario, realmId),
     reviewed = !!sheet && casting35(sheet).approved && !!actor?.eligible && !duplicate;
@@ -377,9 +390,15 @@ export function regencyCollectionQuotes15(
   )
     throw new Error('RP qualification requires an accepted reviewed overlay release');
   if (state.regency15) validateRegencyState15(state, scenario, false, bundle);
+  const activeRulers = new Map<string, number>();
+  for (const r of state.realms) {
+    if (!ordinary(state, scenario, r.id)) continue;
+    const id = rulingRegent(scenario, r.id, state)?.id;
+    if (id) activeRulers.set(id, (activeRulers.get(id) ?? 0) + 1);
+  }
   return [...state.realms]
     .sort((a, b) => compare(a.id, b.id))
-    .map((r) => collectionQuote(state, scenario, r.id, bundle));
+    .map((r) => collectionQuote(state, scenario, r.id, activeRulers, bundle));
 }
 export function regencyCollectionQuote15(
   state: Birthright15Campaign,
@@ -670,6 +689,122 @@ export function initializeRegency15(
   return next;
 }
 
+/** Rebase a verified journal at Council, before any new-season transaction.
+ * The Court owner validates its full journal before replacing both openings
+ * together. In particular all historical cross-journal links still exist for
+ * the first validation below. Never keep a reference to the discarded prefix. */
+export function checkpointRegency15(
+  state: Birthright15Campaign,
+  scenario: Scenario,
+  bundle: CharacterOverlays35,
+): RegencyState15 {
+  require15(state, scenario);
+  validateCharacterOverlays35(bundle, scenario, state.domainRules.overlays);
+  const prior = state.regency15;
+  if (!prior || state.seasonFlow?.phase !== 'council' || state.turn < 2 ||
+      prior.state.boundary || prior.state.lastClosedSeason !== state.turn - 1 ||
+      prior.startedSeason >= state.turn || (prior.events.at(-1)?.seasonIndex ?? 0) >= state.turn)
+    throw Error('Regency checkpoint requires a newly reached Council after financial closure');
+  validateRegencyState15(state, scenario, false, bundle);
+  const { accounts, rulers, bloodlines, lastClosedSeason: closedSeason } = prior.state;
+  const receipts = prior.state.receipts.filter((r) => r.seasonIndex === closedSeason);
+  const recent = new Set(receipts.map((r) => r.reservationId));
+  // A payment just made can have been booked several seasons ago. Keep
+  // its source alongside the receipt, as well as every outstanding hold.
+  const reservations = prior.state.reservations.filter((r) =>
+    r.status === 'reserved' || r.status === 'committed' ||
+    r.seasonIndex === closedSeason || recent.has(r.id));
+  const base: Omit<RegencyState15, 'state'> = {
+    version: 1,
+    startedSeason: state.turn,
+    opening: structuredClone({
+      accounts, rulers, bloodlines: prior.opening.bloodlines,
+      checkpoint: {
+        closedSeason,
+        eventOffset: (prior.opening.checkpoint?.eventOffset ?? 0) + prior.events.length,
+        receiptOffset: (prior.opening.checkpoint?.receiptOffset ?? 0) +
+          prior.state.receipts.length - receipts.length,
+        bloodlines, reservations, receipts,
+      },
+    }),
+    events: [],
+  };
+  const next = { ...base, state: initialProjection(base) };
+  if (isImmutableData(state)) freezeData(next);
+  validateRegencyState15({ ...state, regency15: next }, scenario, false, bundle);
+  return next;
+}
+
+/** These rows precede the retained events, so the ordinary event fold cannot
+ * establish their internal consistency. Check them before using a new opening. */
+function validateCheckpoint15(data: RegencyState15) {
+  const saved = data.opening.checkpoint;
+  if (!saved) return;
+  const { closedSeason, bloodlines, reservations, receipts } = saved;
+  if (closedSeason !== data.startedSeason - 1 || saved.eventOffset < 2 ||
+      bloodlines.length !== data.opening.bloodlines.length)
+    throw Error('Invalid Regency checkpoint boundary or bloodline coverage');
+  for (const [i, b] of bloodlines.entries()) {
+    const original = data.opening.bloodlines[i]!;
+    const last = b.lastQualifiedBoundary;
+    if (b.characterId !== original.characterId || b.originalScore !== original.originalScore ||
+        b.growthYear > Math.floor((closedSeason - 1) / 4) ||
+        (last === null) !== (b.streak === 0) ||
+        (last !== null && (last > closedSeason || last < b.streak ||
+          b.growthYear !== Math.floor((last - 1) / 4))))
+      throw Error('Invalid Regency checkpoint bloodline progress');
+  }
+  const realms = new Set(data.opening.accounts.map((a) => a.realmId));
+  const actors = new Set(bloodlines.map((b) => b.characterId));
+  const held = new Map(reservations.map((r) => [r.id, r]));
+  if (held.size !== reservations.length) throw Error('Duplicate Regency checkpoint reservation');
+  const recent = new Set<string>();
+  const payroll = new Set<string>();
+  for (const [i, r] of receipts.entries()) {
+    if (r.seasonIndex !== closedSeason || !r.id.endsWith(`:${saved.receiptOffset + i}`) ||
+        !realms.has(r.realmId) || (r.characterId !== null && !actors.has(r.characterId)) ||
+        (r.targetRealmId !== null && !realms.has(r.targetRealmId)))
+      throw Error('Invalid Regency checkpoint receipt');
+    if (r.reservationId !== null) {
+      const source = held.get(r.reservationId);
+      if (!source || source.obligationId !== r.obligationId ||
+          (source.realmId !== r.realmId && !(r.kind === 'transfer' && source.realmId === r.targetRealmId)) ||
+          (source.status !== 'paid' && !(r.kind === 'payroll' && source.status === 'reserved')))
+        throw Error('Unmatched Regency checkpoint payment');
+      recent.add(r.reservationId);
+    }
+    if (r.kind === 'payroll') {
+      const coverage = r.coverageSeason ?? r.seasonIndex;
+      const key = `${coverage}:${r.realmId}`;
+      const cost = sum(r.payroll.map((a) => a.rpGold));
+      if ((coverage !== closedSeason && coverage !== data.startedSeason) || payroll.has(key) ||
+          !r.reservationId || held.get(r.reservationId)?.purpose !== 'payroll' ||
+          new Set(r.payroll.map((a) => a.unitId)).size !== r.payroll.length ||
+          sum(r.payroll.map((a) => a.gold)) !== r.goldDebit ||
+          (5n * cost + GOLD_UNITS_PER_GB - 1n) / GOLD_UNITS_PER_GB !== r.rpDebit)
+        throw Error('Invalid Regency checkpoint payroll');
+      payroll.add(key);
+    } else if (r.coverageSeason !== undefined || r.payroll.length)
+      throw Error('Unexpected payroll in Regency checkpoint');
+  }
+  // Reuse normal reservation rules and check cumulative affordability even
+  // for an empty suffix. Paid rows must not reduce the closing balance again.
+  const active: RegencyProjection15 = {
+    accounts: data.opening.accounts, rulers: data.opening.rulers, bloodlines,
+    lastClosedSeason: closedSeason, boundary: null, reservations: [], receipts: [],
+  };
+  for (const r of reservations) {
+    if (r.seasonIndex > closedSeason || !realms.has(r.realmId) || !actors.has(r.characterId) ||
+        (r.targetRealmId !== null && !realms.has(r.targetRealmId)))
+      throw Error('Invalid Regency checkpoint reservation');
+    if (r.status === 'reserved' || r.status === 'committed')
+      reserve(active, { ...r, status: 'reserved' });
+    else if ((r.status === 'paid' && !recent.has(r.id)) ||
+             (r.status === 'released' && r.seasonIndex !== closedSeason))
+      throw Error('Unexpected settled reservation in Regency checkpoint');
+  }
+}
+
 function validateSnapshot(p: RegencyProjection15, q: CollectionQuote15, s: number) {
   if (
     q.seasonIndex !== s ||
@@ -719,16 +854,19 @@ function replay(
   data: Omit<RegencyState15, 'state'>,
   checkpoint?: (count: number, projection: RegencyProjection15) => void,
   prefix?: { eventCount: number; projection: RegencyProjection15 },
+  end = data.events.length,
+  seen?: Set<string>,
 ): RegencyProjection15 {
   // Only the atomic writer supplies a prefix, after validating its complete input journal.
   const p = prefix?.projection ?? initialProjection(data),
-    eventIds = new Set(data.events.slice(0, prefix?.eventCount ?? 0).map((e) => e.id));
+    eventIds = seen ?? new Set(data.events.slice(0, prefix?.eventCount ?? 0).map((e) => e.id));
   let count = prefix?.eventCount ?? 0;
   let previousSeason = data.events[count - 1]?.seasonIndex ?? data.startedSeason;
   let scanned = 0;
   const open: RegencyProjection15['reservations'] = [];
   checkpoint?.(count, p);
-  for (const e of data.events.slice(count)) {
+  for (let index = count; index < end; index++) {
+    const e = data.events[index]!;
     if (eventIds.has(e.id)) throw new Error('RP transaction identity already applied');
     eventIds.add(e.id);
     if (
@@ -748,7 +886,7 @@ function replay(
       fields: Partial<RegencyProjection15['receipts'][number]> = {},
     ) => {
       p.receipts.push({
-        id: `${e.id}:${p.receipts.length}`,
+        id: `${e.id}:${(data.opening.checkpoint?.receiptOffset ?? 0) + p.receipts.length}`,
         seasonIndex: s,
         realmId,
         characterId,
@@ -766,6 +904,11 @@ function replay(
       });
     };
     if ('authorization' in op) checkAuthorization(p, op.authorization, op.kind === 'sacrifice');
+    // Only these four operations write bloodline records. The other operations
+    // can retain the complete, previously checked, frozen roster by identity.
+    if ((op.kind === 'editor-score' || op.kind === 'sync-rulers' ||
+         op.kind === 'sacrifice' || op.kind === 'close') && isImmutableData(p.bloodlines))
+      p.bloodlines = p.bloodlines.map((b) => ({ ...b }));
     switch (op.kind) {
       case 'editor-score': {
         bloodline(p,op.characterId).currentScore=rp(op.score);
@@ -1233,6 +1376,11 @@ const checkedRegency15 = new WeakMap<
   RegencyState15,
   { wire: z.input<typeof regencyState15Codec>; actual: RegencyProjection15 }
 >();
+/** The independently replayed position, never a projection taken on trust from a save.
+ * The table receives entries only after the complete frozen journal has passed replay. */
+export function verifiedRegencyProjection15(data: RegencyState15) {
+  return regencyCrossCheck15 ? undefined : checkedRegency15.get(data)?.actual;
+}
 let regencyCrossCheck15 = false;
 const regencyCounts15 = { cached: 0, resumed: 0, full: 0 };
 /** Diagnostics: with cross-check on, every reused or continued journal result is recomputed
@@ -1245,8 +1393,27 @@ export function regencyReplayCounts15(reset = false) {
   if (reset) Object.assign(regencyCounts15, { cached: 0, resumed: 0, full: 0 });
   return counts;
 }
-/** Frozen journal -> the frozen journal it was appended to by applyRegencyBatch15. */
+/** Exists only during immediate validation. Retaining this edge after validation would
+ * keep every earlier journal, projection and encoded wire alive through the newest one. */
 const regencyParent15 = new WeakMap<RegencyState15, RegencyState15>();
+/** Scope a single Court replay's nested Maintenance checks. The quote readers
+ * still call validateRegencyState15, which checks the whole opening and prefix
+ * identity before it can continue a prior fold. Keep at most one checked view
+ * and release the candidate parent edge even if a reducer rejects a request. */
+export function maintenanceRegencyCursor15() {
+  let prior: RegencyState15 | undefined;
+  return (data: RegencyState15, read: () => void) => {
+    const parent = isImmutableData(data) && prior !== data && !regencyParent15.has(data)
+      ? prior : undefined;
+    if (parent) regencyParent15.set(data, parent);
+    try {
+      read();
+      if (checkedRegency15.has(data)) prior = data;
+    } finally {
+      if (parent) regencyParent15.delete(data);
+    }
+  };
+}
 /** Deeply frozen journal event -> the deeply frozen Court record it was last matched against
  * (its Maintenance boundary or campaign-event boundary). Both are immutable, so the same pair
  * always compares the same; anything else is compared again. In memory only. */
@@ -1269,21 +1436,25 @@ function resumableRegency15(parent: RegencyState15, data: RegencyState15) {
     data.events.length < parent.events.length
   )
     return false;
-  for (let i = 0; i < parent.events.length; i++) if (parent.events[i] !== data.events[i]) return false;
+  if (!isFrozenAppend(parent.events, data.events))
+    for (let i = 0; i < parent.events.length; i++) if (parent.events[i] !== data.events[i]) return false;
   return true;
 }
 /** The codec has no cross-field checks and the prefix events already passed it; the projection
  * is encoded record by record (a frozen record only once). A failure re-encodes the whole journal
  * to raise its usual error. */
-const regencyJournalTail15 = regencyState15Codec.omit({ state: true });
+const regencyJournalTail15 = regencyState15Codec.omit({ state: true, opening: true });
 function encodeRegencyTail15(
   data: RegencyState15,
   from: number,
+  opening: z.input<typeof regencyState15Codec>['opening'],
 ): z.input<typeof regencyState15Codec> {
   try {
-    const { state, ...journal } = data;
+    // resumableRegency15 checked the exact frozen opening identity.
+    const { state, opening: _opening, ...journal } = data;
     return {
       ...z.encode(regencyJournalTail15, { ...journal, events: data.events.slice(from) }),
+      opening,
       state: encodeRegencyProjection15(state),
     };
   } catch {
@@ -1294,6 +1465,19 @@ function encodeRegencyTail15(
  * 'paid' or 'released' reservation is terminal (every writer checks the status first), so the
  * deeply frozen ones are referenced instead of copied. */
 function forkProjection15(p: RegencyProjection15): RegencyProjection15 {
+  if (isImmutableData(p)) {
+    // The verified journal never mutates old receipts or settled reservations.
+    return {
+      ...p,
+      accounts: p.accounts.map((a) => ({ ...a })),
+      // rulers and boundary are replaced wholesale. Bloodlines are copied
+      // immediately before their first write in replay().
+      receipts: p.receipts.slice(),
+      reservations: p.reservations.map((r) =>
+        r.status === 'paid' || r.status === 'released' ? r : { ...r },
+      ),
+    };
+  }
   const settled = (r: RegencyProjection15['reservations'][number]) =>
     (r.status === 'paid' || r.status === 'released') && isImmutableData(r);
   const n = structuredClone({
@@ -1333,10 +1517,37 @@ export function regencyProjectionFrom15(
     eventCount > d.events.length
   )
     throw new Error('Invalid Regency journal checkpoint');
-  return replay({ ...d, events: d.events.slice(0, eventCount) }, undefined, {
+  return replay(d, undefined, {
     eventCount: from.eventCount,
     projection: forkProjection15(from.projection),
-  });
+  }, eventCount);
+}
+/** Court replay consumes monotonically increasing before-event counts. Keep one position
+ * instead of holding a full copy for each distinct count. Only the private, unexposed
+ * mutable projection may advance in place. Frozen views are forked before continuing. */
+export function regencyReplayCursor15(
+  state: Birthright15Campaign,
+  initial?: { eventCount: number; projection: RegencyProjection15 },
+) {
+  const d = state.regency15!;
+  let eventCount = initial?.eventCount ?? 0;
+  let projection = initial?.projection;
+  let seen: Set<string> | undefined;
+  return (end: number) => {
+    if (!Number.isSafeInteger(end) || end < eventCount || end > d.events.length)
+      throw Error('Invalid Regency journal checkpoint');
+    if (projection && end === eventCount) return projection;
+    seen ??= new Set(d.events.slice(0, eventCount).map((e) => e.id));
+    const prefix = projection && {
+      eventCount,
+      projection: projection === initial?.projection || isImmutableData(projection)
+        ? forkProjection15(projection)
+        : projection,
+    };
+    projection = replay(d, undefined, prefix, end, seen);
+    eventCount = end;
+    return projection;
+  };
 }
 /** Validate/replay a journal prefix once and copy only the requested before-event views.
  * This is local to the caller: mutable states and later loads cannot inherit cached proofs. */
@@ -1356,6 +1567,53 @@ export function regencyProjectionsAt15(
   });
   return projections;
 }
+type ResourceEvent15 = RegencyState15['events'][number];
+type ResourceChecks15 = {
+  links: ResourceEvent15[];
+  approvals: ResourceEvent15[];
+  season?: number;
+  actors: Set<string>;
+};
+const resourceChecks15 = new WeakMap<RegencyState15, ResourceChecks15>();
+/** Cross-journal references and the first occurrence of each authorization check.
+ * The authorization gate reads season, editor revision, realm and character only.
+ * The operation itself (including all fields of its authorization) still replays.
+ * Keep each open/close in order: their independent checks are never coalesced. */
+function resourceChecksFor15(data: RegencyState15, parent?: RegencyState15): ResourceChecks15 {
+  const known = resourceChecks15.get(data);
+  if (known) return known;
+  const prior = parent && resourceChecks15.get(parent);
+  const checks: ResourceChecks15 = prior
+    ? { links: prior.links.slice(), approvals: prior.approvals.slice(),
+        season: prior.season, actors: new Set(prior.actors) }
+    : { links: [], approvals: [], actors: new Set() };
+  for (let i = prior ? parent!.events.length : 0; i < data.events.length; i++) {
+    const e = data.events[i]!, op = e.operation;
+    switch (op.kind) {
+      case 'campaign-resources':
+      case 'controller-fee':
+      case 'payroll-settlement':
+      case 'alchemy':
+      case 'fealty-transfer':
+      case 'diplomatic-gold':
+      case 'settlement-cash':
+        checks.links.push(e);
+    }
+    if (op.kind === 'open' || op.kind === 'close') checks.approvals.push(e);
+    if (!('authorization' in op)) continue;
+    if (checks.season !== e.seasonIndex) {
+      checks.actors.clear();
+      checks.season = e.seasonIndex;
+    }
+    const { realmId, characterId } = op.authorization;
+    const key = `${e.characterRevision ?? 0}:${realmId.length}:${realmId}${characterId}`;
+    if (checks.actors.has(key)) continue;
+    checks.actors.add(key);
+    checks.approvals.push(e);
+  }
+  resourceChecks15.set(data, checks);
+  return checks;
+}
 export function validateRegencyState15(
   state: Birthright15Campaign,
   scenario?: Scenario,
@@ -1364,6 +1622,14 @@ export function validateRegencyState15(
 ): void {
   const data = state.regency15;
   if (!data) return;
+  const frozen = isImmutableData(data),
+    known = frozen ? checkedRegency15.get(data) : undefined,
+    parent = !known && frozen ? regencyParent15.get(data) : undefined,
+    base = parent ? checkedRegency15.get(parent) : undefined,
+    from = parent && base && resumableRegency15(parent, data) ? parent.events.length : undefined;
+  const checks = frozen && !regencyCrossCheck15
+    ? resourceChecksFor15(data, from === undefined ? undefined : parent)
+    : undefined;
   // Court events by ID, in journal order (first match as before), built only when needed.
   type CourtEvent = NonNullable<Birthright15Campaign['courtActions15']>['events'][number];
   let courtById: Map<string, CourtEvent[]> | undefined;
@@ -1371,6 +1637,8 @@ export function validateRegencyState15(
     if (!courtById) {
       courtById = new Map();
       for (const x of state.courtActions15?.events ?? []) {
+        if (x.request.kind !== 'campaign-events' && x.request.kind !== 'controller-military' &&
+            x.request.kind !== 'maintenance-collect') continue;
         const list = courtById.get(x.id);
         if (list) list.push(x);
         else courtById.set(x.id, [x]);
@@ -1383,7 +1651,7 @@ export function validateRegencyState15(
   const remember = (e: object, record: object) => {
     if (isImmutableData(e) && isImmutableData(record)) matchedRecord15.set(e, record);
   };
-  for (const e of data.events)
+  for (const e of checks?.links ?? data.events)
     if (e.operation.kind === 'campaign-resources') {
       const op = e.operation;
       const boundary = state.courtActions15?.state.campaignEvents?.boundaries.find((x) => x.eventId === op.boundaryId);
@@ -1437,17 +1705,11 @@ export function validateRegencyState15(
   // The journal-only part (schema check, replay and its consistency) is reused for the same
   // deeply frozen journal, or continued from its validated parent journal; every check below
   // that reads the rest of the campaign state still runs.
-  const frozen = isImmutableData(data),
-    known = frozen ? checkedRegency15.get(data) : undefined,
-    parent = !known && frozen ? regencyParent15.get(data) : undefined,
-    base = parent ? checkedRegency15.get(parent) : undefined,
-    from =
-      parent && base && resumableRegency15(parent, data) ? parent.events.length : undefined;
   const wire =
     known?.wire ??
     (from === undefined
       ? z.encode(regencyState15Codec, data) // validates canonical quantities without coercion
-      : encodeRegencyTail15(data, from));
+      : encodeRegencyTail15(data, from, base!.wire.opening));
   if (
     data.events.length &&
     (!isRegencyOverlayVersion35(state.domainRules.overlays.characters?.version) ||
@@ -1477,6 +1739,7 @@ export function validateRegencyState15(
       !data.opening.bloodlines.some((b) => b.characterId === r.characterId)
     )
       throw new Error('Invalid original ruler binding');
+  if (!known && from === undefined) validateCheckpoint15(data);
   const actual =
     known?.actual ??
     (from === undefined
@@ -1504,7 +1767,8 @@ export function validateRegencyState15(
     )
       throw Error('Reused Regency journal validation diverged from the full replay');
   }
-  if (data.startedSeason > state.turn || data.events.some((e) => e.seasonIndex > state.turn))
+  // The replay above establishes nondecreasing chronology, including across a resume.
+  if (data.startedSeason > state.turn || (data.events.at(-1)?.seasonIndex ?? 0) > state.turn)
     throw new Error('RP state belongs to a future season');
   if (actual.boundary && actual.boundary.seasonIndex !== state.turn)
     throw new Error('Open RP boundary does not match the current season');
@@ -1535,7 +1799,7 @@ export function validateRegencyState15(
     // one editor revision are derived once, however many journal events they authorized.
     const qualified = new Map<string, boolean>();
     const reviewedAuthorization = (a: RegencyAuthorization15, season: number, revision?:number) => {
-      const key = `${revision ?? 0}\n${a.realmId}\n${a.characterId}`;
+      const key = `${revision ?? 0}:${a.realmId.length}:${a.realmId}${a.characterId}`;
       let eligible = qualified.get(key);
       if (eligible === undefined) {
         const historical={...state,characterEditor:characterEditorAtRevision(state,revision)};
@@ -1559,7 +1823,7 @@ export function validateRegencyState15(
       )
         throw new Error('Persisted RP resource actor lacks reviewed authorization');
     };
-    for (const e of data.events) {
+    for (const e of checks?.approvals ?? data.events) {
       if ('authorization' in e.operation)
         reviewedAuthorization(e.operation.authorization, e.seasonIndex,e.characterRevision);
       if (e.operation.kind === 'close')
@@ -1798,9 +2062,8 @@ export function applyRegencyBatch15(
   // validation below continues from the parent's validated replay.
   const parent = isImmutableData(state.regency15) ? state.regency15 : undefined;
   const next = owned ? state : forkCampaign15(state);
-  if (parent)
-    next.regency15 = { ...parent, events: [...parent.events], state: forkProjection15(parent.state) };
-  const data = next.regency15!;
+  let data = next.regency15!;
+  const eventIds = new Set(data.events.map((e) => e.id));
   for (const { id, request } of requests) {
     const authorize = (a: RegencyAuthorization15) => {
       if (
@@ -1819,20 +2082,33 @@ export function applyRegencyBatch15(
     const operation = regencyOperationForRequest15(next, scenario, bundle, request);
     const event = { id, seasonIndex: next.turn, operation: structuredClone(operation), ...(next.characterEditor ? {characterRevision:next.characterEditor.revisions.length} : {}) };
     z.encode(regencyState15Codec.shape.events.element, event);
+    // The opening quote validates the journal again. Keep the exact verified
+    // parent available until the first write, then isolate the entire batch.
+    if (parent && data === parent) {
+      data = { ...parent, events: parent.events.slice(), state: forkProjection15(parent.state) };
+      next.regency15 = data;
+    }
     const eventCount = data.events.length;
     data.events.push(event);
-    data.state = replay(data, undefined, { eventCount, projection: data.state });
+    data.state = replay(data, undefined, { eventCount, projection: data.state }, data.events.length, eventIds);
     for (const a of data.state.accounts) {
       const r = next.realms.find((r) => r.id === a.realmId)!;
       r.regency = a.rp;
       r.treasury = a.gold;
     }
   }
-  if (parent) {
+  if (parent && data !== parent) {
+    // The writer only appended private, cloned operations. Publish one frozen
+    // append for the whole batch, leaving no back-reference to the parent.
+    data.events = appendFrozen(parent.events, data.events.slice(parent.events.length));
     freezeData(data);
     regencyParent15.set(data, parent);
   }
-  validateRegencyState15(next, scenario);
+  try {
+    validateRegencyState15(next, scenario);
+  } finally {
+    if (parent && data !== parent) regencyParent15.delete(data);
+  }
   return next;
 }
 /** Shared wire materialization for the Court journal's semantic financial replay. */

@@ -5,7 +5,7 @@ import { dirname, extname, join } from 'node:path';
 import { openHD, PackError } from './hd-pack.mjs';
 import { Worker } from 'node:worker_threads';
 import {
-  activateStage, atomicWrite, contentFile, createStage, currentInstallation, discardStage,
+  activateStage, atomicWrite, campaignStorage, contentFile, createStage, currentInstallation, discardStage,
   importError, inspectImage, recoverInterrupted, storageFile,
 } from './installation.mjs';
 
@@ -16,6 +16,7 @@ const base = import.meta.dirname;
 const portable = dirname(app.getPath('exe'));
 const root = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'RegencyEngine');
 const data = join(root, 'data');
+const campaigns = campaignStorage(root);
 const engine = join(portable, 'engine');
 const hdFile = join(portable, 'enhancements', 'HD.pack');
 const hdMessage = 'HD.pack is missing, damaged or incompatible. Close Regency Engine and restore the matching HD.pack in the enhancements folder. Your imported data and saves are safe.';
@@ -175,16 +176,20 @@ function registerActions() {
   });
   ipcMain.on('slot', (event, key, value) => {
     try {
-      if (!trusted(event, game)) throw Error('Wrong origin');
+      if (!trusted(event, game) || key !== 'birthright-hd.settings') throw Error('Invalid settings');
       const file = storageFile(root, key);
       if (value === undefined)
         event.returnValue = { value: existsSync(file) ? readFileSync(file, 'utf8') : null };
       else {
-        if (typeof value !== 'string' || value.length > 10_000_000) throw Error('Invalid slot');
+        if (typeof value !== 'string' || value.length > 64 * 1024) throw Error('Invalid settings');
         atomicWrite(file, value);
         event.returnValue = { value: true };
       }
     } catch { event.returnValue = { error: 'Check the local save folder, permissions and free space.' }; }
+  });
+  ipcMain.handle('campaign', (event, operation, key, value) => {
+    if (!trusted(event, game) || quitting) return { error: 'Campaign storage is unavailable.' };
+    return campaigns.request(operation, key, value);
   });
 }
 async function start() {
@@ -226,8 +231,19 @@ async function start() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.on('close', event => {
-    if (!running || quitting) return;
+    if (!running) {
+      if (campaigns.pending) {
+        event.preventDefault();
+        void campaigns.pending.then(reply => {
+          // Re-enter the normal close path. The page may still be packing a
+          // later checkpoint and must have the opportunity to veto unloading.
+          if (!reply.error && !win.isDestroyed()) win.close();
+        });
+      }
+      return;
+    }
     event.preventDefault();
+    if (quitting) return;
     quitting = true;
     const done = running.done;
     void cancel();
