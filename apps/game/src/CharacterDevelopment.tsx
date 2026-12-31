@@ -1,13 +1,12 @@
 import { createPortal } from 'react-dom';
-import { useState, useRef } from 'react';
+import { useState, useRef, useContext } from 'react';
+import { InCharacterFolio, readable, Emblem } from './CharacterFolio15';
 import {
   ABILITIES35,
   advancement15,
   character35,
   characterExperience15,
   characterDeceased15,
-  currentEditorValues,
-  derivedSheet35,
   experienceThreshold35,
   personalBook15,
   spellKey15,
@@ -22,7 +21,7 @@ import {
 } from '../../../packages/core';
 import { playableSpell15 } from '../../../packages/core/personal-magic15';
 import { packName15, courtRing15 } from '../../../packages/core/personal-items15';
-import { adventureGear, baseArmor15 } from '../../../packages/core/adventure-gear';
+import { characterDetails15 } from './character-status-data';
 import './character-development.css';
 
 type Props = {
@@ -87,11 +86,11 @@ function DevelopmentDialog({
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<Record<string, number>>({});
   const ref = useRef<HTMLDialogElement>(null);
+  const folio = useContext(InCharacterFolio);
   const [sending, setSending] = useState(false);
   if (!isBirthright15Campaign(state) || !overlays?.characters || !send) return null;
   const sheet = character35(overlays.characters, id, state);
-  const values = currentEditorValues(sheet, state, scenario);
-  const stats = derivedSheet35({ ...sheet, editorValues: values });
+  const { values, stats, gear, ac } = characterDetails15(sheet, state, scenario);
   const xp = characterExperience15(state, overlays, id);
   const plan = advancement15(state, overlays, id, choice);
   const authorization = playerAuthorization15(state, scenario, id, realm);
@@ -128,18 +127,53 @@ function DevelopmentDialog({
       i.originalItemId &&
       (itemSlot15(i.originalItemId) || itemUse15(i.originalItemId)),
   );
-  let gear;
-  try {
-    gear = adventureGear(id, sheet.inventory.avatarId!);
-  } catch {
-    /* No native equipment for an unsupported profile. */
-  }
   const combat = stats?.combat;
+  const personal = tab === 'Spellbook';
+  const preparation = personal && bookRows.map((sp) => (
+    <div key={spellKey15(sp)} className="rpg-row">
+      <span>
+        {folio ? readable(sp.id) : label(sp.id)} · {label(sp.classId)} {sp.level} · {used(sp)}/{sp.limit} slots
+      </span>
+      <button
+        aria-label={'Forget ' + sp.id}
+        disabled={!count(sp)}
+        onClick={() => setDraft({ ...draft, [spellKey15(sp)]: count(sp) - 1 })}
+      >
+        −
+      </button>
+      <b>{count(sp)}</b>
+      <button
+        aria-label={'Memorize ' + sp.id}
+        disabled={used(sp) >= sp.limit}
+        onClick={() => setDraft({ ...draft, [spellKey15(sp)]: count(sp) + 1 })}
+      >
+        +
+      </button>
+    </div>
+  ));
+  const prepared = bookRows.filter(sp => count(sp));
+  const save = (
+    <button
+      className={folio ? 'folio-primary' : undefined}
+      disabled={bookRows.some((sp) => used(sp) > sp.limit)}
+      onClick={() =>
+        void submit({
+          kind: 'prepare-personal',
+          authorization,
+          spells: prepared.map(sp => ({
+            classId: sp.classId, id: sp.id, level: sp.level, count: count(sp),
+          })),
+        })
+      }
+    >
+      Save preparation
+    </button>
+  );
   const change = (i: number, arr: string[], value: string) =>
     arr.map((x, j) => (i === j ? value : x));
   return createPortal(
     <dialog
-      className="rpg-sheet"
+      className={folio ? 'rpg-sheet folio15' : 'rpg-sheet'}
       aria-label="Character development"
       ref={(d) => {
         ref.current = d;
@@ -152,7 +186,7 @@ function DevelopmentDialog({
       <header>
         <div>
           <h2>{values.name}</h2>
-          <span>{values.classes.map((c) => label(c.classId) + ' ' + c.level).join(' · ')}</span>
+          <span>{values.classes.map((c) => (folio ? readable(c.classId) : label(c.classId)) + ' ' + c.level).join(' · ')}</span>
         </div>
         <button onClick={close}>Close</button>
       </header>
@@ -163,7 +197,7 @@ function DevelopmentDialog({
           value={Math.max(0, (xp.progressionXP ?? 0) - floor)}
           max={Math.max(1, (xp.nextThreshold ?? xp.progressionXP ?? 1) - floor)}
         />
-        +{xp.earnedXP} earned · {purse?.gp ?? 0} gp
+        +{xp.earnedXP} earned{(!folio || purse) && ' · ' + (purse?.gp ?? 0) + ' gp'}
       </div>
       <nav>
         {['Character', 'Equipment', 'Spellbook'].map((t) => (
@@ -179,16 +213,13 @@ function DevelopmentDialog({
           </button>
         ))}
       </nav>
-      <fieldset disabled={busy || sending}>
+      <fieldset disabled={busy || sending} className={folio && personal ? 'folio-book personal-book' : undefined}>
         {tab === 'Character' && (
           <>
             {stats && combat && (
               <p>
-                HP {values.currentHP ?? stats.hp}/{stats.hp} · AC{' '}
-                {combat.unarmoredAC +
-                  (values.armorClass === null
-                    ? baseArmor15(values, gear?.equipment.nativeArmorBonus ?? 0)
-                    : 0)}{' '}
+                {folio && values.currentHP == null ? 'Max HP ' + stats.hp : 'HP ' + (values.currentHP ?? stats.hp) + '/' + stats.hp} · AC{' '}
+                {ac}{' '}
                 · Melee {combat.melee} · Fortitude {combat.fortitude} · Reflex {combat.reflex} ·
                 Will {combat.will}
               </p>
@@ -343,12 +374,7 @@ function DevelopmentDialog({
           <>
             <p>
               Base equipment ·{' '}
-              {combat &&
-                'AC ' +
-                  (combat.unarmoredAC +
-                    (values.armorClass === null
-                      ? baseArmor15(values, gear?.equipment.nativeArmorBonus ?? 0)
-                      : 0))}{' '}
+              {combat && 'AC ' + ac}{' '}
               ·{' '}
               {values.armorClass !== null
                 ? 'Editor AC override'
@@ -455,7 +481,29 @@ function DevelopmentDialog({
             ))}
           </>
         )}
-        {tab === 'Spellbook' && (
+        {personal && (folio ? <>
+          <section>
+            <h3>Personal Spells</h3>
+            <div className="folio-scroll">
+              {preparation}
+              {!bookRows.length && <p>No personal spells available to this character.</p>}
+            </div>
+          </section>
+          <section>
+            <h3>Prepared</h3>
+            <div className="folio-scroll">
+              <Emblem name="astrolabe" />
+              {prepared.length ? prepared.map(sp => (
+                <div key={spellKey15(sp)} className="rpg-row">
+                  <span>{readable(sp.id)} · {readable(sp.classId)} {sp.level}</span>
+                  <b>×{count(sp)}</b>
+                </div>
+              )) : <p>No spells prepared.</p>}
+              {!!bookRows.length && <p>Choose uses before departure. Each class and spell level shares a limit. New expeditions replenish prepared spells.</p>}
+            </div>
+            {!!bookRows.length && save}
+          </section>
+        </> : (
           <>
             {!bookRows.length ? (
               <p>No personal spells available to this character.</p>
@@ -465,48 +513,12 @@ function DevelopmentDialog({
                   Choose uses before departure. Each class and spell level shares a limit. New
                   expeditions replenish prepared spells.
                 </p>
-                {bookRows.map((sp) => (
-                  <div key={spellKey15(sp)} className="rpg-row">
-                    <span>
-                      {label(sp.id)} · {label(sp.classId)} {sp.level} · {used(sp)}/{sp.limit} slots
-                    </span>
-                    <button
-                      aria-label={'Forget ' + sp.id}
-                      disabled={!count(sp)}
-                      onClick={() => setDraft({ ...draft, [spellKey15(sp)]: count(sp) - 1 })}
-                    >
-                      −
-                    </button>
-                    <b>{count(sp)}</b>
-                    <button
-                      aria-label={'Memorize ' + sp.id}
-                      disabled={used(sp) >= sp.limit}
-                      onClick={() => setDraft({ ...draft, [spellKey15(sp)]: count(sp) + 1 })}
-                    >
-                      +
-                    </button>
-                  </div>
-                ))}
-                <button
-                  disabled={bookRows.some((sp) => used(sp) > sp.limit)}
-                  onClick={() =>
-                    void submit({
-                      kind: 'prepare-personal',
-                      authorization,
-                      spells: bookRows.flatMap((sp) =>
-                        count(sp)
-                          ? [{ classId: sp.classId, id: sp.id, level: sp.level, count: count(sp) }]
-                          : [],
-                      ),
-                    })
-                  }
-                >
-                  Save preparation
-                </button>
+                {preparation}
+                {save}
               </>
             )}
           </>
-        )}
+        ))}
       </fieldset>
       {notice && <p role="status">{notice}</p>}
     </dialog>,

@@ -14,8 +14,7 @@ import {
 } from '../../../packages/core';
 import { RealmMagicFrame } from './RealmMagicFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { DiplomacyShield15 } from './DiplomacyShield15';
-import { cardRealmIndex } from './unit-battlecard-data';
+import { CampaignShield15 } from './DiplomacyShield15';
 import {
   assetName15,
   characterName15,
@@ -349,9 +348,9 @@ export function RealmSpell15Panel(props: ActionProps15) {
                     label: realmName15(sc, id),
                     detail: `${provinces.filter((p) => p.owner === id).length} casting province(s)`,
                     emblem: (
-                      <DiplomacyShield15
+                      <CampaignShield15
                         pack={props.pack}
-                        index={cardRealmIndex(sc, id) ?? undefined}
+                        scenario={sc} realmId={id}
                       />
                     ),
                   }))}

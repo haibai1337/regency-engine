@@ -15,6 +15,15 @@ async function campaign(operation, key, value) {
 }
 if (location.protocol === 'regency:' && location.host === 'local') {
   const common = { exit: command('exit'), fullscreen: command('fullscreen') };
+  const updates = {
+    ready: () => ipcRenderer.send('updates:ready'),
+    request: (action, settings) => ipcRenderer.invoke('updates', action, settings),
+    subscribe(listener) {
+      const receive = (_event, status) => listener(status);
+      ipcRenderer.on('updates:status', receive);
+      return () => { ipcRenderer.removeListener('updates:status', receive); };
+    },
+  };
   window.addEventListener('keydown', event => {
     if (event.key === 'F11' || (event.key === 'Enter' && event.altKey)) {
       event.preventDefault();
@@ -24,7 +33,7 @@ if (location.protocol === 'regency:' && location.host === 'local') {
   }, true);
   if (location.pathname === '/setup.html') {
     contextBridge.exposeInMainWorld('regency', {
-      ...common,
+      ...common, updates,
       status: () => ipcRenderer.invoke('setup:status'),
       inspect: () => {
         const file = document.querySelector('#media').files[0];
@@ -38,6 +47,7 @@ if (location.protocol === 'regency:' && location.host === 'local') {
   } else if (location.pathname === '/') {
     contextBridge.exposeInMainWorld('regency', {
       ...common, repair: command('repair'),
+      updates,
       storage: {
         getItem: key => slot(key),
         setItem: (key, value) => slot(key, value),

@@ -139,3 +139,56 @@ button.rpg-open:hover {
   color: #e1c284;
   cursor: pointer;
 }
+
+dialog.rpg-sheet.folio15[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  padding: var(--gap);
+  row-gap: var(--gap);
+}
+.rpg-sheet.folio15 header { padding-inline: var(--gap); }
+.rpg-sheet.folio15 h2 { font-size: calc(30 * var(--unit)); margin: 0; }
+.rpg-sheet.folio15 nav { grid-row: 2; justify-content: center; margin: 0; }
+.rpg-sheet.folio15 nav button { min-width: 20%; }
+.rpg-sheet.folio15 .rpg-meter {
+  position: absolute;
+  top: calc(25 * var(--unit));
+  right: 16%;
+  width: 49%;
+  padding: 0;
+  border: none;
+}
+.rpg-sheet.folio15 fieldset { grid-row: 3; min-height: 0; }
+.rpg-sheet.folio15 fieldset:not(.personal-book) {
+  overflow: auto;
+  padding: 1.2em 3em;
+  background: var(--leather) center / 100% 100% no-repeat;
+}
+.rpg-sheet.folio15 fieldset > .rpg-row { padding-block: .4em; }
+.rpg-sheet.folio15 .rpg-options { margin-block: .7em; }
+.rpg-sheet.folio15 .rpg-row select,.rpg-sheet.folio15 .rpg-options select {
+  background: #f5dfb1;
+  color: #391e10;
+}
+.rpg-sheet.folio15 > p { grid-row: 4; margin: 0; text-align: center; }
+.rpg-sheet.folio15 .personal-book { padding: calc(46 * var(--unit)) 12% calc(75 * var(--unit)); }
+.rpg-sheet.folio15 .personal-book section { display: flex; flex-direction: column; gap: .6em; }
+.rpg-sheet.folio15 .personal-book h3 { margin-left: 12%; font-size: calc(25 * var(--unit)); color: var(--wine); }
+.rpg-sheet.folio15 .personal-book section + section { text-align: center; align-items: center; }
+.rpg-sheet.folio15 .personal-book section + section h3 { margin: 0 15% 0 0; }
+.personal-book .folio-scroll { flex: 1; width: 100%; padding-inline: .5em; }
+.personal-book section:first-child .folio-scroll { padding-left: 13%; margin-bottom: calc(44 * var(--unit)); }
+.personal-book section:last-child .folio-scroll { padding-right: 8%; }
+.personal-book section:last-child > button { margin-right: 14%; }
+.personal-book .rpg-row { min-height: 3.25em; padding-block: .3em; gap: .5em; }
+.personal-book section:first-child .rpg-row { min-height: 20%; }
+.personal-book .rpg-row span { text-wrap: balance; }
+.personal-book .rpg-row b { color: var(--wine); }
+.personal-book .rpg-row span { font-size: var(--body); text-align: left; }
+.personal-book .folio-emblem { width: 26%; height: 35%; }
+dialog.folio15 .personal-book .rpg-row button {
+  padding: 0;
+  width: calc(39 * var(--unit));
+  min-height: calc(34 * var(--unit));
+  font-size: calc(22 * var(--unit));
+}

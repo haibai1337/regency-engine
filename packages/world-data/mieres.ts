@@ -3,6 +3,7 @@ import { validateScenario } from '../core/validation';
 import { portIncomeRule } from '../core/ports';
 import { district, provinceId, seaward, straits } from './mieres-geography';
 import { governor, wizard, eloele, vos, nesirie, mieresCharacters } from './mieres-characters15';
+import { addKiergard } from './kiergard';
 
 const avanil = 'anuire-realm-04',
   jewel = 'anuire-realm-42';
@@ -43,10 +44,10 @@ export async function standardCampaign15(base: Scenario): Promise<Scenario> {
     base.policy?.strategicRules !== 'pc-1997' ||
     base.regents?.length !== 116
   )
-    throw Error('Mieres needs the complete Anuire strategic campaign.');
+    throw Error('Standard 1.5 needs the complete Anuire strategic campaign.');
   const s: Scenario = {
     ...base,
-    name: 'Anuire and Mieres',
+    name: 'Anuire, Kiergard and Mieres',
     description: 'Birthright 1.5 standard campaign',
     regions: [
       ...base.regions,
@@ -188,13 +189,28 @@ export async function standardCampaign15(base: Scenario): Promise<Scenario> {
       });
     }
   }
+  addKiergard(s);
+  // The import allows directed borders. The two authored regions use paired
+  // land approaches, with a separate terrain price for each direction.
+  const added = new Set(s.provinces.slice(base.provinces.length).map(p => p.id));
+  const byId = new Map(s.provinces.map(p => [p.id, p]));
+  const extension = s.provinces.filter(p => added.has(p.id) || p.adjacent.some(id => added.has(id)));
+  for (const p of extension) {
+    for (const to of p.adjacent) {
+      if (!added.has(p.id) && !added.has(to)) continue;
+      if (!p.movement?.some(m => m.to === to) || !byId.get(to)?.movement?.some(m => m.to === p.id))
+        throw Error(`Incomplete standard campaign border ${p.id} / ${to}`);
+    }
+  }
   const bytes = new TextEncoder().encode(
     JSON.stringify({
-      contract: 'mieres-v1',
+      contract: 'mieres-v1+kiergard-v1',
       base: base.fingerprint,
+      selectionOverrides: s.selection?.overrides,
       regions: s.regions,
       realms: s.realms.slice(base.realms.length),
-      provinces: s.provinces.slice(base.provinces.length),
+      // Include new approaches from Sierra provinces without duplicating the base geometry.
+      provinces: extension,
       initial: init,
       routes: s.maritimeRoutes,
     }),

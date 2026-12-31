@@ -19,6 +19,7 @@ import { validateAnuireResearch } from './anuire-research';
 import { anuireMagicSchema } from './anuire-magic';
 import content from './anuire-characters15.json';
 import { mieresCharacters } from './mieres-characters15';
+import { kiergardCharacters } from './kiergard-characters15';
 
 const choicesSchema = z.strictObject({
   version: z.enum(['1.0.0', '1.1.0', '1.2.0']),
@@ -50,7 +51,10 @@ export function buildAnuireCharacterOverlays35(
   const raw = validateAnuireResearch(input),
     magic = anuireMagicSchema.parse(magicInput),
     choices = choicesSchema.parse(authored);
-  const additions = scenario.regions.some(r => r.id === 'mieres') ? mieresCharacters : [];
+  const additions = [
+    ...(scenario.regions.some(r => r.id === 'mieres') ? mieresCharacters : []),
+    ...(scenario.regions.some(r => r.id === 'kiergard-brechtur') ? kiergardCharacters : []),
+  ];
   if (
     !scenario.fingerprint ||
     raw.campaign.regents.length !== 116 ||

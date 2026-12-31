@@ -9,7 +9,7 @@ import { goldFromGB, goldFromLegacyGB, goldUnits, regencyPoints } from './quanti
 import { allied, mayInvade } from './warfare';
 import { activeHostilities15 } from './war-activity15';
 import { relation, relationsFor } from './selectors';
-import { diplomaticReaction, diplomacyFactors, diplomacyRollThreshold, vassalageProblem } from './diplomacy';
+import { diplomaticReaction, diplomacyFactors, diplomacyRollThreshold, gorgonDiplomacyBlocked15, vassalageProblem } from './diplomacy';
 import { diplomaticAssetProblem15 } from './diplomacy15';
 import { conquestPremium15, empireScore15, empireTarget15 } from './campaign-outcomes15';
 import { npcPayrollExempt } from './economy';
@@ -74,6 +74,7 @@ export function peace15(
       ? [c.regentId] : [])];
   const offers = [];
   for (const id of plan.wars) {
+    if (gorgonDiplomacyBlocked15(s, actor, id)) continue;
     const t = ties.get(id);
     if (t?.kind !== 'war' || (t.lastProposalTurn ?? -10) >= s.turn - 1 ||
         plan.fighting(actor, id) || findById(s.realms, id)?.eliminated) continue;
@@ -251,6 +252,7 @@ export function buyAssets15(
         owner: h.realmId, rank: h.level + Number(h.type === p.focus) * 5 });
     }
   for (const { item, owner } of choices.sort((a,b) => b.rank - a.rank || compareIds(a.item.id, b.item.id))) {
+    if (gorgonDiplomacyBlocked15(s, actor, owner)) continue;
     const r = findById(s.realms, owner), t = relation(s, actor, owner);
     if (!r || r.eliminated || r.controller === 'passive' || r.behavior ||
         t?.kind === 'war' || (t?.lastProposalTurn ?? -10) >= s.turn - 1 ||
@@ -349,6 +351,7 @@ export function alliances15(
   const covered = new Set(danger.filter(w => localAllies.some(([id]) => relation(s,id,w)?.kind === 'war')));
   const prospects = [];
   for (const [id, titles] of count) {
+    if (gorgonDiplomacyBlocked15(s, actor, id)) continue;
     const realm = findById(s.realms, id), t = ties.get(id);
     if (id === actor || !realm || realm.behavior || realm.eliminated || realm.controller === 'passive' ||
         t?.kind === 'war' || t?.kind === 'vassal' || t?.brokenBy ||

@@ -141,6 +141,42 @@ export function exteriorTerrainAt(x: number, y: number, shoreline?: number) {
   return { distance, forest, ridge, hill, marsh, arid };
 }
 
+/** Continue the original map's stipple across the playable east bank.
+ * The samples are small unlabelled sea, soil and wood swatches inside LGMAP.
+ * The shared exterior shoreline and woods decide where to use each material.
+ * Fade only beyond the new playing area into the wider landscape. */
+export function originalBayMargin(source: CanvasImageSource) {
+  const top = 260, width = 384, height = 800, step = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(source, 1536, top, width, height, 0, 0, width, height);
+  const samples = ctx.getImageData(0, 0, width, height).data;
+  const out = ctx.createImageData(width, height);
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const {distance,forest} = exteriorTerrainAt(1920 + x + 1, top + y + 1);
+      const water = distance < 0;
+      const alpha = clamp(Math.min(width - x, y, height - y) / 190);
+      const wood = forest > 0 && noise(x / 8, y / 9) < forest;
+      const u = wood ? 1536 : 1824;
+      const v = water ? 480 : wood ? 728 : top + y < 730 ? 652 : 740;
+      for (let j = 0; j < step; j++) for (let i = 0; i < step; i++) {
+        // Exclude the dark rightmost frame pixel from every repeat.
+        const sx = u - 1536 + 91 - ((x + i) % 92);
+        const sy = v - top + ((y + j) % 64);
+        const src = (sy * width + sx) * 4, dst = ((y + j) * width + x + i) * 4;
+        const shade = Math.abs(distance) < 1.5 ? 0.75 : 1;
+        for (let k = 0; k < 3; k++) out.data[dst + k] = samples[src + k]! * shade;
+        out.data[dst + 3] = 255 * alpha;
+      }
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+  return { canvas, top };
+}
+
 const shoreStep = 2;
 function exteriorWater(native: BaseTerrainModel, bounds: LandscapeBounds) {
   const columns = Math.ceil(bounds.width / shoreStep) + 1,

@@ -10,8 +10,7 @@ import {
 } from '../../../packages/core';
 import { SierraActionFrame } from './SierraActionFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { DiplomacyShield15 } from './DiplomacyShield15';
-import { cardRealmIndex } from './unit-battlecard-data';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { characterName15, provinceName15, realmName15 } from './sierra-navigation15';
 import {
   emptyStrategicDraft15,
@@ -237,9 +236,9 @@ export function Espionage15Panel(
                         id: r.id,
                         label: realmName15(sc, r.id),
                         emblem: (
-                          <DiplomacyShield15
+                          <CampaignShield15
                             pack={props.pack}
-                            index={cardRealmIndex(sc, r.id) ?? undefined}
+                            scenario={sc} realmId={r.id}
                           />
                         ),
                       }))}
@@ -339,9 +338,9 @@ export function Espionage15Panel(
                                 detail: realmName15(sc, t.realmId),
                                 reason: t.reason,
                                 emblem: (
-                                  <DiplomacyShield15
+                                  <CampaignShield15
                                     pack={props.pack}
-                                    index={cardRealmIndex(sc, t.realmId) ?? undefined}
+                                    scenario={sc} realmId={t.realmId}
                                   />
                                 ),
                               }))}

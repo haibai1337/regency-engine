@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9-b3.1 · Beta 3 Patch 1
+
+- Kiergard joins both Birthright 1.5 faction lists. Its ten provinces bring the campaign to 224 provinces. Kiergard begins as a vassal of the Gorgon. Start a new campaign to play on this map.
+- Character sheets, inventory and spellbooks use new artwork. The Council, Maintenance, funding and diplomacy screens also have interface changes.
+- Every Birthright 1.5 Auto battle now uses a reconstruction of Sierra's duel system for regular troops and officers, including Auto on a tactical offer. Isolated officers can fight. Ordinary officers can die in a duel.
+- The Gorgon and Rhuobhe survive Auto duels but still need a retreat route if defeated. Rhuobhe needs a local route. Only the Gorgon can teleport to another safe province owned by Gorgon's Crown. Without a refuge either ruler dies, with no automatic return. Officers can still die from HP loss in a played tactical battle.
+- **Allow diplomacy with the Gorgon** controls negotiations in both directions. It starts off. Existing oaths and the Gorgon Plot have separate rules.
+- The desktop launcher checks for signed updates on **Preview** by default and keeps a saved **Stable** choice. Automatic downloads are off by default. The engine and HD pack have separate versions.
+- The full Windows ZIP includes Patch 1. Existing Beta 3 players can use the small patch and keep their HD pack.
+
 ## 0.9-b3 · Final Beta
 
 - Artwork update for Windows restores HD faces in Seaward and the palace icon on the strategic map. The original 0.9-b3 ZIP can use the small update without reimporting game data.

@@ -22,10 +22,10 @@ import { MaritimeRoutes } from './maritime-routes';
 import { charterBetween } from '../core/maritime';
 import { holdingMarkers, type HoldingMarker } from './holding-markers';
 import { TerrainIllustration } from './terrain-art';
-import { architecturalSites, mapPalaces, palaceIcon, palaceMarkers, type ArchitecturalSite } from './architecture';
+import { architecturalSites, campaignQuays, mapPalaces, palaceIcon, palaceMarkers, type ArchitecturalSite } from './architecture';
 import { originalPlaceGraphicIndex } from '../import-tools/art-identities';
-import { landscapeBoundsFor } from './landscape-extent';
-import { figureColorGroup, figureLiveryHex, recolorFigurePixels } from './figure-livery';
+import { landscapeBoundsFor, originalBayMargin } from './landscape-extent';
+import { figureColorGroup, figureLiveryHex, loadFigurePalette, namedLiveryGroup, recolorFigurePixels } from './figure-livery';
 import {
   MovementSheetCache, movementSheet, movementDirection, movementFrame, marchProgress, marchColumn,
   marchSheetKey, reliefMovementSheet, reliefMarchColumn, reliefFrameSize, reliefFigureExtent,
@@ -156,6 +156,8 @@ export class WorldMap {
   private fitScale = 1;
   private originalArt: OriginalMapArt | null = null;
   private originalBackground: Sprite | null = null;
+  private bayMargin: Sprite | null = null;
+  private exteriorProvinces = false;
   private textures = new Map<string, Texture>();
   private holdingTextures = new Map<string, Texture>();
   private hdFigures = new Map<string, Texture>();
@@ -288,13 +290,7 @@ export class WorldMap {
       fallback: 'original Sierra map figurine',
     });
     try {
-      const response = await fetch('/original/palettes/DEFAULT.COL');
-      if (!response.ok) throw Error('Missing native figure palette');
-      const bytes = await response.arrayBuffer(),
-        header = new DataView(bytes);
-      if (bytes.byteLength !== 776 || header.getUint32(4, true) !== 0xb123)
-        throw Error('Invalid native figure palette');
-      this.figurePalette = new Uint8Array(bytes, 8);
+      this.figurePalette = await loadFigurePalette();
       this.host.dataset.figureColors = 'native two-range realm palette';
     } catch {
       this.host.dataset.figureColors = 'source colors: native palette unavailable';
@@ -348,6 +344,9 @@ export class WorldMap {
         this.originalBackground = background;
         background.width = this.size.width;
         background.height = this.size.height;
+        const east = this.scenario.provinces.filter(p =>
+          provinceRings(p).some(ring => ring.some(([x]) => x > this.size.width)));
+        this.exteriorProvinces = east.length > 0;
         this.world.addChild(background);
         this.host.dataset.originalMap = 'aligned-1-to-1';
         const figures = this.loadFigures(this.originalArt);
@@ -370,6 +369,21 @@ export class WorldMap {
           this.host.dataset.terrainError =
             error instanceof Error ? error.message : 'Illustrated terrain unavailable';
           // An optional illustration failure leaves the original map and all interactions usable.
+          if (east.length) {
+            const land = new Graphics();
+            for (const p of east)
+              this.path(land, p, p.terrain === 'forest' ? 0x526540 : p.terrain === 'hills' ? 0x987849 : 0xa28e61, 1);
+            this.world.addChildAt(land, this.world.getChildIndex(background));
+          }
+        }
+        // Keep the unscaled Sierra sprite above the supplementary landscape
+        // in Original. Relief hides that sprite. Both use the same camera.
+        if (east.length && this.reliefReady) this.world.addChild(background);
+        if (east.some(p => p.regionId === 'kiergard-brechtur')) {
+          const margin = originalBayMargin(texture.source.resource as HTMLImageElement);
+          this.bayMargin = new Sprite(Texture.from(margin.canvas));
+          this.bayMargin.position.set(this.size.width, margin.top);
+          this.world.addChild(this.bayMargin);
         }
         this.host.dataset.terrainObjects = String(this.terrain.anchors.length);
         this.host.dataset.terrainKinds = JSON.stringify(
@@ -497,8 +511,10 @@ export class WorldMap {
           ) * 1.12;
         // Frame the peninsula and the whole strait on the native bitmap.
         // The extra southern margin remains available when panning.
-        const southern = this.scenario.provinces.find(p=>p.id === this.view.selected)?.regionId === 'mieres';
-        if (southern) this.scale = Math.max(this.scale, Math.min(this.host.clientWidth/830,this.host.clientHeight/500));
+        const region = this.scenario.provinces.find(p=>p.id === this.view.selected)?.regionId;
+        if (region === 'mieres') this.scale = Math.max(this.scale, Math.min(this.host.clientWidth/830,this.host.clientHeight/500));
+        if (region === 'kiergard-brechtur')
+          this.scale = Math.max(this.scale, Math.min(this.host.clientWidth/710,this.host.clientHeight/570));
         this.world.scale.set(this.scale);
         const center = this.scenario.provinces.find((p) => p.id === this.view.selected)?.center ?? [
           this.size.width / 2,
@@ -525,6 +541,7 @@ export class WorldMap {
     this.sailings.draw(this.scenario.maritimeRoutes,this.view,this.scale,this.hovered);
     if (this.originalBackground)
       this.originalBackground.visible = !this.illustrated || !this.terrain.baseStats.opaque;
+    if (this.bayMargin) this.bayMargin.visible = !this.illustrated;
     this.host.dataset.cameraX = String(this.world.x);
     this.host.dataset.cameraY = String(this.world.y);
     this.host.dataset.mapScale = String(this.scale);
@@ -1023,7 +1040,8 @@ export class WorldMap {
     };
     for (const item of this.shapes.values()) item.label.visible = false;
     // At inspection zoom a realm title can otherwise take the only gap below the palace.
-    const selectedFirst = selectedPalace || this.view.selected.startsWith('mieres-');
+    const selectedFirst = selectedPalace || this.view.selected.startsWith('mieres-') ||
+      this.view.selected.startsWith('kiergard-');
     if (selectedFirst) province(this.view.selected, true);
     for (const realm of this.realmLabels) {
       place(realm.text, compact ? (z < 0.36 ? 13 : z < 0.65 ? 15 : 18) : 20, realm.anchors, true);
@@ -1119,9 +1137,8 @@ export class WorldMap {
     }).catch(() => { /* Retain shared artwork without per-frame retries. */ });
   }
   /** Crop transparent padding at texture upload; source images stay untouched. */
-  private liveryTexture(base: Texture, name: string, owner: string, hd: boolean) {
+  private liveryTexture(base: Texture, name: string, group: number, hd: boolean) {
     if (hd && naturalMonsterColors.has(name)) return base;
-    const group = figureColorGroup(this.scenario, owner);
     if (!this.figurePalette || !group) return base;
     const key = `${hd ? 'hd' : 'original'}:${name}:${group}`;
     this.activeLiveries.add(key);
@@ -1214,7 +1231,7 @@ export class WorldMap {
   }
   /** Recolour and upload only four frames for the chosen direction. This keeps
    * transient animated variants out of the larger static-figure cache. */
-  private marchStrip(sheet: Texture, march: FigureMarch, group: number) {
+  private marchStrip(sheet: Texture, march: FigureMarch, design: string, group: number) {
     if (this.marchStrips.size >= 24) {
       const active = new Set([...this.marches.values()].map(m => m.stripKey));
       const idle = [...this.marchStrips.keys()].find(key => !active.has(key));
@@ -1231,7 +1248,7 @@ export class WorldMap {
     if (group && this.figurePalette) {
       const pixels = ctx.getImageData(0, 0, canvas.width, size);
       pixels.data.set(recolorFigurePixels(
-        pixels.data, canvas.width, size, this.figurePalette, group, true, march.name,
+        pixels.data, canvas.width, size, this.figurePalette, group, true, design,
       ));
       ctx.putImageData(pixels, 0, 0);
     }
@@ -1249,11 +1266,12 @@ export class WorldMap {
     march.requested = true;
     if (!key) return;
     const hd = key.startsWith('hd:');
+    const design = hd ? key.slice(3) : march.name;
     // Violet skin and the natural colours of monsters are not cloth.
-    const group = hd && key === 'hd:' + march.name &&
-      !naturalMonsterColors.has(march.name) && !['AWNSH1', 'AWNSH2', 'AWNSH3'].includes(march.name)
-      ? figureColorGroup(this.scenario, march.owner) : 0;
+    let group = figureColorGroup(this.scenario, march.owner);
     if (hd) {
+      if (design !== march.name) group = namedLiveryGroup(design);
+      else if (naturalMonsterColors.has(design) || ['AWNSH1', 'AWNSH2', 'AWNSH3'].includes(design)) group = 0;
       march.stripKey = key + ':' + march.direction.row + ':' + group;
       const cached = this.marchStrips.get(march.stripKey);
       if (cached) {
@@ -1265,12 +1283,12 @@ export class WorldMap {
     void this.movementCache.get(key, active).then(sheet => {
       if (!sheet || this.stopped || this.marches.get(march.key) !== march || march.sheetKey !== key) return;
       if (hd) {
-        const strip = this.marchStrips.get(march.stripKey!) ?? this.marchStrip(sheet, march, group);
+        const strip = this.marchStrips.get(march.stripKey!) ?? this.marchStrip(sheet, march, design, group);
         if (strip) march.frames = this.movingFrames.get(strip);
         return;
       }
       const metadata = movementSheet(march.name)!;
-      const variant = this.liveryTexture(sheet, march.name + '_M', march.owner, false);
+      const variant = this.liveryTexture(sheet, march.name + '_M', group, false);
       let frames = this.movingFrames.get(variant);
       if (!frames) {
         frames = Array.from({ length: 20 }, (_, index) => {
@@ -1447,9 +1465,10 @@ export class WorldMap {
       state.ports !== this.lastState.ports ||
       state.playerRealm !== this.lastState.playerRealm;
     if (changed || visualKey !== this.overlay) {
-      this.terrain.objects.visible = this.illustrated;
-      this.terrain.ground.visible = this.illustrated;
-      this.terrain.water.visible = this.illustrated;
+      const landscape = this.illustrated || (this.exteriorProvinces && this.reliefReady);
+      this.terrain.objects.visible = landscape;
+      this.terrain.ground.visible = landscape;
+      this.terrain.water.visible = landscape;
       const provinces = new Map(state.provinces.map((p) => [p.id, p])),
         realms = new Map(this.scenario.realms.map((r) => [r.id, r]));
       this.frontiers.update(provinces, state.playerRealm);
@@ -1465,6 +1484,7 @@ export class WorldMap {
         if (Array.isArray(point) && owned.some((p) => insideProvince(+point[0], +point[1], p)))
           anchors.push([+point[0], +point[1]]);
         if (owned.some(p=>p.id==='mieres-mielen')) anchors.push([475,1992]);
+        if (owned.some(p=>p.id==='kiergard-kierholme')) anchors.push([1711,688]);
         for (const p of owned) anchors.push(p.center);
       }
       this.realmLabels.sort(
@@ -1488,7 +1508,7 @@ export class WorldMap {
           item = this.shapes.get(def.id)!;
         const source = sourcePotential(this.scenario, p.id, p.level);
         item.label.text = this.originalArt ? `${def.name}\n${p.level}/${source}` : def.name;
-        item.detail = Math.min(def.regionId === 'mieres' ? 1.2 : 1.38, 1.38 - Math.min(5, p.level) * 0.1);
+        item.detail = Math.min(def.regionId === 'kiergard-brechtur' ? 1 : def.regionId === 'mieres' ? 1.2 : 1.38, 1.38 - Math.min(5, p.level) * 0.1);
         let tint = Number.parseInt((realms.get(p.owner)?.color ?? '#aaaa88').slice(1), 16);
         if (view.overlay === 'economic')
           tint = [0xb4ae81, 0xa6aa79, 0x8e9e6e, 0x6d8c62, 0x467858][
@@ -1686,9 +1706,11 @@ export class WorldMap {
             const ownerColor = this.figurePalette
               ? figureLiveryHex(this.figurePalette, colorGroup)
               : (realms.get(owner)?.color ?? '#c5af74');
+            const design = dedicated ? override!.regentId : name;
+            const livery = dedicated ? namedLiveryGroup(design) : colorGroup;
             const s = new Sprite(
               holding ? this.holdingTexture(name, t, ownerColor) :
-              figure && !dedicated ? this.liveryTexture(t, name, owner, Boolean(enhanced)) : t,
+              figure && livery ? this.liveryTexture(t, design, livery, Boolean(enhanced)) : t,
             );
             s.anchor.set(0.5, holding ? 0.5 : 1);
             s.position.set(x, y);
@@ -1815,16 +1837,17 @@ export class WorldMap {
             const name = graphic !== undefined ? this.originalArt.icons[graphic] : 'CASTLE1';
             if (name) sprite(name, center[0], center[1]);
           }
-          if (!this.illustrated && p.id === 'mieres-seaward' && this.originalArt.icons[94] &&
-              state.ports?.some(port => port.provinceId === p.id))
-            sprite(this.originalArt.icons[94],666,1978);
+          if (!this.illustrated && this.originalArt.icons[94]) {
+            const port = state.ports?.find(port => port.provinceId === p.id && campaignQuays[port.id]);
+            if (port) sprite(this.originalArt.icons[94], ...campaignQuays[port.id]!);
+          }
           const selected = view.selectedStack ?? this.selectedStack;
           const stacks = view.showUnits === false ? [] : availableStacks
             .filter((a) => a.provinceId === p.id)
             .map((band) => {
               const character = stackFigureCharacter(state, band, this.scenario);
               const priority = band.id === selected ? Infinity
-                : def.regionId === 'mieres' && band.realmId === state.playerRealm ? 2000
+                : (def.regionId === 'mieres' || def.regionId === 'kiergard-brechtur') && band.realmId === state.playerRealm ? 2000
                 : character ? characterFigurePriority(state, character, this.scenario) : 0;
               return { band, character, priority };
             });
@@ -2032,6 +2055,8 @@ export class WorldMap {
     this.host.removeEventListener('pointercancel', this.cancel);
     this.host.removeEventListener('pointerleave', this.leave);
     this.host.removeEventListener('wheel', this.wheel);
+    this.bayMargin?.destroy({ texture: true, textureSource: true });
+    this.bayMargin = null;
     this.app?.destroy(true, { children: true });
     this.terrain.destroy();
     for (const texture of this.holdingTextures.values()) texture.destroy(true);

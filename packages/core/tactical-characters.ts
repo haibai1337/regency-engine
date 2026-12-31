@@ -1,7 +1,7 @@
 /** Read-only bridge. Keep this side of the dependency graph out of combat replay. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import { STRATEGIC_ITEMS15 } from './strategic-items15';
-import { mieresModel } from '../world-data/mieres-models';
+import { sharedCampaignModel } from '../world-data/mieres-models';
 import {
   character35,
   characterActor35,
@@ -67,8 +67,9 @@ function snapshot(
   const sheet = state ? character35(overlays.characters!, id, state) : source;
   const avatarId = sheet.inventory.avatarId;
   const native = campaignCharacter(scenario, id);
-  const sharedModel = live && source.original.sourceFormat === 'mieres-hd-v1' &&
-    mieresModel(id)?.avatarId === avatarId;
+  const sharedModel = live &&
+    (source.original.sourceFormat === 'mieres-hd-v1' || source.original.sourceFormat === 'kiergard-hd-v1') &&
+    sharedCampaignModel(id)?.avatarId === avatarId;
   if (
     !native ||
     !avatarId ||

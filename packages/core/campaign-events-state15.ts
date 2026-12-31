@@ -26,6 +26,7 @@ export const campaignEventRequests15 = [
   z.strictObject({
     kind: z.literal('campaign-options'),
     options: campaignEventOptionsSchema.optional(),
+    gorgonAnuireDiplomacy: z.boolean().optional(),
     expireIdleWars: z.boolean().optional(),
     difficulty: campaignDifficultySchema.optional(),
   }),

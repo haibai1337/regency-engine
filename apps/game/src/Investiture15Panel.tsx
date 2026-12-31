@@ -18,8 +18,7 @@ import {
 } from '../../../packages/core';
 import { SierraActionFrame } from './SierraActionFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { DiplomacyShield15 } from './DiplomacyShield15';
-import { cardRealmIndex } from './unit-battlecard-data';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { characterName15, otherResponders15, provinceName15, realmName15 } from './sierra-navigation15';
 import { specialActionReview15 } from './special-action-ui15';
 import {
@@ -75,7 +74,7 @@ export function Investiture15Panel(
           bid: wholeRP15('0'),
         }).reason,
         emblem: (
-          <DiplomacyShield15 pack={props.pack} index={cardRealmIndex(sc, p.owner) ?? undefined} />
+          <CampaignShield15 pack={props.pack} scenario={sc} realmId={p.owner} />
         ),
       })),
     [s, sc, b, occupied],

@@ -1,8 +1,10 @@
 /** Diplomacy presentation adapters. Court remains the sole authority for price and execution. */
 import {
   characterActor35,
+  diplomaticReaction,
   diplomaticOutlook15,
   diplomaticTargetAvailable,
+  gorgonDiplomacyBlocked15,
   goldUnits,
   playerAuthorization15,
   playerControls,
@@ -24,6 +26,23 @@ import {
 import { actionPercent } from './action-chance';
 import { parseGoldInput15 } from './player-input15';
 import { provinceName15, realmName15 } from './sierra-navigation15';
+
+/** Colour of the other realm's attitude toward the viewer, as in the diplomacy list. */
+export function diplomacyRelationClass15(s: State, viewer: string, other: string) {
+  const t = relation(s, viewer, other);
+  if (
+    t?.kind === 'war' ||
+    s.warDeclarations?.some(
+      (w) => (w.actor === viewer && w.target === other) || (w.actor === other && w.target === viewer),
+    )
+  )
+    return 'war';
+  if (diplomaticReaction(s, other, viewer) < 25) return 'dislike';
+  if (t?.kind === 'vassal') return 'vassal';
+  if (t?.kind === 'alliance') return 'alliance';
+  if (t?.kind === 'pact') return 'pact';
+  return 'neutral';
+}
 
 export type DiplomaticProposal15 = Extract<DevelopmentOrder15, { kind: 'diplomacy' }>;
 export type DiplomaticProgress15 = CourtProjection15['orders'][number] & {
@@ -153,6 +172,8 @@ export function diplomaticCounterpartyProblem15(
   realmId: string,
   target: string,
 ) {
+  if (gorgonDiplomacyBlocked15(s, realmId, target))
+    return 'Diplomacy with the Gorgon is off in Campaign Access.';
   if (
     !diplomaticTargetAvailable(s, realmId, target) ||
     s.realms.find((r) => r.id === target)?.lieutenantOf

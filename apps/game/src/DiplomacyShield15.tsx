@@ -1,6 +1,112 @@
 import { useEffect, useRef } from 'react';
 import { loadStatusArt, remappedIndex } from './character-status-art';
 import { assetUrl, type OriginalAssets } from './original-assets';
+import type { Scenario } from '../../../packages/core/schema';
+import { cardRealmIndex } from './unit-battlecard-data';
+
+// Small HD devices at the 24 x 20 diplomatic list size. Use the actual
+// realm colour. Never assign a Sierra campaign index for heraldry.
+const devices: Record<string, string[]> = {
+  'mieres-governor': ['   #   ', '  ##   ', ' ### # ', '#### ##', '   #   ', '#######', ' ##### '],
+  'mieres-mhistecai': ['   #   ', ' # # # ', '  ###  ', '### ###', '  ###  ', ' # # # ', '   #   '],
+  'mieres-eloele': ['  #### ', ' ###   ', '###   #', '###    ', '###    ', ' ###   ', '  #### '],
+  'mieres-vos': ['#  #  #', '## # ##', '#######', '## # ##', '#  #  #', '   #   ', '   #   '],
+  'mieres-nesirie': ['   #   ', '  ###  ', '       ', ' ##  ##', '   ##  ', ' ##  ##', '   ##  '],
+  'kiergard-markgraf': [
+    '   #   ',
+    '#  #  #',
+    '## # ##',
+    ' ##### ',
+    ' # # # ',
+    ' ##### ',
+    '       ',
+  ],
+  'kiergard-mournsinger': [
+    '#    ##',
+    ' #  ###',
+    '  #  # ',
+    '   #   ',
+    '  # #  ',
+    '##   # ',
+    '##    #',
+  ],
+  'kiergard-slave-drivers': [
+    '    ###',
+    '   #  #',
+    '   #  #',
+    ' ##### ',
+    '#  #   ',
+    '#  #   ',
+    '###    ',
+  ],
+  'kiergard-sayer': ['     ##', '   ####', '  ### #', ' ### ##', ' ## ## ', ' ####  ', '#      '],
+};
+
+export function CampaignShield15({
+  pack,
+  scenario,
+  realmId,
+}: {
+  pack: OriginalAssets;
+  scenario: Scenario;
+  realmId: string;
+}) {
+  const color = scenario.realms.find((r) => r.id === realmId)?.color;
+  return <RealmDevice15 pack={pack} realmId={realmId} color={color}
+    index={cardRealmIndex(scenario, realmId) ?? undefined} />;
+}
+
+export function RealmDevice15({ pack, realmId, color, index }: {
+  pack: OriginalAssets;
+  realmId: string;
+  color?: string;
+  index?: number;
+}) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const mark = devices[realmId];
+  useEffect(() => {
+    if (!mark || !color || !ref.current) return;
+    const ctx = ref.current.getContext('2d')!;
+    ctx.clearRect(0, 0, 24, 20);
+    const enamel = ctx.createLinearGradient(2, 0, 21, 18);
+    enamel.addColorStop(0, '#ffecbb');
+    enamel.addColorStop(0.26, color);
+    enamel.addColorStop(0.55, color);
+    enamel.addColorStop(1, '#150c0b');
+    for (let y = 0; y < 20; y++) {
+      const x = 1 + (y < 10 ? 0 : [1, 1, 2, 2, 3, 4, 5, 6, 8, 9][y - 10]!);
+      ctx.fillStyle = '#341d0f';
+      ctx.fillRect(x, y, 24 - 2 * x, 1);
+      if (y === 0 || y === 19) continue;
+      ctx.fillStyle = y < 13 ? '#efcd79' : '#ba8745';
+      ctx.fillRect(x + 1, y, 22 - 2 * x, 1);
+      if (y > 1 && y < 18) {
+        ctx.fillStyle = enamel;
+        ctx.fillRect(x + 2, y, 20 - 2 * x, 1);
+      }
+    }
+    for (const shadow of [1, 0]) {
+      ctx.fillStyle = shadow ? '#351e19' : '#fff1bb';
+      mark.forEach((row, y) =>
+        [...row].forEach((value, x) => {
+          if (value === '#') ctx.fillRect(5 + 2 * x, 3 + 2 * y + shadow, 2, 2);
+        }),
+      );
+    }
+  }, [mark, color]);
+  return mark && color ? (
+    <canvas
+      ref={ref}
+      width={24}
+      height={20}
+      className="diplomacy-native-shield"
+      data-realm-id={realmId}
+      aria-hidden="true"
+    />
+  ) : (
+    <DiplomacyShield15 pack={pack} index={index} />
+  );
+}
 
 /** Existing importer emits bounded indexed PNGs with filter zero. Read their preserved indices
  * rather than trying to infer a palette index from RGB. No new source asset or pipeline. */

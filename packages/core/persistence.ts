@@ -154,6 +154,12 @@ export function deserializeCampaign(
   },
 ): StoredCampaign {
   const raw = JSON.parse(bounded(text));
+  // Report an incompatible world before interpreting its editor, overlay or journal data.
+  if (raw?.format === 'birthright-hd' && raw.version === 2 &&
+      raw.campaign?.scenarioId === scenario.id && scenario.fingerprint &&
+      typeof raw.campaign.scenarioFingerprint === 'string' &&
+      raw.campaign.scenarioFingerprint !== scenario.fingerprint)
+    throw Error('Incompatible Birthright 1.5 campaign map or dataset. Start a new campaign or load this save in its original build. The save is unchanged.');
   if (raw?.campaign?.adventureRun15 && raw.campaign.adventureRun15.version !== 2)
     throw Error('This pre-release Adventure save uses a retired trial contract. Start a campaign without that trial; no automatic migration is supplied.');
   const save = saveSchema.parse(raw as unknown);

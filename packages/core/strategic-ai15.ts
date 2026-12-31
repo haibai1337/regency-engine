@@ -18,7 +18,7 @@ import { allied, defendsAlly15, fieldOpponents15, mayEnter, mayInvade, investitu
 import { provinceController } from './domains';
 import { armyPower, relation } from './selectors';
 import { autoResolve } from './combat';
-import { diplomaticReaction } from './diplomacy';
+import { diplomaticReaction, gorgonDiplomacyBlocked15 } from './diplomacy';
 import { playerControls } from './fealty';
 import { rulingRegent } from './regents';
 import { regencyResources15 } from './regency15';
@@ -1258,6 +1258,7 @@ export function planStrategicNPC15(
         .filter(
           (x) =>
             x.owner !== actor &&
+            !gorgonDiplomacyBlocked15(s, actor, x.owner) &&
             reach.has(x.provinceId) &&
             !isAlly(x.owner) &&
             (!sourceTarget || x.owner === sourceTarget) &&
@@ -1452,7 +1453,8 @@ export function planStrategicNPC15(
     if (!strategy && (sourceAction === 27 || sourceAction === 30)) {
       const neighbors = [
         ...new Set(own.flatMap((p) => adjacent(p.id).map((id) => provinces.get(id)!.owner))),
-      ].filter((id) => id !== actor && (!sourceTarget || id === sourceTarget));
+      ].filter((id) => id !== actor && (!sourceTarget || id === sourceTarget) &&
+        !gorgonDiplomacyBlocked15(s, actor, id));
       for (const target of neighbors.slice(0, NPC_POLICY15.candidates)) {
         const t = relation(s, actor, target);
         if (t?.kind === 'vassal' || t?.kind === 'alliance' || t?.lastProposalTurn === s.turn)
@@ -1583,7 +1585,7 @@ export function planStrategicNPC15(
   const neighbors = [
     ...new Set(own.flatMap((p) => adjacent(p.id).map((id) => provinces.get(id)!.owner))),
   ]
-    .filter((id) => id !== actor)
+    .filter((id) => id !== actor && !gorgonDiplomacyBlocked15(s, actor, id))
     .sort(compareIds)
     .slice(0, NPC_POLICY15.candidates);
   for (const target of strategy ? [] : neighbors) {

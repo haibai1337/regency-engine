@@ -1,0 +1,577 @@
+/* Painted surfaces and cutouts are shared only by the 1.5 character dialogs. */
+dialog.modal.folio15,
+dialog.rpg-sheet.folio15[open] {
+  --ink: #351c10;
+  --wine: #761d17;
+  --gilt: #f5cd80;
+  --light: #fff0c8;
+  --red-tab: url('/art/character15/red-tab.webp');
+  --brown-tab: url('/art/character15/brown-tab.webp');
+  --leather: url('/art/character15/leather.webp');
+  --vellum: url('/art/character15/vellum.webp');
+  --flourish: url('/art/character15/flourish.webp');
+  --codex: url('/art/character15/codex.webp');
+  --unit: clamp(0.87px, min(0.07321vw, 0.13021dvh), 1.4px);
+  --gap: calc(12 * var(--unit));
+  --control: calc(44 * var(--unit));
+  --headline: calc(23 * var(--unit));
+  --body: max(15px, calc(16 * var(--unit)));
+  --small: max(13px, calc(14 * var(--unit)));
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(89vw, 1700px);
+  height: min(90dvh, 970px);
+  max-width: 98vw;
+  max-height: 98dvh;
+  border: calc(18 * var(--unit)) solid transparent;
+  border-image: url('/art/character15/walnut.webp') 72 fill / calc(28 * var(--unit)) stretch;
+  background: #210f07;
+  box-shadow: 0 16px 70px #000d;
+  color: var(--light);
+  padding: 0 calc(10 * var(--unit));
+  font:
+    var(--body)/1.22 Georgia,
+    'Times New Roman',
+    serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow: hidden;
+  text-align: left;
+}
+dialog.folio15::backdrop {
+  background: #100a07bf;
+  backdrop-filter: blur(3px);
+}
+dialog.modal.folio15 > .modal-header {
+  display: none;
+}
+dialog.modal.folio15 > .modal-body {
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: none;
+}
+.folio-body {
+  height: 100%;
+  display: grid;
+  grid-template-rows: calc(98 * var(--unit)) minmax(0, 1fr) calc(70 * var(--unit));
+}
+.folio15 :where(section, div, span, fieldset, nav) {
+  min-width: 0;
+  min-height: 0;
+}
+.folio15 p {
+  line-height: 1.32;
+  margin: 0.45em 0;
+}
+.folio15 small {
+  font:
+    var(--small)/1.25 Georgia,
+    serif;
+}
+.folio15 h3 {
+  color: var(--gilt);
+  font:
+    bold var(--headline)/1.14 Georgia,
+    serif;
+  font-variant: small-caps;
+  text-align: center;
+  margin: 0;
+}
+.folio15 .folio-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #b58546 transparent;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.folio15 .folio-emblem {
+  width: calc(30 * var(--unit));
+  height: calc(30 * var(--unit));
+  object-fit: contain;
+  filter: drop-shadow(0 1px 1px #1d09068c);
+  flex-shrink: 0;
+}
+dialog.folio15[open] button,
+dialog.folio15 button.rpg-open {
+  min-height: var(--control);
+  padding: 0.3em 1.4em;
+  border: 0;
+  border-radius: 0;
+  background: var(--brown-tab) center / 100% 100% no-repeat;
+  color: var(--light);
+  font:
+    bold var(--body)/1.1 Georgia,
+    serif;
+  text-shadow: 0 2px 3px #000;
+  white-space: nowrap;
+  box-shadow: none;
+  transition: filter 0.14s;
+}
+dialog.folio15 button:is(.folio-primary, [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--red-tab) center / 100% 100% no-repeat;
+  color: #ffeaad;
+}
+dialog.folio15 button:enabled:hover {
+  filter: brightness(1.23);
+}
+dialog.folio15 button:enabled:active {
+  filter: brightness(0.91);
+}
+dialog.folio15 button:disabled {
+  filter: saturate(0.35);
+  opacity: 0.63;
+}
+dialog.folio15 :focus-visible {
+  outline: 2px solid #efae4d;
+  outline-offset: -3px;
+}
+dialog.folio15 select {
+  height: calc(33 * var(--unit));
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 0.4em;
+  color: #361c0b;
+  background: #fbdfab;
+  border: 1px solid #865326;
+  font: inherit;
+}
+.folio-heading {
+  display: grid;
+  grid-template-columns: 29% 42% 29%;
+  align-items: center;
+  padding: 0 1.4% 0.45%;
+  text-shadow:
+    0 2px 4px #0e0403,
+    0 1px 1px #000;
+}
+.folio-title,
+.folio-domain,
+.folio-footer,
+.gallery-controls,
+.folio-purse,
+.folio-message,
+.folio-spell-summary,
+.folio-piece,
+.blood-title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.folio-title,
+.folio-domain {
+  font-size: calc(23 * var(--unit));
+  font-variant: small-caps;
+  letter-spacing: 0.025em;
+  color: var(--gilt);
+}
+.folio-title > div {
+  position: relative;
+  text-align: center;
+  padding-bottom: 0.95em;
+  width: 77%;
+}
+.folio-title > .folio-emblem {
+  width: 18%;
+  height: auto;
+}
+.folio-title > div .folio-emblem {
+  position: absolute;
+  width: 100%;
+  height: 1.58em;
+  object-fit: fill;
+  left: 0;
+  bottom: -0.37em;
+}
+.folio-name {
+  text-align: center;
+}
+.folio-name h2 {
+  margin: 0;
+  font:
+    bold calc(37 * var(--unit))/1.18 Georgia,
+    serif;
+  color: #fff3cd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.folio-name span {
+  display: block;
+  margin-top: 0.2em;
+  text-transform: uppercase;
+  font-size: var(--small);
+  letter-spacing: 0.22em;
+  color: var(--gilt);
+}
+.folio-domain {
+  justify-content: flex-end;
+  text-align: right;
+  line-height: 1.12;
+}
+.folio-domain .diplomacy-native-shield {
+  width: calc(66 * var(--unit));
+  height: calc(66 * var(--unit));
+  padding: calc(16 * var(--unit)) calc(13 * var(--unit));
+  background: url('/art/character15/medallion.webp') center / contain no-repeat;
+  flex: none;
+  image-rendering: pixelated;
+  filter: drop-shadow(1px 3px 3px #120604);
+}
+.folio-footer {
+  padding: 0.45% 0.4% 0;
+}
+.folio-message {
+  flex: 1;
+  justify-content: center;
+  overflow: auto;
+  max-height: 100%;
+  color: #ffe4ae;
+  text-shadow: 0 1px 2px #100701;
+}
+.folio-purse {
+  justify-content: center;
+  gap: 0.45em;
+  color: var(--gilt);
+  font-weight: bold;
+}
+.folio-footer > button {
+  min-width: 12%;
+}
+.folio-footer > .rpg-open {
+  min-width: 17%;
+}
+.folio-status {
+  display: grid;
+  grid-template-columns: 1.22fr 1.12fr 1fr;
+  gap: var(--gap);
+}
+.folio-gallery,
+.folio-record,
+.folio-blood,
+.folio-trappings,
+.folio-restricted,
+.armory-owner,
+.armory-rack,
+.armory-detail {
+  background: var(--leather) center / 100% 100% no-repeat;
+  box-shadow: 1px 3px 9px #0c0304b3;
+}
+.folio-gallery {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: url('/art/character15/loggia.webp') center / 100% 100% no-repeat;
+  border: 2px ridge #bb8643;
+}
+.folio-portrait {
+  aspect-ratio: 0.705;
+  position: relative;
+  background: url('/art/character15/portrait-frame.webp') center / 100% 100%;
+  box-shadow: 0 4px 15px #140700b3;
+}
+.folio-portrait img.status-portrait {
+  position: absolute;
+  inset: 11% 13%;
+  width: 74%;
+  height: 77%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  object-fit: contain;
+  background: #220f07;
+  box-shadow: none;
+}
+.folio-gallery .folio-portrait {
+  position: absolute;
+  width: 51%;
+  left: 3%;
+  top: 9%;
+}
+dialog.folio15 button.folio-figure,
+dialog.folio15 button.folio-figure:disabled {
+  position: absolute;
+  padding: 0;
+  right: 0;
+  bottom: 20%;
+  width: 49%;
+  height: 70%;
+  background: none;
+  filter: none;
+  opacity: 1;
+}
+.folio-figure .status-character-animation {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(2px 5px 3px #130a085e);
+}
+.gallery-controls {
+  position: absolute;
+  bottom: 4%;
+  inset-inline: 8%;
+  justify-content: center;
+}
+.gallery-controls button {
+  width: 42%;
+}
+.folio-record {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  padding: 5.2% 7.6%;
+  border-image: var(--vellum) 120 fill / calc(47 * var(--unit));
+  background: #e4ba78;
+  color: var(--ink);
+}
+.folio-record h3 {
+  color: var(--wine);
+  font-size: calc(21 * var(--unit));
+}
+.folio-classes {
+  text-align: center;
+  padding: 0 1%;
+}
+.folio-classes h3 {
+  margin-bottom: 0.18em;
+  font-size: calc(19.4 * var(--unit));
+  text-wrap: balance;
+}
+.folio-classes h3 span {
+  display: inline-block;
+}
+.folio-classes h3 span + span::before {
+  content: ' · ';
+  white-space: pre;
+}
+.folio-attributes,
+.folio-combat {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 5%;
+}
+.folio-attributes > div,
+.folio-combat > div,
+.folio-reference .folio-scroll > div,
+.folio-experience > div {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: calc(29 * var(--unit));
+  border-bottom: 1px solid #78441b50;
+}
+.folio-attributes > div {
+  min-height: calc(38 * var(--unit));
+  gap: 0.22em;
+}
+.folio-attributes .folio-emblem {
+  width: 1.65em;
+}
+.folio-attributes b,
+.folio-combat b,
+.folio-reference b {
+  margin-left: auto;
+  font-size: 1.15em;
+  text-align: right;
+  color: #5b1610;
+}
+.folio-combat .folio-emblem {
+  width: 1.42em;
+}
+.folio-experience {
+  margin: 0 2%;
+}
+.folio-experience > div {
+  justify-content: space-between;
+  border: 0;
+}
+.folio-experience small {
+  display: block;
+  text-align: center;
+}
+dialog.folio15 progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 0.6em;
+  margin: 0.2em 0 0.4em;
+  accent-color: #8a2119;
+}
+dialog.folio15 progress::-webkit-progress-bar {
+  background: #482312;
+  border: 1px ridge #a97931;
+}
+dialog.folio15 progress::-webkit-progress-value {
+  background: #a6331d;
+}
+.folio-reference {
+  gap: 0.45em;
+}
+/* Inspections opened from diplomacy inherit the treaty panel's heading rules. */
+dialog.folio15 .folio-reference > h3,
+dialog.folio15 .folio-restricted > h3 {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font: bold var(--headline)/1.14 Georgia, serif;
+  font-variant: small-caps;
+  color: var(--gilt);
+}
+dialog.folio15 .folio-reference > h3 {
+  color: var(--wine);
+}
+.folio-reference .folio-scroll {
+  flex: 1;
+}
+.folio-reference .folio-scroll > div {
+  min-height: 6.6%;
+  justify-content: space-between;
+}
+.folio-reference b {
+  font-size: 1em;
+}
+.folio-heritage {
+  display: grid;
+  grid-template-rows: 48% 1fr;
+  gap: var(--gap);
+}
+.folio-blood {
+  background-image: url('/art/character15/bloodline.webp');
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4% 6%;
+  text-align: center;
+  text-shadow: 1px 1px 3px #220302;
+}
+.blood-title {
+  height: 34%;
+  justify-content: center;
+}
+.blood-title h3 {
+  font-size: calc(27 * var(--unit));
+  color: #ffda87;
+}
+.blood-title .folio-emblem {
+  width: calc(59 * var(--unit));
+  height: 100%;
+}
+.blood-values {
+  width: 100%;
+  margin: 4% 0;
+  display: flex;
+  justify-content: space-around;
+}
+.blood-values small,
+.folio-piece small {
+  display: block;
+  color: var(--gilt);
+}
+.blood-values b {
+  font-size: 1.16em;
+}
+.folio-blood h4 {
+  margin: 0 0 0.3em;
+  font-size: 1.13em;
+  color: var(--gilt);
+  font-variant: small-caps;
+}
+.folio-blood .folio-scroll {
+  max-width: 95%;
+}
+.folio-trappings,
+.folio-restricted,
+.folio-equipped {
+  display: flex;
+  flex-direction: column;
+}
+.folio-trappings {
+  padding: 5% 7%;
+  gap: 0.3em;
+}
+.folio-equipped {
+  flex: 1;
+}
+.folio-trappings .folio-equipped:only-child .folio-piece {
+  padding: 0.8em 0.3em;
+}
+.folio-trappings .folio-equipped:only-child .folio-emblem {
+  width: 3em;
+  height: 3em;
+}
+.folio-equipped h3 {
+  margin-bottom: 0.28em;
+}
+.folio-piece {
+  border-top: 1px solid #e8ba6e4a;
+  padding: 0.37em 0.3em;
+}
+.folio-piece .folio-emblem,
+.folio-spell-summary .folio-emblem {
+  width: 2.4em;
+  height: 2.4em;
+}
+.folio-spell-summary {
+  padding-top: 0.4em;
+  border-top: 1px solid #e8ba6e66;
+  max-height: 39%;
+}
+.folio-spell-summary > div {
+  max-height: 100%;
+}
+.folio-spell-summary small {
+  color: var(--gilt);
+}
+.folio-restricted {
+  text-align: center;
+  align-items: center;
+  justify-content: center;
+  gap: 4%;
+  padding: 9%;
+}
+.folio-restricted .folio-emblem {
+  width: 75%;
+  height: 22%;
+}
+.folio-ledger > div {
+  width: 100%;
+}
+.folio-ledger > div p {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #e8ba6e4a;
+  padding-bottom: 0.4em;
+}
+.folio-ledger b {
+  color: var(--gilt);
+}
+.folio-ledger .folio-emblem:last-child {
+  height: 11%;
+}
+@media (max-width: 1250px), (max-height: 705px) {
+  dialog.modal.folio15,
+  dialog.rpg-sheet.folio15[open] {
+    width: 97vw;
+    height: 97dvh;
+  }
+}
+@media (max-aspect-ratio: 3/2) {
+  .folio-status {
+    grid-template-columns: 1fr 1.15fr 1fr;
+  }
+  .folio-body {
+    grid-template-rows: 14% 1fr 11%;
+  }
+  .folio-gallery .folio-portrait {
+    width: 63%;
+    top: 3%;
+  }
+  dialog.folio15 .folio-figure {
+    bottom: 15%;
+    width: 64%;
+    height: 48%;
+  }
+}

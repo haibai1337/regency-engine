@@ -74,6 +74,15 @@ function vassalTreaties(treaties: readonly FealtyIdentity[]) {
 export function nonLandedRegent(scenario: Scenario, domain: string) {
   const definition = scenario.realms.find((r) => r.id === domain);
   if (definition?.domainType !== 'holding') return undefined;
+  // Authored institutions have a named appointment and deployment instead
+  // of a Sierra REGENT slot. Never match an absent index to another absence.
+  if (definition.original?.index === undefined) {
+    const id = definition.regent.id;
+    if (!definition.regentCandidates?.includes(id) || !scenario.initial.characters?.some(
+      c => c.realmId === domain && c.role === 'regent' && c.regentId === id,
+    )) return undefined;
+    return scenario.regents?.find(r => r.id === id);
+  }
   return scenario.regents
     ?.filter(
       (r) =>

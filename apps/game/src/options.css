@@ -75,10 +75,7 @@
 }
 .options-access .options-setting {
   border-bottom: 1px solid #a88a5c55;
-  padding: 20px 0;
-}
-.options-access .options-event-note {
-  margin-top: 18px;
+  padding: 11px 0;
 }
 .options-tabs {
   display: flex;
@@ -110,6 +107,7 @@
   padding: 30px;
 }
 .options-tabs button,
+.update-actions button,
 .options-event-toolbar button {
   min-height: 40px;
   padding: 7px 16px;
@@ -123,6 +121,57 @@
 .options-tabs button[aria-pressed='true'] {
   background: #593b34;
   color: #fff0cd;
+}
+.original-presentation .modal.update-dialog {
+  width: min(670px, calc(100vw - 40px));
+}
+.update-dialog .update-status {
+  padding: 22px 26px 26px;
+  overflow: auto;
+}
+.update-status {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.update-status p,
+.options-updates .options-game > p {
+  color: #50391f;
+  margin: 12px 0;
+  line-height: 1.45;
+  font-size: 17px;
+}
+.options-updates .options-setting select {
+  min-height: 42px;
+  width: 126px;
+  margin: 0;
+  font-size: 16px;
+}
+.update-status progress {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+  accent-color: #50643d;
+}
+.update-status .update-notes {
+  max-height: min(220px, 26vh);
+  overflow: auto;
+  white-space: pre-line;
+  padding: 12px 0;
+  border-block: 1px solid #a88a5c88;
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+.update-actions .update-primary {
+  border: 2px solid #8c693c;
+  background: var(--hd-scroll) center/100% 100%, #ecd8ad;
+  color: #392410;
+  min-height: 44px;
+  padding-inline: 23px;
+  text-shadow: 0 1px #fff0cc;
 }
 .options-events {
   grid-template-columns: 1fr 1fr;

@@ -15,7 +15,7 @@ import { advanceOriginalNPCIntent15 } from './original-npc-ai15';
 import { rememberCampaign15, responsePolicy15 } from './npc-strategy15';
 import { executeMilitary15, warProblem15, executeController15, controllerSlot15 } from './warfare15';
 import { battleSides15, encounterEntries15, militaryRulesActive15, resolveEngagements15 } from './military-ordering15';
-import { commitTacticalOfficers15 } from './tactical-officers15';
+import { commitAutoOfficers15, commitTacticalOfficers15 } from './tactical-officers15';
 import { autoFieldResolver15, fieldResolver15, checkTacticalCards, checkedCampaignReplay15, campaignBattleProjection15 } from './tactical-campaign15';
 import { exportCombat } from './tactical-combat';
 import { autoResolve } from './combat';
@@ -906,8 +906,21 @@ function completeBuildings(s: State) {
         // Capital does not include upkeep. Newly completed levels require real support payment.
       }
 }
+function checkBattleDefeat15(
+  s: State, scenario: Scenario, eventId: string,
+  { rulerDeaths }: ReturnType<typeof commitTacticalOfficers15>,
+) {
+  const death = rulerDeaths.find(d => d.realmId === s.playerRealm &&
+    !projection(s).intelligence?.deaths.find(row => row.id === d.sourceEventId)?.successorId);
+  if (death && campaignOutcomeBoundary15(s))
+    reduceCampaignOutcome15(s, scenario, eventId, 'campaign-outcome', death);
+}
+
 /** Shared slot advancement; retiring an eliminated actor grants no actions or payments. */
-function advanceCourtSlot15(s: State, scenario: Scenario, b:CharacterOverlays35, militaryVersion: MilitaryVersion15, resume = false) {
+function advanceCourtSlot15(
+  s: State, scenario: Scenario, b: CharacterOverlays35, militaryVersion: MilitaryVersion15,
+  eventId: string, resume = false,
+) {
   const p = projection(s),
     ph = phase(s);
   if (resume) ph.cursor = ph.order.length;
@@ -918,12 +931,18 @@ function advanceCourtSlot15(s: State, scenario: Scenario, b:CharacterOverlays35,
       // hostile stacks fight now, before the next round or Maintenance.
       if (
         militaryRulesActive15(s) &&
-        resolveEngagements15(s, scenario, `round-${s.turn}-${ph.round}`, b, militaryVersion)
+        resolveEngagements15(s, scenario, `round-${s.turn}-${ph.round}`, b, militaryVersion,
+          (e, destinations, fallen) => checkBattleDefeat15(s, scenario, eventId,
+            commitAutoOfficers15(s, scenario, b, e.id, destinations, e.provinceId, fallen)))
       ) {
         ph.cursor = ph.order.length - 1; // Valid existing scheduler shape; roundEnd marks suspension.
         return;
       }
       if (p.military?.tactical) delete p.military.tactical.roundEnd;
+      if (s.outcome !== 'ongoing') {
+        ph.cursor = ph.order.length - 1;
+        return;
+      }
       if (!nextDomainRound(ph)) {
         ph.cursor = ph.order.length - 1;
         p.awaitingMaintenance = true;
@@ -977,7 +996,7 @@ function reduceCore(
   if (r.kind === 'campaign-outcome' || r.kind === 'continue-empire') {
     reduceCampaignOutcome15(s, scenario, eventId, r.kind);
     if (r.kind === 'campaign-outcome' && s.outcome === 'ongoing' &&
-      realm(s, ph.order[ph.cursor]!).eliminated) advanceCourtSlot15(s, scenario, b, militaryVersion);
+      realm(s, ph.order[ph.cursor]!).eliminated) advanceCourtSlot15(s, scenario, b, militaryVersion, eventId);
     return;
   }
   if (r.kind === 'adventure-enable' || r.kind === 'adventure-checkpoint') {
@@ -1063,7 +1082,7 @@ function reduceCore(
       return;
     }
     p.endedSlots.push({ seasonIndex: s.turn, round: ph.round, realmId: r.realmId });
-    advanceCourtSlot15(s, scenario, b, militaryVersion);
+    advanceCourtSlot15(s, scenario, b, militaryVersion, eventId);
     return;
   }
   if (!('authorization' in r)) throw new Error('Unsupported non-actor transition');
@@ -1169,24 +1188,28 @@ function reduceCore(
     const battle = militaryVersion >= 2
       ? battleSides15(s, scenario, e, projection ? 'tactical' : 'auto', !!field)
       : undefined;
+    const autoDeaths = !projection && militaryVersion >= 5 ? new Set<string>() : undefined;
     if (field) {
       const escapes = resolveMarch(s, scenario, e.realmId, army, province,
         projection ? fieldResolver15(field, projection) : autoFieldResolver15(field),
-        { from:e.from, tactical:e });
+        { from: e.from, tactical: e, militaryVersion, autoDeaths,
+          fallenDeployments: new Set(projection?.result.characters?.filter(c => c.dead).map(c => c.deploymentId)) });
       if (projection) {
         const { rulerDeaths } = commitTacticalOfficers15(s, scenario, b, offer.engagementId,
           projection.result.characters ?? [], escapes);
-        if (rulerDeaths.length) f(`inc5-${eventId}-succession`, {kind:'sync-rulers'});
-        const death = rulerDeaths.find(d => d.realmId===s.playerRealm &&
-          !p.intelligence?.deaths.find(row=>row.id===d.sourceEventId)?.successorId);
-        if (death && campaignOutcomeBoundary15(s))
-          reduceCampaignOutcome15(s, scenario, eventId, 'campaign-outcome', death);
-      }
+        if (militaryVersion < 4 && rulerDeaths.length) f(`inc5-${eventId}-succession`, {kind:'sync-rulers'});
+        checkBattleDefeat15(s, scenario, eventId, { rulerDeaths });
+      } else if (militaryVersion >= 4)
+        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, autoDeaths));
       // One combined engagement may settle several recorded arrivals here.
       for (const other of m.engagements!)
         if (other.status==='pending' && other.provinceId===e.provinceId &&
           field.units.some(u=>u.armyId===other.armyId)) other.status='resolved';
-    } else resolveMarch(s, scenario, e.realmId, army, province, resolver, e);
+    } else {
+      const escapes = resolveMarch(s, scenario, e.realmId, army, province, resolver, { ...e, militaryVersion, autoDeaths });
+      if (escapes && militaryVersion >= 4)
+        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, autoDeaths));
+    }
     e.status = 'resolved';
     if (p.politics) {
       for (const prep of p.politics.preparations)
@@ -1231,7 +1254,7 @@ function reduceCore(
     delete t.roundEnd;
     syncStackCharacters(s);
     refreshOccupations(s, scenario);
-    if(s.outcome==='ongoing') advanceCourtSlot15(s, scenario, b, militaryVersion, true);
+    if(s.outcome==='ongoing') advanceCourtSlot15(s, scenario, b, militaryVersion, eventId, true);
     return;
   }
   if (r.kind === 'original-npc-intent') {
@@ -1462,7 +1485,7 @@ function reduceCore(
         realm(s, r.authorization.realmId).actions - 1,
       );
     p.endedSlots.push({ seasonIndex: s.turn, round: ph.round, realmId: r.authorization.realmId });
-    advanceCourtSlot15(s, scenario, b, militaryVersion);
+    advanceCourtSlot15(s, scenario, b, militaryVersion, eventId);
     return;
   }
   if (r.kind === 'reserve') {
@@ -2121,8 +2144,13 @@ function reduce(
       unversioned(id, request.kind === 'payroll' ? { ...request, payrollVersion: 1 } : request);
   }
   // Increment 6 checkpoint: older events keep immediate marches; new events activate once.
-  if (militaryVersion && !projection(s).militaryRules15)
-    projection(s).militaryRules15 = { version: 1, since: courtEventCount15(s) };
+  if (militaryVersion) {
+    const cp = projection(s);
+    if (!cp.militaryRules15)
+      cp.militaryRules15 = { version: militaryVersion >= 4 ? 2 : 1, since: courtEventCount15(s) };
+    else if (militaryVersion >= 4 && cp.militaryRules15.version === 1)
+      cp.militaryRules15 = { ...cp.militaryRules15, version: 2 };
+  }
   if (strategicItemsVersion) initializeStrategicItems15(s,scenario);
   if(r.kind==='reserve'&&r.order.kind==='adventure-entrance')
     for(const member of partyMembers(r.order.participant))openPack15(s,scenario,member.id);
@@ -2130,7 +2158,13 @@ function reduce(
   // Only resolve can append a result or complete an order. Other requests used to
   // allocate and compare the entire order ledger twice for every selector and step.
   const prior = lifecycleVersion && r.kind === 'resolve' ? orderProgress15(s) : undefined;
+  const priorDeaths = projection(s).intelligence?.deaths.length ?? 0;
   reduceCore(s, scenario, b, eventId, r, f, lifecycleVersion, militaryVersion);
+  // A single round boundary can resolve several battles and successions.
+  // The financial journal must see the final ruler set exactly once.
+  if (militaryVersion && militaryVersion >= 4 &&
+      projection(s).intelligence?.deaths.slice(priorDeaths).some(d => d.ruler && d.id.startsWith('battle-')))
+    f(`inc5-${eventId}-succession`, { kind: 'sync-rulers' });
   if (prior) awardResolvedExperience15(s,scenario,b,prior);
   if (prior||r.kind==='battle-complete') trainComputerActors15(s,scenario,b);
   recordCrystalSight15(s);
@@ -2256,6 +2290,7 @@ function courtOpenings15(n: State, atEventIndex: number) {
     }),
     campaignOpening: () => ({
       atEventIndex, eventOptions: structuredClone(n.eventOptions), difficulty: n.difficulty,
+      gorgonAnuireDiplomacy: n.gorgonAnuireDiplomacy,
       ...(n.expireIdleWarsFrom !== undefined ? { expireIdleWarsFrom: n.expireIdleWarsFrom } : {}),
       gorgonPlotStage: n.gorgonPlotStage, gorgonAllyRealmId: n.gorgonAllyRealmId,
       pendingGorgonScenes: [...n.pendingGorgonScenes], lastCampaignEventTurn: n.lastCampaignEventTurn,
@@ -2452,6 +2487,10 @@ function encodeCourtTail15(d: CourtActionsState15, eventCount: number) {
     return z.encode(courtActions15Codec, d);
   }
 }
+const campaignReplayFields15 = [
+  'eventOptions', 'gorgonAnuireDiplomacy', 'expireIdleWarsFrom', 'difficulty', 'gorgonPlotStage',
+  'gorgonAllyRealmId', 'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory',
+] as const;
 /** Fields a full replay rebuilds from the journal openings and events instead of inheriting. */
 function replayOwnedFields15(d: CourtActionsState15) {
   const owned = new Set<string>([
@@ -2472,9 +2511,7 @@ function replayOwnedFields15(d: CourtActionsState15) {
   if (d.maintenanceOpening) add('reports', 'seasonFlow');
   // Before its reset the chronicle is append-only scratch: reducers only slice their own new
   // entries, and the Gorgon report lookup runs after the campaign-event reset.
-  if (d.campaignOpening)
-    add('eventOptions', 'expireIdleWarsFrom', 'difficulty', 'gorgonPlotStage', 'gorgonAllyRealmId',
-      'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory', 'log');
+  if (d.campaignOpening) add(...campaignReplayFields15, 'log');
   if (d.warfareOpening) add('log');
   if (d.fealtyOpening) add('ports', 'allowLandedVassalIncorporation');
   if (d.diplomacyOpening) add('tributes', 'warDeclarations');
@@ -2503,8 +2540,7 @@ function matchesCouncilOpening15(parent: State, d: CourtActionsState15, count: n
   if (!prior.warfareOpening || prior.campaignOpening || !opening ||
       opening.atEventIndex !== count || d.events[count]?.request.kind !== 'campaign-events')
     return false;
-  for (const key of ['eventOptions', 'expireIdleWarsFrom', 'difficulty', 'gorgonPlotStage', 'gorgonAllyRealmId',
-    'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory', 'log'] as const)
+  for (const key of [...campaignReplayFields15, 'log'] as const)
     if (!sameData(opening[key], parent[key])) return false;
   if (!sameDefinedData(opening.surplus, parent.realms.map(r => ({ realmId: r.id, amount: r.surplusIncome }))))
     return false;
@@ -2677,9 +2713,7 @@ function verifyCourtActions15(
     const i = replayed.findIndex(matches);
     return i < 0 ? -1 : (from?.eventCount ?? 0) + i;
   };
-  const firstOutcome = first(oo, (e) => ['campaign-outcome', 'continue-empire'].includes(e.request.kind) ||
-    (e.request.kind === 'battle-complete' && e.request.replay.version===8) ||
-    (e.request.kind === 'reserve' && e.request.order.kind === 'assassinate-character'));
+  const firstOutcome = first(oo, e => opensOutcome15(e.request, e.militaryVersion));
   if ((firstOutcome >= 0 && (!oo || oo.atEventIndex !== firstOutcome)) ||
     (firstOutcome < 0 && oo) || (!oo && s.campaignOutcomes15))
     throw Error('Missing campaign outcome execution checkpoint');
@@ -2721,7 +2755,7 @@ function verifyCourtActions15(
   if ((firstCampaign >= 0 && (!eo || eo.atEventIndex !== firstCampaign)) || (firstCampaign < 0 && eo))
     throw Error('Missing original campaign-event execution checkpoint');
   if (eo && !from) {
-    for (const key of ['eventOptions', 'expireIdleWarsFrom', 'difficulty', 'gorgonPlotStage', 'gorgonAllyRealmId', 'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory'] as const)
+    for (const key of campaignReplayFields15)
       Object.assign(shadow, { [key]: structuredClone(eo[key]) });
     for (const r of eo.surplus) {
       if (r.amount === undefined) delete realm(shadow, r.realmId).surplusIncome;
@@ -3076,7 +3110,7 @@ function verifyCourtActions15(
     throw Error('Diplomatic agreement or obligation replay mismatch');
   if (wf && !equal(shadow.log, s.log)) throw Error('Warfare chronicle replay mismatch');
   if (eo) {
-    for (const key of ['eventOptions', 'expireIdleWarsFrom', 'difficulty', 'gorgonPlotStage', 'gorgonAllyRealmId', 'pendingGorgonScenes', 'lastCampaignEventTurn', 'eventHistory', 'log'] as const)
+    for (const key of [...campaignReplayFields15, 'log'] as const)
       if (!equal(shadow[key], s[key])) throw Error('Original campaign-event state or history replay mismatch');
     if (!equal(shadow.realms.map((r) => r.surplusIncome), s.realms.map((r) => r.surplusIncome)))
       throw Error('Original event surplus replay mismatch');
@@ -3229,10 +3263,17 @@ export function applyCourtAction15(
   verifyAfter15(result, s, scenario, b, parent);
   return result;
 }
+// The same activation checks apply to live play and to every replayed event.
+function opensOutcome15(request: CourtRequest15, version?: MilitaryVersion15) {
+  return request.kind === 'campaign-outcome' || request.kind === 'continue-empire' ||
+    (request.kind === 'battle-complete' && request.replay.version === 8) ||
+    ((version ?? 0) >= 4 && ['end-slot', 'controller-end', 'battle-auto', 'battle-complete'].includes(request.kind)) ||
+    (request.kind === 'reserve' && request.order.kind === 'assassinate-character');
+}
 // A round can now log a battle even if nobody gave a military order.
 function opensWarfare15(request: CourtRequest15, version?: MilitaryVersion15) {
   return request.kind === 'military' || request.kind === 'controller-military' ||
-    (version === 3 && ['end-slot', 'controller-end', 'campaign-outcome'].includes(request.kind)) ||
+    ((version ?? 0) >= 3 && ['end-slot', 'controller-end', 'campaign-outcome'].includes(request.kind)) ||
     (request.kind === 'reserve' && ['declare-war', 'assassinate', 'assassinate-character'].includes(request.order.kind));
 }
 /** One accepted event on the private copy `n` of the validated state `s`. */
@@ -3247,13 +3288,11 @@ function reduceCourtAction15(
 ): State {
   const d = data(n);
   const openings = courtOpenings15(n, d.events.length);
-  if ((['campaign-outcome', 'continue-empire'].includes(request.kind) ||
-      (request.kind==='battle-complete' && request.replay.version===8) ||
-      (request.kind === 'reserve' && request.order.kind === 'assassinate-character')) && !d.outcomeOpening)
+  const militaryVersion = 5 as const;
+  if (opensOutcome15(request, militaryVersion) && !d.outcomeOpening)
     d.outcomeOpening = openings.outcomeOpening();
   if (['campaign-events', 'campaign-options', 'campaign-scene', 'adventure-enable'].includes(request.kind) && !d.campaignOpening)
     d.campaignOpening = openings.campaignOpening();
-  const militaryVersion = 3 as const;
   if (opensWarfare15(request, militaryVersion) && !d.warfareOpening)
     d.warfareOpening = openings.warfareOpening();
   const fealtyEvent =
@@ -3292,7 +3331,7 @@ function reduceCourtAction15(
     ...(s.characterEditor ? {characterRevision:s.characterEditor.revisions.length} : {}),
     lifecycleVersion: 1 as const,
     strategicItemsVersion: 1 as const,
-    // V3 adds stationary encounters only to newly played rounds.
+    // V4 includes isolated officers and resolves their escape or death.
     militaryVersion,
     payrollVersion: 1 as const,
     id,

@@ -3,15 +3,22 @@ import type { Campaign, StoredCampaign, Command, Scenario, TreatyKind } from './
 import { relation, relationsFor, domainFocus } from './selectors';
 import { goldBars } from './military';
 import { randomInt } from './random';
-import { assimilateNonLanded } from './fealty';
+import { assimilateNonLanded, nonLandedRegent } from './fealty';
 
 type Proposal = Extract<Command, { type: 'ProposeTreaty' }>;
+/** The 1.5 switch governs negotiations. Existing treaties and war powers remain independent. */
+export function gorgonDiplomacyBlocked15(state: StoredCampaign, actor: string, targetId: string) {
+  const crown = 'anuire-realm-17';
+  return 'gorgonAnuireDiplomacy' in state && state.gorgonAnuireDiplomacy === false &&
+    (actor === crown || targetId === crown);
+}
 /** Shared by UI and command validation; opt-in audience access does not revive inactive records. */
 export function diplomaticTargetAvailable(state: StoredCampaign, actor: string, targetId: string) {
   const target = state.realms.find((r) => r.id === targetId);
   return (
     !!target &&
     targetId !== actor &&
+    !gorgonDiplomacyBlocked15(state, actor, targetId) &&
     !target.eliminated &&
     target.controller !== 'passive' &&
     (state.unrestrictedDiplomacy || target.behavior !== 'monsters')
@@ -175,14 +182,9 @@ export function vassalageProblem(
 ): string | null {
   if (
     s.realms.find((r) => r.id === target)?.domainType === 'holding' &&
-    !s.regents?.some(
-      (r) =>
-        r.original?.realmIndex === s.realms.find((d) => d.id === target)?.original?.index &&
-        typeof r.original?.index === 'number' &&
-        r.original.index >= 69,
-    )
+    !nonLandedRegent(s, target)
   )
-    return 'Non-landed fealty requires a verified original lieutenant identity.';
+    return 'Non-landed fealty requires a verified institutional regent.';
   if (state.treaties.some((t) => t.kind === 'vassal' && t.vassal === target))
     return 'The target already has a liege.';
   // Walk the single-liege chain to reject direct or indirect circular fealty.

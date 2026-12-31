@@ -1277,7 +1277,8 @@ export function SierraCampaign15(props: SierraProps15) {
           pack={pack}
           state={s}
           scenario={sc}
-          factionIndex={Number(definition.original?.index)}
+          courtRealmId={actingRealm}
+          factionIndex={typeof definition.original?.index === 'number' ? definition.original.index : undefined}
           onToolkit={!busy ? props.onToolkit : undefined}
           onDone={() => {
             if (!busy || s.seasonFlow?.phase !== 'council') props.onCouncilClose();

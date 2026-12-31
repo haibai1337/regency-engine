@@ -1,7 +1,7 @@
 import { CharacterDevelopment } from './CharacterDevelopment';
 import { charterBetween, militaryDestinations15 } from '../../../packages/core/maritime';
 import { CampaignBattlePolicy15 } from './CampaignBattle15';
-import { BattleReport15, mergeProblem15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
+import { BattleReport15, mergeProblem15, officerReport15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SierraActionFrame } from './SierraActionFrame';
 import {
@@ -959,6 +959,8 @@ export function militaryReportText15(
   e: { code: string; data: Record<string, string | number | boolean> },
   sc: SierraProps15['scenario'],
 ) {
+  const officer = officerReport15(sc, e);
+  if (officer) return officer;
   const p = typeof e.data.province === 'string' ? provinceName15(sc, e.data.province) : '';
   if (e.code === 'battle.auto-only') return `Auto-resolution at ${p}: ${e.data.reason}`;
   if (e.code.startsWith('battle.'))

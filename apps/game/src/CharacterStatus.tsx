@@ -1,7 +1,9 @@
 import { useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { HDControls15 } from './StrategicArt';
+import { StatusFolio15 } from './CharacterStatus15';
 import { Modal } from './Modal';
 import { CharacterPortrait } from './CharacterPortrait';
+import { avatarRecordOwner } from '../../../packages/world-data/mieres-models';
 import { assetUrl, type OriginalAssets } from './original-assets';
 import { STATUS_FIELDS, type CharacterStatusModel } from './character-status-data';
 import {
@@ -33,6 +35,7 @@ function CharacterAnimation({
   onError: (error: string) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const hd = useContext(HDControls15);
   const finished = useRef(onFinished);
   finished.current = onFinished;
   const error = useRef(onError);
@@ -42,9 +45,10 @@ function CharacterAnimation({
       raf = 0;
     const canvas = ref.current!;
     const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 152, 204);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const artId = avatarRecordOwner(model.id, model.avatarId);
     const character = art.manifest.characters.find(
-      (c) => c.id === model.id && c.avatarId === model.avatarId,
+      (c) => c.id === artId && c.avatarId === model.avatarId,
     );
     const resource = character?.sequences[action];
     if (!resource) {
@@ -58,6 +62,7 @@ function CharacterAnimation({
       .then((animation) => {
         if (disposed) return;
         // Rasterize only this sequence once. RAF only selects and draws an existing frame.
+        let left = 0, right = 0, top = 0;
         const frames = animation.frames.map((_, frame) => {
           const converted = statusFramePixels(
             animation,
@@ -66,6 +71,19 @@ function CharacterAnimation({
             model.figureRealm,
             art.shading,
           );
+          // One fit for the entire clip. Keep the original foot anchor and never
+          // stretch a wide creature or recenter each pose of a moving figure.
+          if (hd) {
+            const { rgba, width, layout } = converted;
+            for (let i = 3; i < rgba.length; i += 4) {
+              if (!rgba[i]) continue;
+              const p = i >> 2;
+              const x = (p % width) / layout.factor - layout.center;
+              left = Math.min(left, x);
+              right = Math.max(right, x + 1 / layout.factor);
+              top = Math.max(top, layout.height - Math.floor(p / width) / layout.factor);
+            }
+          }
           const image = document.createElement('canvas');
           image.width = converted.width;
           image.height = converted.height;
@@ -74,6 +92,8 @@ function CharacterAnimation({
             .putImageData(new ImageData(converted.rgba, converted.width, converted.height), 0, 0);
           return { image, layout: converted.layout };
         });
+        const scale = hd ? Math.min(2.2, 308 / (right - left || 1), 416 / (top || 1)) : 1;
+        const anchor = hd ? Math.max(6 - left * scale, Math.min(160, 314 - right * scale)) : 76;
         const start = performance.now();
         let previous = -1;
         canvas.dataset.resource = resource;
@@ -93,16 +113,16 @@ function CharacterAnimation({
           }
           if (index !== previous) {
             previous = index;
-            ctx.clearRect(0, 0, 152, 204);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
             const frame = frames[index]!;
             ctx.imageSmoothingEnabled = true;
             ctx.imageSmoothingQuality = 'high';
             ctx.drawImage(
               frame.image,
-              frame.layout.x - 16,
-              frame.layout.y - 108,
-              frame.layout.width,
-              frame.layout.height,
+              anchor - frame.layout.center * scale,
+              canvas.height - frame.layout.height * scale,
+              frame.layout.width * scale,
+              frame.layout.height * scale,
             );
             canvas.dataset.frame = String(index);
           }
@@ -119,14 +139,14 @@ function CharacterAnimation({
     return () => {
       disposed = true;
       cancelAnimationFrame(raf);
-      ctx.clearRect(0, 0, 152, 204);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [art, model.id, model.avatarId, model.index, model.figureRealm, action]);
+  }, [art, model.id, model.avatarId, model.index, model.figureRealm, action, hd]);
   return (
     <canvas
       ref={ref}
-      width={152}
-      height={204}
+      width={hd ? 320 : 152}
+      height={hd ? 428 : 204}
       className="status-character-animation"
       aria-label={`${model.name}: ${action}`}
       data-testid="status-animation"
@@ -223,13 +243,19 @@ export function CharacterStatus({
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [onClose, onInventory, model.own, model.inventory.permitted]);
+  if (hd) return (
+    <StatusFolio15 model={model} pack={pack} development={development}
+      error={error} move={move} bow={bow} standing={!!art && action === 'stand'}
+      close={onClose} inventory={onInventory} profile={profile} toggle={() => setProfile(!profile)}>
+      {art && <CharacterAnimation art={art} model={model} action={action} onFinished={finish} onError={setError} />}
+    </StatusFolio15>
+  );
   const buttonArt = (stem: string, active = true) =>
     ({
       '--status-normal': `url("${assetUrl(pack, `UI/${stem}A.PCX`)}")`,
       '--status-active': `url("${assetUrl(pack, `UI/${stem}${active ? 'B' : 'A'}.PCX`)}")`,
     }) as CSSProperties;
   const buttonText = (label: string, color = 1) => {
-    if (hd) return <span className="character-button-label">{label}</span>;
     if (!art) return label;
     return (
       <SierraText
@@ -363,7 +389,7 @@ export function CharacterStatus({
         </div>
         <div className="status-caption">
           <CharacterPortrait pack={pack} character={model} className="status-portrait" />
-          {development??<span>Sierra source values</span>}
+          {development??<span>{model.index < 0 ? 'Birthright 1.5 campaign values' : 'Sierra source values'}</span>}
           {model.converted && (
             <button aria-pressed={profile} onClick={() => setProfile(!profile)}>
               Birthright 1.5

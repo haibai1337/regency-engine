@@ -6,13 +6,17 @@ const models = {
   'mieres-eloele-regent': { avatarId: 1069, owner: 'anuire-regent-082' },
   'mieres-vos-regent': { avatarId: 1076, owner: 'anuire-regent-088' },
   'mieres-nesirie-regent': { avatarId: 1031, owner: 'anuire-regent-039' },
+  'kiergard-markgraf-regent': { avatarId: 1051, owner: 'anuire-regent-049' },
+  'kiergard-mournsinger-regent': { avatarId: 1040, owner: 'anuire-regent-041' },
+  'kiergard-slave-drivers-regent': { avatarId: 1057, owner: 'anuire-regent-063' },
+  'kiergard-sayer-regent': { avatarId: 1025, owner: 'anuire-regent-055' },
 } as const;
 
-export function mieresModel(id: string) {
+export function sharedCampaignModel(id: string) {
   return Object.hasOwn(models, id) ? models[id as keyof typeof models] : undefined;
 }
 
 export function avatarRecordOwner(id: string, avatarId: number) {
-  const model = mieresModel(id);
+  const model = sharedCampaignModel(id);
   return model?.avatarId === avatarId ? model.owner : id;
 }

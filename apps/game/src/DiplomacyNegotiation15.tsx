@@ -1,9 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   diplomaticAssetProblem15,
-  diplomaticReaction,
   diplomacyFactors,
-  relation,
   rulingRegent,
   type Birthright15Campaign as State,
   type Scenario,
@@ -11,11 +9,10 @@ import {
   type DiplomaticAsset15,
 } from '../../../packages/core';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { DiplomacyShield15 } from './DiplomacyShield15';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { CharacterPortrait } from './CharacterPortrait';
 import { assetUrl, type OriginalAssets } from './original-assets';
 import { provinceName15, realmName15 } from './sierra-navigation15';
-import { cardRealmIndex } from './unit-battlecard-data';
 import {
   chanceChange15,
   consideration15,
@@ -25,21 +22,6 @@ import {
   type DiplomacyForecast15,
 } from './diplomacy-ui15';
 
-export function diplomacyRelationClass15(s: State, from: string, to: string) {
-  const t = relation(s, from, to);
-  if (
-    t?.kind === 'war' ||
-    s.warDeclarations?.some(
-      (w) => (w.actor === from && w.target === to) || (w.actor === to && w.target === from),
-    )
-  )
-    return 'war';
-  if (diplomaticReaction(s, to, from) < 25) return 'dislike';
-  if (t?.kind === 'vassal') return 'vassal';
-  if (t?.kind === 'alliance') return 'alliance';
-  if (t?.kind === 'pact') return 'pact';
-  return 'neutral';
-}
 export function DiplomacyIdentity15({
   state: s,
   scenario: sc,
@@ -80,7 +62,7 @@ export function DiplomacyIdentity15({
             }
           }}
         >
-          <DiplomacyShield15 pack={pack} index={cardRealmIndex(sc, realmId) ?? undefined} />
+          <CampaignShield15 pack={pack} scenario={sc} realmId={realmId} />
           {realmName15(sc, realmId)}
         </button>
         <p>{ruler?.name ?? 'Unidentified ruler'}</p>

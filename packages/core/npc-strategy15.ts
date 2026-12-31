@@ -5,7 +5,7 @@ import type { CampaignPlan15, CourtProjection15 } from './court-actions-state15'
 import { character35, knownRealmSpells15, type CharacterOverlays35 } from './character-sheets';
 import { rulingRegent } from './regents';
 import { findById } from './immutable-data';
-import { diplomaticReaction } from './diplomacy';
+import { diplomaticReaction, gorgonDiplomacyBlocked15 } from './diplomacy';
 import { armyPower, relation, relationsFor } from './selectors';
 import { allied, defendsAlly15, mayInvade, hostileFortLevel, investitureGarrison } from './warfare';
 import { provinceController } from './domains';
@@ -574,6 +574,8 @@ export function responsePolicy15(
       consent: false,
       reserve: BigInt(p.reserves),
     };
+  if (gorgonDiplomacyBlocked15(s, actor, other))
+    return { consent: false, pass: false, reserve: BigInt(p.reserves) };
   const assetCost =
     o.quote.diplomatic?.assets?.reduce(
       (sum, a) =>

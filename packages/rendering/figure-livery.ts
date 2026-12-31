@@ -1,6 +1,21 @@
 import type { Scenario } from '../core/schema';
 import colors from '../import-tools/strategic-colors.json';
 
+/** Named art normally keeps its painted colours. The Wizard's cloth uses the
+ * two black ramps of her original Five Peaks realm, even after a transfer. */
+export function namedLiveryGroup(regentId?: string) {
+  return regentId === 'anuire-regent-029' ? 15 : 0;
+}
+
+export async function loadFigurePalette() {
+  const response = await fetch('/original/palettes/DEFAULT.COL');
+  if (!response.ok) throw Error('Missing native figure palette');
+  const bytes = await response.arrayBuffer();
+  if (bytes.byteLength !== 776 || new DataView(bytes).getUint32(4, true) !== 0xb123)
+    throw Error('Invalid native figure palette');
+  return new Uint8Array(bytes, 8);
+}
+
 export function figureColorGroup(scenario: Scenario, owner: string) {
   const index = scenario.realms.find((r) => r.id === owner)?.original?.index;
   return typeof index === 'number' && Number.isInteger(index) && index >= 0
@@ -47,6 +62,7 @@ export function recolorFigurePixels(
 ) {
   const output = new Uint8ClampedArray(input);
   if (group === 0 || !colors.groups[group] || palette.length !== 768) return output;
+  const blackGown = hd && namedLiveryGroup(resource) === group;
   const exact = new Map<number, [number, number]>();
   if (!hd)
     for (const [channel, start] of colors.sourceRanges.entries())
@@ -79,12 +95,16 @@ export function recolorFigurePixels(
     if (!delta || !max) continue;
     let hue = max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
     hue = (hue * 60 + 360) % 360;
-    const saturation = clamp((delta / max - 0.12) / 0.18);
+    const saturation = blackGown ? clamp((delta / max - 0.04) / 0.12) : clamp((delta / max - 0.12) / 0.18);
     const blue = Math.min(clamp((hue - 195) / 15), clamp((275 - hue) / 15));
     const purple = Math.min(clamp((hue - 260) / 15), clamp((335 - hue) / 20));
     const sum = blue + purple;
     if (!sum || !saturation) continue;
-    const shade = clamp((max - 35) / 200) * 23;
+    // Five Peaks shades 0–8 all resolve to the same black. Spread the dark
+    // painted folds across the distinct shades, keeping pale embroidery.
+    const shade = blackGown
+      ? 8 + 15 * clamp((0.3 * r + 0.6 * g + 0.1 * b) / 150)
+      : clamp((max - 35) / 200) * 23;
     const first = liveryColor(palette, group, 0, shade),
       second = liveryColor(palette, group, 1, shade);
     const amount = Math.min(1, sum) * saturation;

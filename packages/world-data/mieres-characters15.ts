@@ -2,7 +2,7 @@ import type { CharacterSheet35, Reconstruction35 } from '../core/character-sheet
 import { CLASSES35, WIZARD_ACQUISITIONS35 } from '../core/character-rules35';
 import { PC_REALM_SPELLS } from '../core/realm-spells';
 import type { Scenario } from '../core/schema';
-import { mieresModel } from './mieres-models';
+import { sharedCampaignModel } from './mieres-models';
 
 export const governor = 'mieres-governor';
 export const wizard = 'mieres-mhistecai';
@@ -172,7 +172,7 @@ function allocate(person: (typeof interests)[number]) {
     notes: ['HD character allocation for the Mieres campaign extension.'],
   };
   // The HD actor shares class art and gear, never the original character identity.
-  const avatarId = mieresModel(id + '-regent')!.avatarId;
+  const avatarId = sharedCampaignModel(id + '-regent')!.avatarId;
   const original = {
     sourceFormat: 'mieres-hd-v1',
     avatarId,

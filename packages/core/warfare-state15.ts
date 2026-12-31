@@ -191,7 +191,7 @@ export const militaryProjection15Codec = z.strictObject({
 });
 /** Activated by the first newly stamped Court event; earlier history keeps immediate marches. */
 export const militaryRules15Codec = z.strictObject({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   since: count,
 });
 export type MilitaryAction15 = z.output<typeof militaryAction15Codec>;

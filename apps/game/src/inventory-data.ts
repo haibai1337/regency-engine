@@ -62,6 +62,7 @@ export function inventoryModel(
     c.id !== status.id && strategicItemCharacter15(state,scenario,overlays,viewerRealm,c.id))
       .map((c) => ({id:c.id,name:c.name})) : [];
   return {
+    status,
     consumedItems: isBirthright15Campaign(state) ? state.courtActions15?.state.strategicItems?.instances.filter((i) => i.ownerId === status.id && i.consumed) ?? [] : [],
     learnedSpells: isBirthright15Campaign(state) ? state.courtActions15?.state.strategicItems?.learnedSpells.filter((x) => x.characterId === status.id) ?? [] : [],
     runtime, recipients, deceased: status.deceased,

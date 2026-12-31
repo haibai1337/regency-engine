@@ -6,7 +6,7 @@ import type { RegencyRequest15 } from './regency15';
 import { regencyResources15 } from './regency15';
 import { goldFromLegacyGB, goldUnits, regencyPoints } from './quantities';
 import { strategicEvents, treasuryIncidents, type OriginalEventHooks } from './strategic-events';
-import { seasonalDiplomacy } from './diplomacy';
+import { gorgonDiplomacyBlocked15, seasonalDiplomacy } from './diplomacy';
 import { playerControls } from './fealty';
 import { incorporateDomain15, refreshTitlePermissions15 } from './fealty15';
 import { refreshOccupations } from './warfare';
@@ -26,6 +26,14 @@ export function reduceCampaignEvents15(
   const cp = s.courtActions15!.state;
   cp.campaignEvents ??= { version: 1, boundaries: [], takeovers: [] };
   if (request.kind === 'campaign-options') {
+    if (request.gorgonAnuireDiplomacy !== undefined) {
+      if (!request.gorgonAnuireDiplomacy && cp.orders.some(o =>
+        (o.status === 'reserved' || o.status === 'committed') &&
+        o.order.kind === 'diplomacy' &&
+        gorgonDiplomacyBlocked15({ ...s, gorgonAnuireDiplomacy: false }, o.authorization.realmId, o.order.targetRealmId)
+      )) throw Error('Finish the pending negotiation with the Gorgon before changing this option.');
+      s.gorgonAnuireDiplomacy = request.gorgonAnuireDiplomacy;
+    }
     if (request.options) s.eventOptions = { ...request.options };
     if (request.difficulty) s.difficulty = request.difficulty;
     if (s.ruleset === 'ENHANCED' && request.expireIdleWars !== undefined) {

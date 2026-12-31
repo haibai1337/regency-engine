@@ -7,14 +7,14 @@ import {
   type CampaignEventOptions,
   type CampaignDifficulty,
 } from '../../../packages/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Herald } from '../../../packages/ui/Herald';
 import { Icon } from '../../../packages/ui/Icon';
 import { CharacterPortrait } from './CharacterPortrait';
-import { prepareOpeningCourt } from './council-art';
+import { courtForFaction, prepareCourt } from './council-art';
 import type { OriginalAssets } from './original-assets';
 import './new-game.css';
-import { campaignEventStrings, campaignEventLabels, campaignEventGroups } from '../../../packages/ui/strings';
+import { campaignAccessStrings as access, campaignEventStrings, campaignEventLabels, campaignEventGroups } from '../../../packages/ui/strings';
 
 export function NewGamePanel({
   scenario,
@@ -44,6 +44,8 @@ export function NewGamePanel({
   onProvinceBids,
   allowIncorporation = false,
   onIncorporation,
+  gorgonAnuireDiplomacy,
+  onGorgonDiplomacy,
   expireIdleWars,
   onExpireIdleWars,
   eventOptions,
@@ -77,6 +79,8 @@ export function NewGamePanel({
   onProvinceBids: (enabled: boolean) => void;
   allowIncorporation?: boolean;
   onIncorporation?: (v: boolean) => void;
+  gorgonAnuireDiplomacy: boolean;
+  onGorgonDiplomacy: (enabled: boolean) => void;
   expireIdleWars: boolean;
   onExpireIdleWars: (enabled: boolean) => void;
   eventOptions?: CampaignEventOptions;
@@ -88,6 +92,12 @@ export function NewGamePanel({
     .filter((realm) => realmSelectable(scenario, realm.id, selectionMode))
     .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
   const selected = realms.find((realm) => realm.id === realmId) ?? realms[0]!;
+  const court = courtForFaction(Number(selected.original?.index));
+  useEffect(() => {
+    // Skip intermediate halls while the player scrolls through the domain list.
+    const timer = window.setTimeout(() => void prepareCourt(court), 150);
+    return () => window.clearTimeout(timer);
+  }, [court]);
   const candidates = realmRegentCandidates(scenario, selected.id);
   const regent = candidates.find((candidate) => candidate.id === regentId) ?? selected.regent;
   const lieutenant = candidates.find((candidate) => candidate.id !== regent.id);
@@ -113,24 +123,32 @@ export function NewGamePanel({
         <fieldset className="new-game-grid campaign-details" disabled={busy}>
           <section>
             <h3>Advanced options</h3>
-            <label>Campaign seed
+            <label className="campaign-detail-field">Campaign seed
               <input aria-label="Campaign seed" inputMode="numeric" value={seed} onChange={event => onSeed(event.target.value)} />
             </label>
             {!validSeed && <p role="alert">Enter a whole number from 0 to 4294967295.</p>}
             {difficulty && eventOptions && onCampaignChange && <>
-              <label>{campaignEventStrings.difficulty}
+              <label className="campaign-detail-field">{campaignEventStrings.difficulty}
                 <select value={difficulty} onChange={event => onCampaignChange(eventOptions, event.target.value as CampaignDifficulty)}>
                   <option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option>
                 </select>
               </label>
-              <p>{campaignEventStrings.title}</p>
-              {[true, false].map(value => <button key={String(value)} type="button" onClick={() =>
-                onCampaignChange(Object.fromEntries(Object.keys(eventOptions).map(key => [key, value])) as CampaignEventOptions, difficulty)}>
-                {value ? campaignEventStrings.allOn : campaignEventStrings.allOff}
-              </button>)}
+              <div className="campaign-event-buttons">
+                <span>{campaignEventStrings.title}</span>
+                {[true, false].map(value => <button key={String(value)} type="button" onClick={() =>
+                  onCampaignChange(Object.fromEntries(Object.keys(eventOptions).map(key => [key, value])) as CampaignEventOptions, difficulty)}>
+                  {value ? campaignEventStrings.allOn : campaignEventStrings.allOff}
+                </button>)}
+              </div>
             </>}
             {domain15 && <label><input type="checkbox" checked={allowIncorporation} onChange={event => onIncorporation?.(event.target.checked)} />
               Allow landed vassal incorporation</label>}
+            {domain15 && <label>
+              <input type="checkbox" aria-label={access.gorgonDiplomacy} checked={gorgonAnuireDiplomacy}
+                onChange={event => onGorgonDiplomacy(event.target.checked)} />
+              {access.gorgonDiplomacy}
+              <small>{access.gorgonDiplomacyDescription}</small>
+            </label>}
             {domain15 && ruleset === 'ENHANCED' && <label>
               <input type="checkbox" checked={expireIdleWars} onChange={event => onExpireIdleWars(event.target.checked)} />
               End wars after 8 idle seasons
@@ -288,10 +306,7 @@ export function NewGamePanel({
           <strong>{selected.name}</strong>
           <small>{validSeed ? regent.name : 'Check the seed in Advanced options'}</small>
         </span>
-        <button type="button" onClick={() => {
-          prepareOpeningCourt(Number(selected.original?.index));
-          onStart();
-        }} disabled={busy || !validSeed}>
+        <button type="button" onClick={onStart} disabled={busy || !validSeed}>
           Begin your reign <Icon name="arrow" />
         </button>
       </footer>

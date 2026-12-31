@@ -1,6 +1,7 @@
 # Final Beta limitations
 
-- **Disc support.** An earlier import lacks the 24 additional adventures. Reimport the disc before play. One BIRTHV10 disc layout has been tested. BIN, its single-track CUE and a converted ISO represent the same edition. Other pressings may fail validation.
+- **Campaigns from earlier betas.** Start a new Birthright 1.5 campaign for the 224-province map. Restoring an engine version leaves local saves alone. Keep a separate backup before switching versions.
+- **Disc support.** An import from Beta 2 or earlier lacks the 24 additional adventures. Reimport the disc before play. One BIRTHV10 disc layout has been tested. BIN, its single-track CUE and a converted ISO represent the same edition. Other pressings may fail validation.
 - **Windows.** The executable is unsigned and may trigger a warning. Clean installations of both Windows 10 and 11 have yet to be qualified.
 - **Saves.** Back up the entire saves folder and start a new campaign. Recovery keeps one previous generation per slot, which can be a recent checkpoint in the same round. Full campaign replay is off by default. Long campaigns with the new history settings still need wider testing.
 - **Campaigns.** Expanded faction access includes starts with less playtesting. Alliances can spread a war quickly. Some rivals refuse every available envoy, and recent peace agreements may collapse. Late seasons can take over a minute on a laptop.

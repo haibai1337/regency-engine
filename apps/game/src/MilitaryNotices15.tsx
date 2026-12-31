@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  STACK_CAPACITY, militaryActionQuote15, pendingEngagements15, playerAuthorization15,
+  STACK_CAPACITY, marchDefenders, militaryActionQuote15, pendingEngagements15, playerAuthorization15,
   playerControls, stackCharacters, stackSize, strategicStacks, tacticalParticipants15,
   type Army, type Birthright15Campaign as State, type CourtProjection15, type Scenario,
 } from '../../../packages/core';
@@ -11,6 +11,19 @@ import type { SierraProps15 } from './SierraCampaign15';
 import { characterName15, provinceName15, realmName15 } from './sierra-navigation15';
 
 type Report = NonNullable<CourtProjection15['military']>['reports'][number];
+
+export function officerReport15(sc: Scenario, { code, data }: Report['entries'][number]) {
+  if (code === 'army.retreated' && data.teleport)
+    return `The Gorgon escaped by teleporting to ${provinceName15(sc, String(data.destination))}.`;
+  if (!data.characterId) return;
+  const name = characterName15(sc, String(data.characterId));
+  if (code === 'army.retreated')
+    return `${name} escaped to ${provinceName15(sc, String(data.destination))}.`;
+  if (code === 'officer.fallen')
+    return data.characterId === 'anuire-regent-033'
+      ? 'The Gorgon vanished from the battlefield.'
+      : `${name} fell at ${provinceName15(sc, String(data.province))}.`;
+}
 
 export function playerBattleReports15(s: State, sc: Scenario) {
   return (s.courtActions15?.state.military?.reports ?? []).filter(r =>
@@ -40,6 +53,8 @@ export function BattleReport15({ state: s, scenario: sc, report: r }: {
         {' '}Strength {attack} vs {defense}. {result.code === 'battle.won' ? 'The attackers won.' : 'The defenders held.'}</p>
       <p>Attacker losses {attackerLoss}% · Defender losses {defenderLoss}%</p>
       {r.entries.map(({ code, data }, i) => {
+        const officer = officerReport15(sc, { code, data });
+        if (officer) return <p key={i}>{officer}</p>;
         const realm = data.realmId ? realmName15(sc, String(data.realmId)) : 'An army';
         if (code === 'army.retreated') return <p key={i}>{realm} retreated to {provinceName15(sc, String(data.destination))}.</p>;
         if (code === 'army.trapped') return <p key={i}>{realm} had no retreat route and lost the army.</p>;
@@ -128,7 +143,11 @@ export function pendingBattleNotices15(s: State, sc?: Scenario) {
     if (!sc) return true;
     if (playerControls(s, sc, e.realmId)) return true;
     const { attackers, defenders } = tacticalParticipants15(s, sc, e);
-    return [...attackers, ...defenders].some(a => playerControls(s, sc, a.realmId));
+    if ([...attackers, ...defenders].some(a => playerControls(s, sc, a.realmId))) return true;
+    if (s.courtActions15?.state.militaryRules15?.version !== 2) return false;
+    const province = s.provinces.find(p => p.id === e.provinceId);
+    return !!province && marchDefenders(s, sc, e.realmId, province, e.armyId, e.origin, true)
+      .some(a => playerControls(s, sc, a.realmId));
   });
   return pending.filter((e, i) => pending.findIndex(other =>
     other.provinceId === e.provinceId && other.realmId === e.realmId) === i);

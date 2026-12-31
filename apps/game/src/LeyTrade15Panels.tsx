@@ -16,8 +16,7 @@ import {
 } from '../../../packages/core';
 import { SierraActionFrame } from './SierraActionFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { DiplomacyShield15 } from './DiplomacyShield15';
-import { cardRealmIndex } from './unit-battlecard-data';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { assetUrl } from './original-assets';
 import { provinceName15, realmName15 } from './sierra-navigation15';
 import { strategicAllowance15 } from './strategic-action-ui15';
@@ -119,9 +118,9 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
             reason: family === 'ley' ? (h.reason ?? review?.reason) : null,
             eligibility: review?.reason,
             emblem: (
-              <DiplomacyShield15
+              <CampaignShield15
                 pack={props.pack}
-                index={cardRealmIndex(sc, h.realmId) ?? undefined}
+                scenario={sc} realmId={h.realmId}
               />
             ),
           };
@@ -308,9 +307,9 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
                     detail: h.detail,
                     reason: h.reason,
                     emblem: (
-                      <DiplomacyShield15
+                      <CampaignShield15
                         pack={props.pack}
-                        index={cardRealmIndex(sc, h.realmId) ?? undefined}
+                        scenario={sc} realmId={h.realmId}
                       />
                     ),
                   }))}

@@ -3,11 +3,14 @@ export const campaignAccessStrings = {
   title: 'Campaign Access',
   selection: 'Unlock all landed domains',
   selectionDescription:
-    'Choose any landed realm, including Anuire, Mur-Kilad, Thurazor and the Gorgon’s Crown. Applies to new campaigns; your current ruler stays the same.',
+    'Choose any landed realm when starting a new campaign. Your current ruler stays the same.',
   diplomacy: 'Unrestricted diplomacy',
   diplomacyDescription:
-    'Negotiate with every active domain regardless of faction, reaction or court. Costs, success rolls and valid treaty terms still apply.',
-  note: 'These independent HD options default to Off. Campaign saves preserve both choices; switching them off never undoes existing treaties.',
+    'Waive faction, reaction and court requirements. Costs, success rolls and valid treaty terms still apply.',
+  gorgonDiplomacy: 'Allow diplomacy with the Gorgon',
+  gorgonDiplomacyDescription:
+    'Players and AI can negotiate in both directions. The Gorgon Plot is unchanged.',
+  note: 'Your campaign saves these settings. Diplomacy changes apply only to new proposals.',
   originalSelection: 'Original faction selection',
   openSelection: 'All landed domains unlocked',
 };

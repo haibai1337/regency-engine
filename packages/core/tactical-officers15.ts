@@ -8,6 +8,7 @@ import { CHARACTER_EDITOR_REVISION_LIMIT, characterEdit } from './character-edit
 import { editorCombatPowerDelta, originalEditorValues } from './character-editor';
 import { recordCharacterExperience15 } from './character-experience15';
 import { recordCharacterDeath15 } from './intelligence15';
+import { overlayFingerprint } from './overlay-fingerprint';
 import { campaignTacticalCharacter, type TacticalCharacter } from './tactical-characters';
 import type { characterOutcome } from './tactical-commanders';
 import { availableBattleSpells, readyBattleItems } from './tactical-magic';
@@ -109,6 +110,30 @@ function returnedValues(
     : null;
 }
 
+function trappedOfficers(state: State, destinations: ReadonlyMap<string, string | null>) {
+  const lost = new Set<string>();
+  for (const [armyId, destination] of destinations) {
+    if (destination !== null) continue;
+    const army = state.armies.find(a => a.id === armyId);
+    for (const id of army?.characterIds ?? []) lost.add(id);
+  }
+  return lost;
+}
+
+/** A personal defeat can kill an officer on either side. A failed
+ * withdrawal also kills every surviving member of the trapped stack. */
+export function commitAutoOfficers15(
+  state: State, scenario: Scenario, overlays: CharacterOverlays35,
+  engagementId: string, destinations: ReadonlyMap<string, string | null>,
+  battlefield: string, fallen?: ReadonlySet<string>,
+) {
+  const lost = trappedOfficers(state, destinations);
+  for (const id of fallen ?? []) lost.add(id);
+  if (!lost.size) return { rulerDeaths: [] };
+  const key = 'battle-' + overlayFingerprint([state.turn, state.domainTurn!.round, engagementId]);
+  return settleOfficers(state, scenario, overlays, key, lost, [], [], [], battlefield);
+}
+
 export function commitTacticalOfficers15(
   state: State,
   scenario: Scenario,
@@ -137,14 +162,9 @@ export function commitTacticalOfficers15(
   const key = 'battle-' + offer.fingerprint;
   const revisions: NonNullable<ReturnType<typeof returnedValues>>[] = [];
   const awards: Parameters<typeof recordCharacterExperience15>[2][] = [];
-  const lost = new Set<string>();
   // Everyone left without a legal path is lost, including joined officers
   // who outnumbered their army's guards. Unattached characters stay clear.
-  for (const [armyId, destination] of destinations) {
-    if (destination !== null) continue;
-    const army = state.armies.find((a) => a.id === armyId);
-    for (const id of army?.characterIds ?? []) lost.add(id);
-  }
+  const lost = trappedOfficers(state, destinations);
   for (const [index, { unit, character: ch }] of attachments.entries()) {
     const result = outcomes.find((o) => o.id === ch.id);
     const army = state.armies.find((a) => a.id === ch.armyId);
@@ -198,6 +218,17 @@ export function commitTacticalOfficers15(
         amount: result.xp,
       });
   }
+  return settleOfficers(state, scenario, overlays, key, lost, attachments, revisions, awards);
+}
+
+function settleOfficers(
+  state: State, scenario: Scenario, overlays: CharacterOverlays35, key: string, lost: Set<string>,
+  attachments: readonly Attachment[],
+  revisions: NonNullable<ReturnType<typeof returnedValues>>[],
+  awards: Parameters<typeof recordCharacterExperience15>[2][],
+  battlefield?: string,
+) {
+  const court = state.courtActions15!.state;
   const casualties = [...lost].map((id) => {
     const d = state.characters?.find((c) => c.id === id);
     if (!d?.regentId) throw Error('A lost deployment no longer matches an officer.');
@@ -237,6 +268,9 @@ export function commitTacticalOfficers15(
   const rulerDeaths = [];
   for (const [index, { deployment, actor }] of casualties.entries()) {
     const guard = attachments.find((a) => a.character.id === actor);
+    // Recording each death re-syncs the remaining deployments to the stack,
+    // which may already have reached its refuge.
+    if (battlefield) deployment.provinceId = battlefield;
     if (guard) deployment.provinceId = guard.character.provinceId;
     const death = recordCharacterDeath15(
       state,
@@ -247,6 +281,11 @@ export function commitTacticalOfficers15(
       2,
       overlays,
     );
+    if (court.militaryRules15?.version === 2)
+      state.log.push({
+        turn: state.turn, code: 'officer.fallen', realmId: deployment.realmId,
+        data: { province: deployment.provinceId, characterId: actor },
+      });
     if (death) rulerDeaths.push(death);
   }
   return { rulerDeaths };

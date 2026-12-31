@@ -1,6 +1,8 @@
 import { courtRing15 } from '../../../packages/core/personal-items15';
 import { itemSlot15,itemUse15,personalItems15, STRATEGIC_ITEMS15, type CourtRequest15 } from '../../../packages/core';
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { InventoryFolio15 } from './InventoryFolio15';
+import { Emblem, itemPainting } from './CharacterFolio15';
 import { HDControls15 } from './StrategicArt';
 import { Modal } from './Modal';
 import { SierraParagraph, SierraText } from './SierraText';
@@ -26,8 +28,8 @@ const position = (x: number, y: number, width: number, height: number): CSSPrope
   height: `${(height / 348) * 100}%`,
 });
 
-/** One recovered panel/controller family: browsing and a read-only preparation reference. */
-export function CharacterInventory({
+/** Both presentations share selection, permissions and command dispatch. */
+function useInventory({
   model,
   pack,
   onStatus,
@@ -49,11 +51,12 @@ export function CharacterInventory({
   const [loaded, setLoaded] = useState<InventoryArt>();
   const [error, setError] = useState('');
   const [category, setCategory] = useState<InventoryCategory>(initialCategory);
-  const [first, setFirst] = useState(0);
+  const [offset, setFirst] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
   const [copyId, setCopyId] = useState('');
   const [recipientId, setRecipientId] = useState('');
+  const [giving, setGiving] = useState(false);
   const [sending, setSending] = useState(false);
   const [preparation, setPreparation] = useState(false);
   const [showMagic, setShowMagic] = useState(false);
@@ -77,9 +80,19 @@ export function CharacterInventory({
     () => (loaded ? inventoryRows(model, loaded.items, category) : []),
     [model, loaded, category],
   );
+  useEffect(() => {
+    if (hd && loaded && category === 'IC_MUNDANE' && !rows.length &&
+      !Object.keys(categoryViews).length && inventoryRows(model, loaded.items, 'IC_MAGITEM').length)
+      setCategory('IC_MAGITEM');
+  }, [hd, loaded, model, category, rows.length, categoryViews]);
+  const first = Math.min(offset, Math.max(0,rows.length-6));
   const selected = rows.find((row) => row.item.itemId === selectedId);
   const copies = model.runtime.filter((i) => i.originalItemId === selectedId);
   const copy = copies.find((i) => i.id === copyId) ?? copies[0];
+  useEffect(() => {
+    setGiving(false);
+    setRecipientId('');
+  }, [category, copy?.id]);
   const slot=selectedId===null?undefined:itemSlot15(selectedId);
   const relic = selectedId === null ? undefined : STRATEGIC_ITEMS15[selectedId]||copy?{
     name:personalItems15[selectedId]?.name??copy?.id,
@@ -142,7 +155,7 @@ export function CharacterInventory({
       />
     );
   const buttonText = (label: string, width: number, height: number, color: number, selector = 2) => {
-    if (hd) return <span className="character-button-label">{label}</span>;
+    if (hd) return label;
     return art && (
       <SierraText
         art={art}
@@ -161,13 +174,14 @@ export function CharacterInventory({
     if (next === category) return;
     setCategoryViews((views) => ({ ...views, [category]: { first, selectedId } }));
     setCategory(next);
+    if (hd && (next === 'IC_MUNDANE' || next === 'IC_MAGITEM')) setShowMagic(false);
     setFirst(categoryViews[next]?.first ?? 0);
     setSelectedId(categoryViews[next]?.selectedId ?? null);
     if (next !== 'IC_SPELL') setPreparation(false);
     setNotice('');
   };
-  const keyboard = (event: KeyboardEvent) => {
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const keyboard = (event: KeyboardEvent | globalThis.KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || (hd && event.target instanceof HTMLSelectElement)) return;
     if (event.key.toLowerCase() === 's') {
       event.preventDefault();
       onStatus();
@@ -176,6 +190,11 @@ export function CharacterInventory({
       onClose();
     } else if (/^[1-6]$/.test(event.key)) {
       event.preventDefault();
+      if (hd) {
+        const assignment = model.hotBoxes[Number(event.key) - 1]?.assignment;
+        setNotice('Quick slot ' + event.key + ' · ' + (assignment ?? 'empty'));
+        return;
+      }
       setNotice(`Hot box ${event.key}: assignment is unverified. ${INVENTORY_OPERATIONS.equip}`);
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && rows.length) {
       event.preventDefault();
@@ -188,10 +207,23 @@ export function CharacterInventory({
         ),
       );
       setSelectedId(rows[next]!.item.itemId);
+      if (hd) setNotice('');
       if (next < first) setFirst(next);
       else if (next >= first + 6) setFirst(next - 5);
     }
   };
+  // A submitted operation temporarily disables the focused button. Chromium can
+  // then send the next shortcut to the dialog or body instead of the inner view.
+  useEffect(() => {
+    if (!hd) return;
+    const unhandled = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.target === document.body || (event.target instanceof HTMLDialogElement &&
+          event.target.querySelector('[data-testid="character-inventory"]'))) keyboard(event);
+    };
+    window.addEventListener('keydown', unhandled);
+    return () => window.removeEventListener('keydown', unhandled);
+  });
   const unmapped = loaded
     ? model.itemIds.filter((id) => !loaded.items.some((item) => item.itemId === id))
     : [];
@@ -205,14 +237,198 @@ export function CharacterInventory({
           : ''),
   );
   const spellDetail = selected && loaded ? sourceSpellDetail(selected.item, loaded.spells) : null;
+  function action(index: number) {
+    if (!copy || !ready || preparation) return;
+    if (index === 0) {
+      void operate(relic?.consumable ? { kind: 'use' } : { kind: 'wear', worn: !copy.worn });
+    } else if (index === 1) {
+      if (window.confirm('Discard this copy permanently?')) void operate({ kind: 'drop' });
+    } else if (hd) {
+      setGiving(!giving);
+    } else {
+      setNotice('Choose a recipient below, then confirm Give.');
+    }
+  }
+  function actionTitle(index: number) {
+    if (preparation) return PREPARATION_UNAVAILABLE;
+    if (index === 0 && relic?.consumable) return 'Consume this original realm tome once';
+    if (index === 0 && relic?.worn) return 'Change equipment';
+    if (index === 1 && copy) return 'Discard this copy';
+    if (index === 2 && copy) return 'Give the selected copy to a living character serving this domain';
+    if (hd && index === 0 && copy) return relic?.effect;
+    if (hd && !copy && !spell) return category === 'IC_BLOODAB'
+      ? 'Blood abilities are listed for reference.' : 'Select a personal item first.';
+    return actionReasons[index];
+  }
+  const actionButtons = actions.map((label, index) => {
+    const allowed = index === 0 ? relic?.worn || relic?.consumable
+      : !copy?.worn && (index === 1 || model.recipients.length > 0);
+    return (
+      <button
+        key={index}
+        className={hd ? 'armory-action' : 'inventory-original-button inventory-action'}
+        disabled={preparation || !ready || !allowed}
+        aria-label={label}
+        aria-expanded={hd && index === 2 && copy ? giving : undefined}
+        onClick={() => action(index)}
+        title={actionTitle(index)}
+        style={hd ? undefined : {
+          ...position(12, 236 + index * 24, 100, 24),
+          ...buttonArt(`INVBTN${index + 6}`),
+        }}
+      >
+        {buttonText(label, 100, 24, 16)}
+      </button>
+    );
+  });
+  const quickSlots = (<div role="group" aria-label="Six quick slots">
+            {model.hotBoxes.map((box, index) => (
+              <button
+                key={box.number}
+                className={hd ? 'armory-quick' : 'inventory-hot-box'}
+                disabled={!ready||!copy||courtRing15(copy.originalItemId)||!slot&&(!itemUse15(copy.originalItemId)||!copy.charges)}
+                aria-label={`Hot box ${box.number} · ${box.assignment??'empty'}`}
+                data-assignment={box.assignment??'empty'}
+                onClick={()=>void operate({kind:'quick',slot:copy?.quick===box.number?0:box.number})}
+                style={hd ? undefined : position(15 + index * 32, 317, 25, 18)}
+                title={box.assignment??'Assign selected copy'}
+              >
+                {hd ? <>
+                  <span>{box.number}</span>
+                  {box.assignment && <Emblem name={itemPainting(model.runtime.find(i => i.quick === box.number)!.originalItemId) ?? 'flourish'} />}
+                </> : buttonText((box.assignment?'*':'')+String(box.number), 25, 18, 16)}
+              </button>
+            ))}
+          </div>);
+  const toolbar = (<div className={hd ? 'folio-toolbar' : 'inventory-magic-toolbar'}>
+          {!hd && development}
+          <button
+            aria-pressed={preparation}
+            disabled={!loaded}
+            onClick={() => {
+              if (!preparation && category !== 'IC_SPELL') switchCategory('IC_SPELL');
+              if (hd) setShowMagic(false);
+              setPreparation(!preparation);
+              setNotice('');
+            }}
+          >
+            Preparation reference
+          </button>
+          <button
+            aria-expanded={showMagic}
+            disabled={!model.magic}
+            title={model.masked ? 'Character intelligence restrictions apply.' : undefined}
+            onClick={() => {
+              if (hd && !showMagic && !spell && category !== 'IC_BLOODAB') switchCategory('IC_SPELL');
+              if (hd) setPreparation(false);
+              setShowMagic(!showMagic);
+            }}
+          >
+            Birthright 1.5 magic
+          </button>
+        </div>);
+  const magic = showMagic && model.magic && (
+          <section className={hd ? 'armory-lore' : 'inventory-magic-extension'} aria-label="Approved Birthright 1.5 magic">
+            {category === 'IC_BLOODAB' ? (
+              <p>
+                {model.magic.bloodline.derivation} ·{' '}
+                {model.magic.bloodline.grade ?? 'grade unverified'} · score{' '}
+                {model.magic.bloodline.score}. The source abilities retain their identities.
+                No additional powers or activations are inferred.
+              </p>
+            ) : (
+              <>
+                <p>
+                  {model.magic.casting.sourceRealmMagic
+                    ? 'Source realm qualification'
+                    : 'No ordinary Source realm qualification'}{' '}
+                  ·{' '}
+                  {model.magic.casting.templeRealmMagic
+                    ? 'Temple realm qualification'
+                    : 'No ordinary Temple realm qualification'}
+                  . Actual realm casting also requires office, holding/ley access, targets,
+                  resources and an action.
+                </p>
+                {model.magic.casting.classes.map((c) => (
+                  <p key={c.classId}>
+                    {c.classId} {c.level} · caster {c.casterLevel} · maximum spell level{' '}
+                    {c.maximumSpellLevel}. Daily capacity:{' '}
+                    {c.slots.map((slot) => `${slot.spellLevel}: ${slot.total}`).join(' / ') ||
+                      'none'}
+                    · See Spellbook for personal uses.
+                    {c.progression === 'sierra-effective-casting' &&
+                      ' Approved exceptional casting; further acquisitions unknown.'}
+                  </p>
+                ))}
+                {!model.magic.casting.classes.length && (
+                  <p>No ordinary casting class is approved.</p>
+                )}
+                {category === 'IC_REALM_SPELL' ? (
+                  <p>
+                    {selected
+                      ? (() => {
+                          const access = model.magic!.realm.find(
+                            (s) => s.originalItemId === selected.item.itemId,
+                          );
+                          return access
+                            ? `1.5 character entitlement: ${access.eligible ? 'eligible' : 'ineligible'}. This is not a castability quote.`
+                            : 'No approved 1.5 realm entitlement for this source entry.';
+                        })()
+                      : 'Select a source realm spell to inspect its 1.5 character entitlement. Use the domain Realm Spell action for an exact quote.'}
+                  </p>
+                ) : (
+                  <>
+                    <p>Authored Wizard spellbook (1.5 levels; distinct from Sierra references):</p>
+                    <p>
+                      {model.magic.spellbook
+                        .map((s) => `${s.spell} (${s.spellLevel})`)
+                        .join(' · ') || 'No authored Wizard acquisitions.'}
+                    </p>
+                    {!!model.magic.spontaneous.length && (
+                      <p>
+                        Bard known spells:{' '}
+                        {model.magic.spontaneous
+                          .map((s) => `${s.spell} (${s.spellLevel})`)
+                          .join(' · ')}
+                        .
+                      </p>
+                    )}
+                    {!!model.magic.known.length && <p>Campaign known spells: {model.magic.known.map((s)=>`${s.id} (${s.level})`).join(' · ')}</p>}
+                    {!!model.magic.prepared.length && <p>Campaign prepared spells: {model.magic.prepared.map((s)=>`${s.id} ×${s.count}`).join(' · ')}. Personal slots refresh on new expeditions.</p>}
+                    {model.magic.casting.divineFirst && (
+                      <p>
+                        Divine class-list access requires preparation in the personal Spellbook.
+                      </p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </section>
+        );
+  return { hd, model, pack, onStatus, onClose, development, loaded, error, category, categoryName,
+    switchCategory, first, setFirst, selectedId, setSelectedId, rows, selected, copies, copy, setCopyId,
+    giving, recipientId, setRecipientId, ready, operate, onItemOperation, preparation, notice, setNotice,
+    keyboard, description, spellDetail, unmapped, relic, actionButtons, quickSlots, toolbar, magic,
+    text, art, buttonArt, buttonText, showMagic };
+}
+export type InventoryView = ReturnType<typeof useInventory>;
+
+export function CharacterInventory(props: Parameters<typeof useInventory>[0]) {
+  const view = useInventory(props);
+  const { hd, model, pack, onStatus, onClose, loaded, error, category, categoryName,
+    switchCategory, first, setFirst, selectedId, setSelectedId, rows, selected, copies, copy, setCopyId,
+    recipientId, setRecipientId, ready, operate, onItemOperation, preparation, notice, setNotice,
+    keyboard, description, spellDetail, unmapped, relic, actionButtons, quickSlots, toolbar, magic,
+    text, art, buttonArt, buttonText, showMagic } = view;
   return (
     <Modal
       title={`Inventory — ${model.name}`}
-      className="character-inventory-modal"
+      className={hd ? 'folio15' : 'character-inventory-modal'}
       onClose={onClose}
     >
       <div
-        className={`character-inventory-shell${showMagic ? ' inventory-with-extension' : ''}`}
+        className={hd ? "folio-body armory" : `character-inventory-shell${showMagic ? ' inventory-with-extension' : ''}`}
         data-testid="character-inventory"
         data-character-id={model.id}
         data-evidence={model.verified ? 'verified-source' : 'missing-source'}
@@ -228,6 +444,7 @@ export function CharacterInventory({
           }
         }}
       >
+        {hd ? <InventoryFolio15 view={view} /> : <>
         <div
           className="character-inventory-panel"
           style={{ backgroundImage: `url("${assetUrl(pack, 'UI/INV_PANL.PCX')}")` }}
@@ -433,38 +650,8 @@ export function CharacterInventory({
             maxWidth: 236,
             fit: true,
           })}
-          {actions.map((label, index) => (
-            <button
-              key={index}
-              className="inventory-original-button inventory-action"
-              disabled={preparation || !ready || (index === 0 ? !relic?.worn && !relic?.consumable : index === 2 ? copy?.worn === true || !model.recipients.length : copy?.worn===true)}
-              aria-label={label}
-              onClick={() => index === 0 ? void operate(relic?.consumable ? {kind:'use'} : {kind:'wear',worn:!copy?.worn}) : index === 2 ? setNotice('Choose a recipient below, then confirm Give.') : copy&&window.confirm('Discard this copy permanently?')?void operate({kind:'drop'}):undefined}
-              title={preparation ? PREPARATION_UNAVAILABLE : index === 0 && relic?.consumable ? 'Consume this original realm tome once' : index === 0 && relic?.worn ? 'Change equipment' : index===1&&copy?'Discard this copy':index === 2 && copy ? 'Give the selected copy to a living character serving this domain' : actionReasons[index]}
-              style={{
-                ...position(12, 236 + index * 24, 100, 24),
-                ...buttonArt(`INVBTN${index + 6}`),
-              }}
-            >
-              {buttonText(label, 100, 24, 16)}
-            </button>
-          ))}
-          <div role="group" aria-label="Six quick slots">
-            {model.hotBoxes.map((box, index) => (
-              <button
-                key={box.number}
-                className="inventory-hot-box"
-                disabled={!ready||!copy||courtRing15(copy.originalItemId)||!slot&&(!itemUse15(copy.originalItemId)||!copy.charges)}
-                aria-label={`Hot box ${box.number} · ${box.assignment??'empty'}`}
-                data-assignment={box.assignment??'empty'}
-                onClick={()=>void operate({kind:'quick',slot:copy?.quick===box.number?0:box.number})}
-                style={position(15 + index * 32, 317, 25, 18)}
-                title={box.assignment??'Assign selected copy'}
-              >
-                {buttonText((box.assignment?'*':'')+String(box.number), 25, 18, 16)}
-              </button>
-            ))}
-          </div>
+          {actionButtons}
+          {quickSlots}
           <button
             className="inventory-original-button"
             aria-label="Status"
@@ -501,107 +688,8 @@ export function CharacterInventory({
         </section>}
         {!!model.consumedItems.length && <details className="inventory-strategic-item"><summary>Used or discarded ({model.consumedItems.length})</summary>{model.consumedItems.map((i) => <p key={i.id}>{STRATEGIC_ITEMS15[i.originalItemId]?.name??personalItems15[i.originalItemId]?.name}: removed. {i.originalItemId===132&&model.learnedSpells.find((x) => x.instanceId === i.id)?.spellId}</p>)}</details>}
         {!!model.learnedSpells.length && <p className="inventory-strategic-item">Tome-acquired realm knowledge: {model.learnedSpells.map((x) => x.spellId).join(', ')}. These acquisitions belong to this character.</p>}
-        <div className="inventory-magic-toolbar">
-          {development}
-          <button
-            aria-pressed={preparation}
-            disabled={!loaded}
-            onClick={() => {
-              if (!preparation && category !== 'IC_SPELL') switchCategory('IC_SPELL');
-              setPreparation(!preparation);
-              setNotice('');
-            }}
-          >
-            Preparation reference
-          </button>
-          <button
-            aria-expanded={showMagic}
-            disabled={!model.magic}
-            title={model.masked ? 'Character intelligence restrictions apply.' : undefined}
-            onClick={() => setShowMagic(!showMagic)}
-          >
-            Birthright 1.5 magic
-          </button>
-        </div>
-        {showMagic && model.magic && (
-          <section className="inventory-magic-extension" aria-label="Approved Birthright 1.5 magic">
-            {category === 'IC_BLOODAB' ? (
-              <p>
-                {model.magic.bloodline.derivation} ·{' '}
-                {model.magic.bloodline.grade ?? 'grade unverified'} · score{' '}
-                {model.magic.bloodline.score}. The source abilities above retain their identities.
-                No additional powers or activations are inferred.
-              </p>
-            ) : (
-              <>
-                <p>
-                  {model.magic.casting.sourceRealmMagic
-                    ? 'Source realm qualification'
-                    : 'No ordinary Source realm qualification'}{' '}
-                  ·{' '}
-                  {model.magic.casting.templeRealmMagic
-                    ? 'Temple realm qualification'
-                    : 'No ordinary Temple realm qualification'}
-                  . Actual realm casting also requires office, holding/ley access, targets,
-                  resources and an action.
-                </p>
-                {model.magic.casting.classes.map((c) => (
-                  <p key={c.classId}>
-                    {c.classId} {c.level} · caster {c.casterLevel} · maximum spell level{' '}
-                    {c.maximumSpellLevel}. Daily capacity:{' '}
-                    {c.slots.map((slot) => `${slot.spellLevel}: ${slot.total}`).join(' / ') ||
-                      'none'}
-                    · See Spellbook for personal uses.
-                    {c.progression === 'sierra-effective-casting' &&
-                      ' Approved exceptional casting; further acquisitions unknown.'}
-                  </p>
-                ))}
-                {!model.magic.casting.classes.length && (
-                  <p>No ordinary casting class is approved.</p>
-                )}
-                {category === 'IC_REALM_SPELL' ? (
-                  <p>
-                    {selected
-                      ? (() => {
-                          const access = model.magic!.realm.find(
-                            (s) => s.originalItemId === selected.item.itemId,
-                          );
-                          return access
-                            ? `1.5 character entitlement: ${access.eligible ? 'eligible' : 'ineligible'}. This is not a castability quote.`
-                            : 'No approved 1.5 realm entitlement for this source entry.';
-                        })()
-                      : 'Select a source realm spell to inspect its 1.5 character entitlement. Use the domain Realm Spell action for an exact quote.'}
-                  </p>
-                ) : (
-                  <>
-                    <p>Authored Wizard spellbook (1.5 levels; distinct from Sierra references):</p>
-                    <p>
-                      {model.magic.spellbook
-                        .map((s) => `${s.spell} (${s.spellLevel})`)
-                        .join(' · ') || 'No authored Wizard acquisitions.'}
-                    </p>
-                    {!!model.magic.spontaneous.length && (
-                      <p>
-                        Bard known spells:{' '}
-                        {model.magic.spontaneous
-                          .map((s) => `${s.spell} (${s.spellLevel})`)
-                          .join(' · ')}
-                        .
-                      </p>
-                    )}
-                    {!!model.magic.known.length && <p>Campaign known spells: {model.magic.known.map((s)=>`${s.id} (${s.level})`).join(' · ')}</p>}
-                    {!!model.magic.prepared.length && <p>Campaign prepared spells: {model.magic.prepared.map((s)=>`${s.id} ×${s.count}`).join(' · ')}. Personal slots refresh on new expeditions.</p>}
-                    {model.magic.casting.divineFirst && (
-                      <p>
-                        Choose supported divine spells in the personal Spellbook before departure.
-                      </p>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-          </section>
-        )}
+        {toolbar}
+        {magic}
         <div className="inventory-caption" data-testid="inventory-evidence">
           <span>
             {model.verified
@@ -626,6 +714,7 @@ export function CharacterInventory({
             ? ` ${unmapped.length} source entries have no recovered item mapping; their IDs are preserved.`
             : ''}
         </p>
+        </>}
       </div>
     </Modal>
   );

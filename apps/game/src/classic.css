@@ -1074,6 +1074,12 @@
   place-items: center;
   overflow: hidden;
   background: #100b07;
+  color: #ead6ae;
+}
+.council-art-error {
+  position: absolute;
+  inset: 45% 12% auto;
+  text-align: center;
 }
 /* Keep the recovered 4:3 stage and advisor hit areas intact. Use its side margin only. */
 .council-ruler {
@@ -1397,10 +1403,6 @@
   color: #2e2115;
   text-shadow: none;
 }
-.loyalty-report .council-report-parchment {
-  width: 68.125%;
-  height: 97.5%;
-}
 .council-report-content {
   position: absolute;
   inset: 5% 7% 4%;
@@ -1465,13 +1467,115 @@
 .council-report-row.narrative { display: block; }
 .council-report-row.narrative dt { font: 11px / 1.4 Arial, sans-serif; color: #70451e; }
 .council-report-row.narrative dd { font: 15px / 1.4 Georgia, serif; text-align: left; padding: 4px 0 9px; }
-.council-relations-matrix { border-collapse: collapse; font: 12px / 1.25 Georgia, serif; }
-.council-relations-matrix caption { text-align: left; margin-bottom: 12px; }
-.council-relations-matrix th { font-weight: normal; text-align: left; white-space: nowrap; }
-.council-relations-matrix th:first-child { padding-right: 5px; }
-.council-relations-matrix td { min-width: 14px; padding: 1px; text-align: center; }
-.council-relations-matrix td span { display: block; width: 9px; height: 9px; font-size: 0; }
-.council-relations-matrix .player-realm { background: #af77272a; }
+/* REPORT2 has a printed 31-realm grid. Keep the edges and folded corner,
+   covering the entire printed area with one live sheet sized to the Council. */
+.loyalty-report {
+  padding: .6%;
+  & .council-report-parchment {
+    container-type: size;
+    width: 94%;
+    height: 100%;
+  }
+  & .council-report-content {
+    inset: 5% 3.8% 2.5% 3%;
+    display: grid;
+    grid-template: minmax(0, 1fr) 8.5cqh / 1fr 19%;
+    background: radial-gradient(ellipse, #ffeac5ed, #ecca94d9 76%, #cf9f63e6),
+      var(--hd-parchment) left bottom / 400% auto, #efd39f;
+    box-shadow: 0 0 1.3cqh .4cqh #d6aa73;
+  }
+  & .council-report-controls { align-items: center; padding: 0; }
+  & [data-relation='war'] { --ink: #bd2420; }
+  & [data-relation='dislike'] { --ink: #d66b0d; }
+  & [data-relation='pact'] { --ink: #42752e; }
+  & [data-relation='alliance'] { --ink: #205da3; }
+  & [data-relation='vassal'] { --ink: #772f80; }
+  & td[data-relation]:not([data-relation='neutral'])::before,
+  & .matrix-legend span::before {
+    content: '';
+    display: block;
+    width: 1.33cqh;
+    height: 1.33cqh;
+    background: var(--ink);
+    box-shadow: inset 0 0 0 1px #35190659, inset 0 2px 2px #fff3, 0 1px 0 #fff6;
+  }
+  & .matrix-legend [data-relation='neutral'] { --ink: transparent; }
+}
+.council-relations-matrix {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  color: #301b0c;
+  font: bold 1.73cqh/1 Georgia, serif;
+  box-shadow: 0 0 0 1px #79502a;
+  &:focus-visible { outline: 2px solid #542762; }
+  & col:first-child { width: 17%; }
+  & thead { height: 20%; }
+  & :is(th, td) {
+    position: relative;
+    padding: 0;
+    border-bottom: 1px solid #6b411f66;
+    border-right: 1px solid #6b411f66;
+  }
+  & th {
+    background: #a25b1917;
+    text-shadow: 0 1px #fff5;
+    border-color: #6b411f90;
+  }
+  & th[scope] span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: .55cqh;
+    padding-inline: .55cqh;
+    white-space: nowrap;
+  }
+  & th[scope='col'] span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    gap: 0;
+  }
+  & th[data-eliminated='true'] span { text-decoration: line-through; opacity: .6; }
+  & .diplomacy-native-shield { width: 1.9cqh; height: 1.58cqh; flex: none; }
+  & thead .diplomacy-native-shield { transform: rotate(180deg); }
+  & .matrix-corner {
+    color: #642019;
+    text-align: center;
+    background: radial-gradient(ellipse, #ffe9b770, #9c5b222b);
+  }
+  & h1 {
+    margin: 0 auto .8cqh;
+    width: 14cqh;
+    font: bold 3.1cqh/1 Georgia, serif;
+  }
+  & strong, & small { display: block; font-size: 1.9cqh; line-height: 1.3; }
+  & small { color: #593319; font-size: 1.65cqh; font-weight: normal; }
+  & col:nth-child(5n + 1):not(:first-child), & tbody tr:nth-child(5n) { background: #8c510b0d; }
+  & :is(tr, col).player-realm { background: #a91a1a36; }
+  & :is(tr, col).matrix-selected { background: #b8790e60; }
+  & td::before { position: absolute; inset: 0; margin: auto; }
+  & td:not([data-relation]) { background: #592e1d40; }
+  & .matrix-cursor { outline: 2px solid #52240b; outline-offset: -1px; z-index: 1; }
+}
+.matrix-key {
+  display: grid;
+  align-content: center;
+  gap: .75cqh;
+  text-align: center;
+  color: #3a200d;
+  font: bold 1.92cqh/1.1 Georgia, serif;
+}
+.matrix-legend {
+  display: flex;
+  justify-content: center;
+  gap: 2.4cqh;
+  & span { display: flex; align-items: center; gap: .65cqh; }
+}
 .council-report-section {
   margin: 0 0 9px;
 }

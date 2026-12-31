@@ -3,11 +3,11 @@ import {
   unlinkSync, writeFileSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { rolldown } from 'rolldown';
 import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit';
-import { target as version } from '../apps/desktop/hd-pack.mjs';
+import { openHD, patchAssets, sha256, target as version } from '../apps/desktop/hd-pack.mjs';
 const runtime = '45.8.2';
 const runtimeHash = '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3';
 const archive = 'electron-v' + runtime + '-win32-x64.zip';
@@ -80,7 +80,8 @@ mkdirSync(app, {recursive: true});
 writeFileSync(join(app, 'package.json'), JSON.stringify({
   name: 'regency-engine', productName: 'Regency Engine', version, runtime, main: 'main.mjs'
 }));
-await compile('apps/desktop/main.mjs', 'main');
+await compile('apps/desktop/bootstrap.mjs', 'main');
+await compile('apps/desktop/main.mjs', 'client');
 await compile('scripts/import-original-assets.ts', 'import');
 for (const file of ['preload.cjs', 'setup.html', 'setup.css', 'setup.js'])
   copyFileSync(join(desktop, file), join(app, file));
@@ -92,5 +93,16 @@ if (portable) {
   for (const name of ['resources/app/icon.ico','engine/runtime.json','enhancements/HD.pack',
                       'README.txt','DISCLAIMER.txt'])
     copyFileSync(join(release, name), join(out, name));
+  const hd = openHD(join(release, 'enhancements/HD.pack'));
+  try {
+    for (const { path, sha256: expected } of patchAssets) {
+      // The fixed Beta 3 pack embeds two images also supplied for the original.
+      if (!existsSync(join(release, path))) continue;
+      const bytes = readFileSync(join(release, path));
+      if (sha256(bytes) !== expected) throw Error('Damaged HD supplement: ' + path);
+      mkdirSync(dirname(join(out, path)), { recursive: true });
+      writeFileSync(join(out, path), bytes, { flag: 'wx' });
+    }
+  } finally { hd.close(); }
 }
 console.log(portable ? executable : 'Compiled renderer, launcher and importer in build/');

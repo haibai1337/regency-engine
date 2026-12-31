@@ -27,13 +27,8 @@ async function decode(file: string, width: number, height: number) {
 }
 
 // Publish a single decoded set. Never mix a new hall with the old cast or vice versa.
-export async function loadCourt(court: Court) {
-  if (!plates || !selection) return;
-  if (
-    selection.status !== 'approved' &&
-    !(selection.status === 'candidate' && selection.inGameReview)
-  )
-    return;
+async function loadCourt(court: Court) {
+  if (!plates || selection?.status !== 'approved') return;
   const scene = plates.courts[court];
   const scroll = new Image();
   const frameFile = selections.assets['UI/SCRLBTN0.PCX']?.frameFile;
@@ -56,17 +51,21 @@ export async function loadCourt(court: Court) {
 }
 export type PaintedCourt = NonNullable<Awaited<ReturnType<typeof loadCourt>>>;
 
-// Overlap the first decode with campaign creation. Consume it once, so subsequent
-// visits recheck the selected pack and never retain five courts of decoded sheets.
-let opening: { court: Court; ready: ReturnType<typeof loadCourt> } | undefined;
-export function prepareOpeningCourt(index?: number) {
-  const court = courtForFaction(index);
-  opening = { court, ready: loadCourt(court).catch(() => undefined) };
+// Keep just the selected court. Reopening Reports can paint it synchronously.
+let current: { court: Court; ready: ReturnType<typeof loadCourt>; scene?: PaintedCourt } | undefined;
+export function preparedCourt(court: Court) {
+  return current?.court === court ? current.scene : undefined;
 }
-export function takeCourt(court: Court) {
-  const prepared = opening;
-  opening = undefined;
-  return prepared?.court === court ? prepared.ready : loadCourt(court).catch(() => undefined);
+export function prepareCourt(court: Court) {
+  if (current?.court === court) return current.ready;
+  const ready = loadCourt(court).catch(() => undefined);
+  current = { court, ready };
+  void ready.then(scene => {
+    if (current?.ready !== ready) return;
+    if (scene) current.scene = scene;
+    else current = undefined; // Retry a missing or damaged set on the next visit.
+  });
+  return ready;
 }
 
 // Timed accents in milliseconds. A hand can hold a prop aloft through a nod,

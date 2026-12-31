@@ -4,6 +4,11 @@ import selections from '../import-tools/landmark-selections.json';
 import { holdingMarkers } from './holding-markers';
 
 export const palaceIcon = '/art/anuire/palace-v1.png';
+// HD harbour anchors in LGMAP space, shared by Original and Relief.
+export const campaignQuays: Record<string, [number, number]> = {
+  'mieres-harbour': [666, 1978],
+  'kiergard-daum': [1850, 615],
+};
 export const mapPalaces = (state: Campaign) =>
   'courtActions15' in state ? state.courtActions15?.state.palaces : undefined;
 
@@ -141,8 +146,8 @@ export function architecturalSites(scenario: Scenario, state: Campaign, location
         provinceId: p.id,
         owner: port.realmId,
         texture: appearance?.texture ?? 3,
-        x: override?.position[0] ?? point?.x ?? (port.id === 'mieres-harbour' ? 666 : province.center[0]),
-        y: override?.position[1] ?? point?.y ?? (port.id === 'mieres-harbour' ? 1978 : province.center[1]),
+        x: override?.position[0] ?? point?.x ?? campaignQuays[port.id]?.[0] ?? province.center[0],
+        y: override?.position[1] ?? point?.y ?? campaignQuays[port.id]?.[1] ?? province.center[1],
         width: p.level >= 7 ? 60 : 50,
         anchorY: appearance?.anchorY ?? 0.83,
         role: port.kind,

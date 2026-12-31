@@ -436,6 +436,8 @@ export const RACES35 = [
 ] as const;
 export function culturalSkills35(race: string): string[] {
   if (race === 'human-anuirean') return ['bluff', 'diplomacy', 'senseMotive', 'knowledge:nobility'];
+  // HD cultural allocation for the Brecht ranger in the standard campaign.
+  if (race === 'human-brecht') return ['appraise'];
   if (race === 'human-khinasi') return ['diplomacy', 'knowledge:history', 'ride', 'spellcraft'];
   return [];
 }

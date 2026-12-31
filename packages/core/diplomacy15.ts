@@ -4,6 +4,7 @@ import {
   diplomacyFactors,
   diplomacyRollThreshold,
   diplomaticTargetAvailable,
+  gorgonDiplomacyBlocked15,
   vassalageProblem,
   applyDiplomaticAgreement,
   diplomaticAssetReaction,
@@ -22,6 +23,8 @@ import { transferProvinceTitle } from './warfare';
 import { inspectContract15 } from './trade-magic15';
 import { findById } from './immutable-data';
 
+const crownUnavailable = "Diplomacy with Gorgon's Crown is disabled in Advanced Options.";
+
 /** The existing diplomatic ownership rules, with the 1.5 suppression/frozen-entitlement guards. */
 export function diplomaticAssetProblem15(
   s: State,
@@ -29,6 +32,7 @@ export function diplomaticAssetProblem15(
   target: string,
   item: DiplomaticAsset15,
 ): string | null {
+  if (gorgonDiplomacyBlocked15(s, actor, target)) return crownUnavailable;
   const owner = item.direction === 'offer' ? actor : target;
   if (item.kind !== 'province' && item.includeArmies !== undefined)
     return 'Stationed armies may accompany a province, never a holding-only offer.';
@@ -247,6 +251,7 @@ export function diplomaticOutlook15(
   ownOrderId?: string,
 ) {
   const target = s.realms.find((r) => r.id === order.targetRealmId);
+  if (gorgonDiplomacyBlocked15(s, a.realmId, order.targetRealmId)) throw Error(crownUnavailable);
   if (
     !diplomaticTargetAvailable(s, a.realmId, order.targetRealmId) ||
     !target ||
@@ -372,6 +377,7 @@ export function resolveDiplomaticAgreement15(
   reactionUnits: string,
   accepted: boolean,
 ) {
+  if (gorgonDiplomacyBlocked15(s, a.realmId, order.targetRealmId)) throw Error(crownUnavailable);
   let t = relation(s, a.realmId, order.targetRealmId);
   if (!t) {
     t = {

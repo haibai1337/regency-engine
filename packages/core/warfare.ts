@@ -1,6 +1,7 @@
 import { rulingRegent } from './regents';
 import type { Army, Campaign, StoredCampaign, Province, Scenario } from './schema';
 import { resolveBattle, type BattleResolver } from './combat';
+import { autoDuels15 } from './auto-duels15';
 import type { Engagement15 } from './warfare-state15';
 import { relation } from './selectors';
 import { fortLevel, provinceController } from './domains';
@@ -9,7 +10,7 @@ import { randomInt } from './random';
 import { RULESETS } from './rules';
 import { movementCost } from './military';
 import { charterBetween } from './maritime';
-import { stackSize, syncStackCharacters } from './army-stacks';
+import { stackCharacters, stackSize, strategicStacks, syncStackCharacters } from './army-stacks';
 
 // RULES.TXT §§113/150/155/129; source trace in docs/original/RULES_EVIDENCE.md, compatibility limits in docs/systems/GAMEPLAY_SYSTEMS.md.
 function record(
@@ -269,6 +270,43 @@ export function resolveSieges(
     }
   }
 }
+/** BIRTHV10 WINBR 0xB9479–0xB95CD. A final escape for the Gorgon's own
+ * formation, in survey order. Never create a replacement ruler or troops. */
+function gorgonRetreat15(state: StoredCampaign, army: Army, from: string, survivors: readonly string[]) {
+  const crown = 'anuire-realm-17';
+  if (army.realmId !== crown || !survivors.length) return;
+  const gorgon = state.characters?.find(c => c.regentId === 'anuire-regent-033' && c.realmId === crown);
+  if (!gorgon || !survivors.includes(gorgon.id)) return;
+  const stacks = strategicStacks(state);
+  return state.provinces.find(p => p.id !== from && p.owner === crown &&
+    allied(state, crown, provinceController(p)) &&
+    !stacks.some(a => a.provinceId === p.id && fieldStack15(state, a, true) &&
+      !allied(state, crown, a.realmId)))?.id;
+}
+
+function exitRank(state: StoredCampaign, realm: string, province: Province) {
+  const owner = provinceController(province);
+  if (owner === realm) return 0;
+  if (allied(state, realm, owner)) return 1;
+  return relation<StoredCampaign['treaties'][number]>(state, realm, owner)?.kind === 'war' ? 2 : 3;
+}
+
+function resolveAuto15(
+  state: StoredCampaign, scenario: Scenario, province: string, attackers: Army[], defenders: Army[],
+  fallen: Set<string>,
+) {
+  // The initial check for conceding a lopsided fight is deliberately less
+  // restrictive than the final search for an actual withdrawal destination.
+  const exits = scenario.provinces.find(p => p.id === province)!.adjacent;
+  const stacks = strategicStacks(state);
+  const canWithdraw = (army: Army) => exits.some(id =>
+    exitRank(state, army.realmId, state.provinces.find(p => p.id === id)!) < 3 &&
+    !stacks.some(a => a.provinceId === id && fieldStack15(state, a, true) &&
+      !allied(state, army.realmId, a.realmId)));
+  return autoDuels15(state, scenario, attackers, defenders,
+    defenders.some(a => a.realmId === state.playerRealm), canWithdraw, fallen);
+}
+
 function retreat(
   state: StoredCampaign,
   scenario: Scenario,
@@ -276,10 +314,14 @@ function retreat(
   from: string,
   excluded: string,
   preferred?: string | null,
+  officers = false,
+  survivors = army.characterIds ?? [],
+  duels = false,
 ) {
   // V8 checks the recorded origin against the *return* edge, then tries friendly
   // territory before allied territory. Keep the legacy resolver's ID order.
   const priority = (id: string) => {
+    if (duels) return exitRank(state, army.realmId, state.provinces.find(p => p.id === id)!);
     if (preferred === undefined || preferred === id) return 0;
     const province = state.provinces.find((p) => p.id === id)!;
     return provinceController(province) === army.realmId ? 1 : 2;
@@ -289,12 +331,13 @@ function retreat(
   const exits = [...(scenario.provinces.find((p) => p.id === from)?.adjacent ?? [])];
   if (preferred && army.charteredTurn === state.turn && charterBetween(scenario,from,preferred))
     exits.push(preferred);
-  const target = exits
-    .sort((a, b) => priority(a) - priority(b) || compareIds(a, b))
+  const stacks = officers ? strategicStacks(state) : state.armies;
+  const safe = exits
+    .sort((a, b) => priority(a) - priority(b) || (duels ? 0 : compareIds(a, b)))
     .map((id) => state.provinces.find((p) => p.id === id)!)
     .find(
       (p) =>
-        p.id !== excluded &&
+        (duels || p.id !== excluded) &&
         movementCost(state, scenario, { ...army, provinceId: from }, p.id) !== null &&
         ![from, p.id].some((id) =>
           state.effects.some(
@@ -305,23 +348,41 @@ function retreat(
               e.expiresTurn > state.turn,
           ),
         ) &&
-        allied(state, army.realmId, provinceController(p)) &&
-        !state.armies.some(
-          (a) => a.units.length && a.provinceId === p.id && !allied(state, army.realmId, a.realmId),
+        (duels || allied(state, army.realmId, provinceController(p))) &&
+        !stacks.some(
+          (a) => a.provinceId === p.id && fieldStack15(state, a, officers) && !allied(state, army.realmId, a.realmId),
         ),
     );
+  const target = safe?.id ?? (officers ? gorgonRetreat15(state, army, from, survivors) : undefined);
   if (target) {
-    army.provinceId = target.id;
+    const characterId = officers && !army.units.length && survivors.length === 1
+      ? state.characters?.find(c => c.id === survivors[0])?.regentId : undefined;
+    army.provinceId = target;
+    // The next losing formation must see this destination as occupied immediately.
+    if (officers) for (const c of stackCharacters(state, army)) c.provinceId = target;
     army.moved = true;
     if (preferred !== undefined || scenario.policy?.strategicRules === 'pc-1997')
       army.retreatedTurn = state.turn;
-    record(state, 'army.retreated', army.realmId, { province: from, destination: target.id });
+    record(state, 'army.retreated', army.realmId, {
+      province: from, destination: target, ...(!safe && { teleport: true }),
+      ...(characterId && { characterId }),
+    });
   } else {
     army.units = [];
     record(state, 'army.trapped', army.realmId, { province: from });
   }
-  return target?.id ?? null;
+  return target ?? null;
 }
+
+/** Unattached officers are real deployments. Their personal guards fight only
+ * in Auto, never as recruitable troops, occupying forces or siege strength. */
+export function fieldStack15(state: StoredCampaign, army: Army, officers: boolean) {
+  return army.units.length > 0 || (officers && !!army.characterIds?.length &&
+    state.realms.some(r => r.id === army.realmId && !r.eliminated) &&
+    army.characterIds.every(id => state.characters?.some(c =>
+      c.id === id && c.regentId && c.realmId === army.realmId && c.provinceId === army.provinceId)));
+}
+
 /** Field stacks an entering army must fight; shared by immediate and end-of-round resolution. */
 export function marchDefenders(
   state: StoredCampaign,
@@ -330,14 +391,17 @@ export function marchDefenders(
   p: Province,
   excludeArmyId?: string,
   origin?: Engagement15['origin'],
+  officers = false,
 ) {
   const originalRules = scenario.policy?.conquest === 'occupation';
-  return state.armies.filter(
+  const stacks = officers && state.characters?.some(c => c.provinceId === p.id)
+    ? strategicStacks(state) : state.armies;
+  return stacks.filter(
     (a) =>
       a.id !== excludeArmyId &&
-      a.units.length > 0 &&
       a.provinceId === p.id &&
       a.realmId !== actor &&
+      fieldStack15(state, a, officers) &&
       // Stationary forces, including summons, need mutual passage to coexist.
       // This test grants no right to enter a province (GAMEMAP.CPP:8553-8573).
       (origin === 'summon' || origin === 'stationary'
@@ -415,8 +479,15 @@ function occupyOrLiberate(state: StoredCampaign, p: Province, actor: string, old
 type MarchArgs = [
   state: StoredCampaign, scenario: Scenario, actor: string, army: Army, p: Province, battle: BattleResolver,
 ];
-type TacticalArrival = { from: string | null; tactical: Engagement15 };
-type Arrival = { from: string | null; origin?: Engagement15['origin']; tactical?: Engagement15 };
+type Arrival = {
+  from: string | null;
+  origin?: Engagement15['origin'];
+  tactical?: Engagement15;
+  militaryVersion?: number;
+  fallenDeployments?: ReadonlySet<string>;
+  autoDeaths?: Set<string>;
+};
+type TacticalArrival = Arrival & { tactical: Engagement15 };
 
 /** Apply an already replay-verified per-unit projection. The Court owns the
  * engagement journal and officer consequences, including trapped deployments. */
@@ -427,14 +498,16 @@ function resolveTacticalMarch(
   army: Army,
   p: Province,
   battle: BattleResolver,
-  { from, tactical: e }: TacticalArrival,
+  { from, tactical: e, militaryVersion, fallenDeployments, autoDeaths }: TacticalArrival,
 ): ReadonlyMap<string, string | null> {
   const { attackers, defenders } = tacticalParticipants15(state, scenario, e);
   if (scenario.policy?.conquest !== 'occupation' || !defenders.length ||
     actor !== e.realmId || attackers[0] !== army || from !== e.from ||
     state.provinces.find((province) => province.id === e.provinceId) !== p)
     throw Error('Tactical encounter no longer matches the arriving army and its opponents.');
-  const result = resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario });
+  const result = autoDeaths
+    ? resolveAuto15(state, scenario, p.id, attackers, defenders, autoDeaths)
+    : resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario });
   const armies = [...attackers, ...defenders];
   const ids = armies.flatMap((a) => a.units.map((u) => u.id));
   const strengths = new Map(result.perUnit?.map((row) => [row.id, row.strength]));
@@ -476,8 +549,10 @@ function resolveTacticalMarch(
     // assign the lead army's origin to a different stack or owner.
     const origin = a === army ? from : arrivals.find((r) =>
       r.armyId === a.id && r.realmId === a.realmId)?.from;
-    destinations.set(a.id, stackSize(a)
-      ? retreat(state, scenario, a, p.id, won ? (from ?? p.id) : p.id, origin ?? null)
+    const officers = (militaryVersion ?? 0) >= 4;
+    const survivors = (a.characterIds ?? []).filter(id => !officers || !(autoDeaths ?? fallenDeployments)?.has(id));
+    destinations.set(a.id, a.units.length || survivors.length
+      ? retreat(state, scenario, a, p.id, won ? (from ?? p.id) : p.id, origin ?? null, officers, survivors, !!autoDeaths)
       : null);
   }
   syncStackCharacters(state);
@@ -513,14 +588,15 @@ export function resolveMarch(
 ) {
   if (arrival?.tactical)
     return resolveTacticalMarch(state, scenario, actor, army, p, battle, {
-      from: arrival.from, tactical: arrival.tactical,
+      ...arrival, tactical: arrival.tactical,
     });
   const originalRules = scenario.policy?.conquest === 'occupation';
   const from = arrival ? (arrival.from ?? p.id) : army.provinceId;
   const oldController = provinceController(p);
   const stationary = arrival?.origin === 'stationary';
   if (arrival?.origin !== 'summon' && !stationary) army.moved = true;
-  const defenders = marchDefenders(state, scenario, actor, p, army.id, arrival?.origin);
+  const officers = (arrival?.militaryVersion ?? 0) >= 4;
+  const defenders = marchDefenders(state, scenario, actor, p, army.id, arrival?.origin, officers);
   // A castle by itself does not create a field army. It contests/suffers siege separately.
   const fight =
     defenders.length > 0 ||
@@ -528,12 +604,21 @@ export function resolveMarch(
       oldController !== actor &&
       relation<StoredCampaign['treaties'][number]>(state, actor, oldController)?.kind === 'war');
   let won = true;
+  let destinations: Map<string, string | null> | undefined;
   if (fight) {
     if (originalRules && p.occupiedBy && p.occupiedBy !== actor) {
       p.occupationInterruptedTurn = state.turn;
       clearPreparation(p);
     }
-    const result = resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario });
+    // Keep virtual, one-member stacks read-only until their actual encounter.
+    // From here they must carry retreat state and be available to the death commit.
+    if (officers)
+      for (const a of defenders)
+        if (!a.units.length && !state.armies.includes(a)) state.armies.push(a);
+    const autoDeaths = arrival?.autoDeaths;
+    const result = autoDeaths
+      ? resolveAuto15(state, scenario, p.id, [army], defenders, autoDeaths)
+      : resolveBattle(battle, { attacker: army, defenders, provinceId: p.id, state, scenario, officers });
     if (
       ![result.attackerLoss, result.defenderLoss].every(
         (n) => Number.isFinite(n) && n >= 0 && n <= 100,
@@ -560,9 +645,20 @@ export function resolveMarch(
         for (const u of a.units) u.strength = Math.max(0, u.strength - result.defenderLoss);
     }
     for (const a of [army, ...defenders])
-      a.units = a.units.filter((u) => u.strength >= (originalRules ? 25 : 1));
-    won = result.attackerWins && army.units.length > 0;
-    if (won) {
+      a.units = a.units.filter((u) => u.strength >= (originalRules && !autoDeaths ? 25 : 1));
+    won = result.attackerWins && fieldStack15(state, army, officers);
+    if (officers) {
+      destinations = new Map();
+      const losers = won ? defenders : [army];
+      for (const a of won ? [army] : defenders) destinations.set(a.id, p.id);
+      for (const a of losers) {
+        const survivors = (a.characterIds ?? []).filter(id => !autoDeaths?.has(id));
+        if (!a.units.length && !survivors.length) continue;
+        // Even when every soldier falls, a defeated officer must find a legal exit.
+        destinations.set(a.id, retreat(state, scenario, a, p.id, won ? from : p.id,
+          a === army ? arrival?.from ?? null : null, true, survivors, !!autoDeaths));
+      }
+    } else if (won) {
       army.provinceId = p.id;
       if (originalRules)
         for (const a of defenders.filter((a) => a.units.length))
@@ -616,6 +712,7 @@ export function resolveMarch(
       p.fort = Math.max(0, p.fort - 1);
     }
   }
+  return destinations;
 }
 export function investProvince(
   state: Campaign,

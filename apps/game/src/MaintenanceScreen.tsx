@@ -18,7 +18,7 @@ import {
 import { assetUrl, type OriginalAssets } from './original-assets';
 import { CharacterPortrait } from './CharacterPortrait';
 import { errors, signed } from '../../../packages/ui/strings';
-import { DiplomacyShield15 } from './DiplomacyShield15';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { Modal } from './Modal';
 
 export type MaintenanceSection = 'taxation' | 'occupation' | 'payroll' | 'maintenance';
@@ -203,8 +203,7 @@ export function MaintenanceScreen({
   const definition = scenario.realms.find((item) => item.id === realm.id)!;
   const regent = rulingRegent(scenario, realm.id, state);
   const shield = (id: string) => {
-    const index = scenario.realms.find((r) => r.id === id)?.original?.index;
-    return typeof index === 'number' ? <DiplomacyShield15 pack={pack} index={index} /> : null;
+    return <CampaignShield15 pack={pack} scenario={scenario} realmId={id} />;
   };
   const flow = state.seasonFlow;
   const collected = flow?.maintenance?.stage === 'collected';

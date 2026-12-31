@@ -1,5 +1,7 @@
 import {
   derivedSheet35,
+  currentEditorValues,
+  isBirthright15Campaign,
   character35, characterEdit,
   rulingRegent,
   characterDeceased15,
@@ -7,15 +9,42 @@ import {
   type CharacterOverlays35,
   type Scenario,
   type StoredCampaign,
-  type Birthright15Campaign,
+  type CharacterSheet35,
 } from '../../../packages/core';
+import { adventureGear, baseArmor15 } from '../../../packages/core/adventure-gear';
+import { packName15 } from '../../../packages/core/personal-items15';
 import type { AnuireResearch } from '../../../packages/world-data/anuire-research';
+import { sharedCampaignModel } from '../../../packages/world-data/mieres-models';
 import type { parseAvatarText } from '../../../packages/import-tools/campaign';
 
 export type CharacterStatusTarget = { deploymentId: string } | { regentId: string };
-type StatusState = Pick<StoredCampaign, 'characters' | 'realms' | 'turn' | 'characterEditor'> & {
-  courtActions15?: Birthright15Campaign['courtActions15'];
-};
+
+/** Match the development dialog, including live equipment, stowed AVA gear and AC overrides. */
+export function characterDetails15(sheet: CharacterSheet35, state: StoredCampaign, scenario: Scenario) {
+  const values = currentEditorValues(sheet, state, scenario);
+  const stats = derivedSheet35({ ...sheet, editorValues: values });
+  let gear;
+  try {
+    gear = adventureGear(sheet.id, sheet.inventory.avatarId!);
+  } catch {
+    // Missing or mismatched AVA. Never substitute another person's equipment.
+  }
+  const ac = stats && stats.combat.unarmoredAC +
+    (values.armorClass === null ? baseArmor15(values, gear?.equipment.nativeArmorBonus ?? 0) : 0);
+  const equipped = values.inventory.flatMap(i => i.slot
+    ? [{ slot: i.slot, name: packName15(i), itemId: i.originalItemId, instanceId: i.instanceId }]
+    : []);
+  if (gear) {
+    for (const piece of ['armor', 'weapon'] as const) {
+      const stowed = piece === 'armor' ? values.stowedArmor : values.stowedWeapon;
+      const native = piece === 'armor' ? gear.equipment.nativeArmor : gear.equipment.nativeWeapon;
+      if (native && !stowed && !equipped.some(i => i.slot === piece))
+        equipped.unshift({slot: piece, name: piece === 'armor' ? gear.armorName : gear.weaponName,
+          itemId: null, instanceId: undefined});
+    }
+  }
+  return { values, stats, ac, gear, equipped };
+}
 const classes = ['Fighter', 'Paladin', 'Ranger', 'Priest', 'Wizard', 'Magician', 'Thief', 'Bard'];
 const alignments = [
   'Non-Aligned',
@@ -64,7 +93,7 @@ export function sierraStrength(value: number | undefined) {
 /** Read-only presentation selector. No commands, state defaults, random rolls or possession inference. */
 export function characterStatusModel(
   scenario: Scenario,
-  state: StatusState,
+  state: StoredCampaign,
   viewerRealm: string,
   target: CharacterStatusTarget,
   overlays?: CharacterOverlays35,
@@ -85,21 +114,30 @@ export function characterStatusModel(
   const original = (
     scenario.originalData as unknown as AnuireResearch | undefined
   )?.campaign?.regents.find((r) => r.id === regentId);
-  if (!original) return null;
+  // The added rulers can also serve as lieutenants. Their art is shared,
+  // their statistics and inventory belong to the actual campaign person.
+  const model = sharedCampaignModel(regentId);
+  const authored = model && scenario.regents?.find(r =>
+    r.id === regentId && r.original?.avatarId === model.avatarId);
+  const avatarId = original?.avatarId ?? authored?.original?.avatarId;
+  if ((!original && !authored) || typeof avatarId !== 'number') return null;
   const owner = deployment?.realmId ?? (currentRuler === regentId ? viewerRealm : undefined);
   if (!owner) return null;
   const own = owner === viewerRealm;
-  const masked = [33, 51, 57].includes(original.index);
-  const identity = original.identity as ReturnType<typeof parseAvatarText> | null;
-  const nativeClasses = identity?.classes.filter((c) => c.classCode >= 0) ?? [];
+  const masked = !!original && [33, 51, 57].includes(original.index);
+  const identity = (original?.identity ?? authored?.original?.identity) as
+    Partial<NonNullable<ReturnType<typeof parseAvatarText>>> | null;
+  const nativeClasses = identity?.classes?.filter((c) => c.classCode >= 0) ?? [];
   const fields: Record<StatusField, string> = {
     class: nativeClasses.length
       ? nativeClasses.map((c) => classes[c.classCode] ?? 'unknown').join('/')
       : 'Monster',
     level: nativeClasses.length ? nativeClasses.map((c) => String(c.level)).join('/') : '—',
-    bloodline: `${original.bloodline.strength}/${derivations[original.bloodline.derivation] ?? 'unknown'}`,
-    alignment: identity ? (alignments[identity.alignment] ?? 'unknown') : '—',
-    strength: sierraStrength(identity?.attributes.strength),
+    bloodline: original
+      ? `${original.bloodline.strength}/${derivations[original.bloodline.derivation] ?? 'unknown'}`
+      : `${authored!.bloodline.strength}/${authored!.bloodline.derivation}`,
+    alignment: identity?.alignment !== undefined ? (alignments[identity.alignment] ?? 'unknown') : '—',
+    strength: sierraStrength(identity?.attributes?.strength),
     intelligence: '—',
     dexterity: '—',
     wisdom: '—',
@@ -107,12 +145,17 @@ export function characterStatusModel(
     charisma: '—',
     attack: '—',
     armor: '—',
-    maximumHP: identity ? String(identity.hitPoints) : '—',
+    maximumHP: identity?.hitPoints !== undefined ? String(identity.hitPoints) : '—',
     currentHP: '—',
-    experience: identity?.classes.length
+    experience: identity?.classes?.length
       ? String(identity.classes.reduce((sum, c) => sum + c.experience, 0))
       : '—',
   };
+  if (authored?.classes?.length) {
+    fields.class = authored.classes.map(c => c.type.charAt(0).toUpperCase()+c.type.slice(1)).join('/');
+    fields.level = authored.classes.map(c => c.level).join('/');
+    fields.strength = String(identity?.attributes?.strength ?? '—');
+  }
   for (const field of [
     'intelligence',
     'dexterity',
@@ -120,7 +163,7 @@ export function characterStatusModel(
     'constitution',
     'charisma',
   ] as const) {
-    const value = identity?.attributes[field];
+    const value = identity?.attributes?.[field];
     fields[field] = value === undefined ? '—' : value < 1 ? 'N/A' : String(value);
   }
   if (masked)
@@ -135,15 +178,29 @@ export function characterStatusModel(
       ? candidate
       : undefined;
   const converted = sheet ? derivedSheet35(sheet) : null;
-  const figureRealm = Number(scenario.realms.find((r) => r.id === owner)?.original?.index);
+  const domain = scenario.realms.find((r) => r.id === owner);
+  const figureRealm = Number(domain?.original?.index);
+  const role = rulingRegent(scenario, owner, state)?.id === regentId
+    ? 'Regent' : deployment?.role === 'lieutenant' ? 'Lieutenant' : 'Character';
+  const campaign = isBirthright15Campaign(state) ? state : undefined;
+  const purse = own ? campaign?.courtActions15?.state.characterProgress?.purses
+    ?.find(p => p.characterId === regentId)?.gp : undefined;
   return {
-    id: original.id,
-    deceased: characterDeceased15(state, original.id),
-    purse:own&&state.courtActions15?state.courtActions15.state.characterProgress?.purses?.find(p=>p.characterId===regentId)?.gp??0:undefined,
-    progression: own && sheet && overlays ? characterExperience15(state,overlays,original.id) : null,
-    index: original.index,
-    avatarId: original.avatarId,
-    name: edit?.name ?? identity?.name ?? 'Unidentified character',
+    id: regentId,
+    role,
+    domainName: domain?.name ?? owner,
+    domainColor: domain?.color,
+    // Map controls also query this model just to check availability. Resolve the
+    // personal pack only on inspection, behind the same intelligence gate.
+    campaignDetails: sheet && campaign
+      ? () => characterDetails15(sheet, campaign, scenario) : undefined,
+    personalGold: purse,
+    deceased: campaign ? characterDeceased15(campaign, regentId) : false,
+    purse: own && campaign?.courtActions15 ? purse ?? 0 : undefined,
+    progression: own && sheet && overlays ? characterExperience15(state,overlays,regentId) : null,
+    index: original?.index ?? -1,
+    avatarId,
+    name: edit?.name ?? authored?.name ?? identity?.name ?? 'Unidentified character',
     portrait: edit?.portrait,
     owner,
     own,
@@ -155,7 +212,7 @@ export function characterStatusModel(
       permitted: own,
       available: own,
       reason: own
-        ? 'Browse preserved source inventory.'
+        ? authored ? 'Browse campaign inventory.' : 'Browse preserved source inventory.'
         : 'Foreign character inventory is unavailable.',
     },
     converted:

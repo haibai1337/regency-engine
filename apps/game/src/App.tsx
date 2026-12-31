@@ -51,8 +51,10 @@ import { CharacterEditor } from './CharacterEditor';
 import { loadOriginalAssets, assetUrl, type OriginalAssets } from './original-assets';
 import { originalAudio } from './audio';
 import { OptionsPanel } from './OptionsPanel';
+import { UpdateNotice, useDesktopUpdates } from './DesktopUpdates';
 import { GorgonScene } from './GorgonScene';
 import { NewGamePanel } from './NewGamePanel';
+import { courtForFaction, prepareCourt } from './council-art';
 import { HDControls15, strategicMaterials } from './StrategicArt';
 import { ClassicCampaign, ClassicMainMenu } from './ClassicChrome';
 import './classic.css';
@@ -271,6 +273,7 @@ function Game({
   }, [active15]);
   const [councilOpen, setCouncilOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  const updates = useDesktopUpdates(!state && !adventureStart);
   useEffect(() => {
     if (dialog === 'load') setLoadRules(state ? (scenario === legacyScenario ? 'legacy' : '1.5') : 'auto');
   }, [dialog, scenario, legacyScenario, !!state]);
@@ -319,6 +322,7 @@ function Game({
   const [diplomacyDefaults, setDiplomacyDefaults] = useState(false);
   const [allowProvinceBids, setAllowProvinceBids] = useState(false);
   const [incorporationDefault, setIncorporationDefault] = useState(false);
+  const [gorgonAnuireDiplomacy, setGorgonAnuireDiplomacy] = useState(false);
   const [expireIdleWars, setExpireIdleWars] = useState(false);
   const selectionMode = state && dialog !== 'new'
     ? (state.selectionMode ?? scenario.selection?.mode ?? 'CLASSIC')
@@ -603,6 +607,8 @@ function Game({
     try {
       working15.current = true;
       setBusy15(true);
+      const realm = setupScenario.realms.find(r => r.id === realmId);
+      const court = prepareCourt(courtForFaction(Number(realm?.original?.index)));
       const exact = domain15
         ? await work15({
             kind: 'create',
@@ -618,6 +624,7 @@ function Game({
               eventOptions: eventDefaults,
               unrestrictedDiplomacy,
               allowLandedVassalIncorporation: incorporationDefault,
+              gorgonAnuireDiplomacy,
               expireIdleWars: ruleset === 'ENHANCED' && expireIdleWars,
               allowProvinceBids,
             },
@@ -637,6 +644,7 @@ function Game({
           eventDefaults,
           unrestrictedDiplomacy,
         );
+      await court;
       accept(next, true);
       setCampaignSession((n) => n + 1);
       setCouncilOpen(true);
@@ -695,6 +703,11 @@ function Game({
       if (startVisit) {
         await persist(next);
         setVisitOpen(isBirthright15Campaign(next) && !!next.adventureRun15?.pending);
+      }
+      if (next.seasonFlow?.phase === 'council') {
+        const world = isBirthright15Campaign(next) ? standard : legacyScenario;
+        const realm = world.realms.find(r => r.id === next.playerRealm);
+        await prepareCourt(courtForFaction(Number(realm?.original?.index)));
       }
       setState(next);
       setCampaignSession((n) => n + 1);
@@ -993,6 +1006,7 @@ function Game({
             }
           />
         )}
+      {!dialog && updates && <UpdateNotice updates={updates} pack={original} />}
       {dialog === 'menu' && (
         <ClassicMainMenu
           pack={original}
@@ -1067,6 +1081,8 @@ function Game({
               onProvinceBids={setAllowProvinceBids}
               allowIncorporation={incorporationDefault}
               onIncorporation={setIncorporationDefault}
+              gorgonAnuireDiplomacy={gorgonAnuireDiplomacy}
+              onGorgonDiplomacy={setGorgonAnuireDiplomacy}
               expireIdleWars={expireIdleWars}
               onExpireIdleWars={setExpireIdleWars}
               eventOptions={eventDefaults}
@@ -1121,6 +1137,7 @@ function Game({
           )}
           {dialog === 'settings' && (
             <OptionsPanel
+              updates={updates}
               pack={original}
               settings={settings}
               onChange={changeSettings}
@@ -1133,6 +1150,12 @@ function Game({
               unrestrictedDiplomacy={unrestrictedDiplomacy}
               allowIncorporation={state?.allowLandedVassalIncorporation ?? incorporationDefault}
               incorporationAvailable={!state || isBirthright15Campaign(state)}
+              gorgonAnuireDiplomacy={active15 ? state.gorgonAnuireDiplomacy
+                : !state && domain15 ? gorgonAnuireDiplomacy : undefined}
+              onGorgonDiplomacy={(enabled) => {
+                if (active15) void issue15({ type: 'SetCampaignOptions', gorgonAnuireDiplomacy: enabled });
+                else if (!state) setGorgonAnuireDiplomacy(enabled);
+              }}
               expireIdleWars={state
                 ? (active15 && state.ruleset === 'ENHANCED' ? state.expireIdleWarsFrom !== undefined : undefined)
                 : (domain15 && ruleset === 'ENHANCED' ? expireIdleWars : undefined)}

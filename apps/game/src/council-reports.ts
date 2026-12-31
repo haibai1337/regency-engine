@@ -3,6 +3,7 @@ import {
   empireScore15,
   isBirthright15Campaign,
   playerControls,
+  relation as treatyBetween,
   rulingRegent,
   type StoredCampaign,
   type Scenario,
@@ -11,6 +12,7 @@ import {
 import type { RecoveredCouncil } from '../../../packages/import-tools/council';
 import authored from '../../../packages/import-tools/council-briefings-hd.json';
 import { assetFileUrl, type OriginalAssets } from './original-assets';
+import { diplomacyRelationClass15 } from './diplomacy-ui15';
 
 export type AdvisorVariant = 'human' | 'elf' | 'dwarf';
 export type ReportId =
@@ -44,9 +46,9 @@ const openings: Record<string, Partial<Record<ReportId, OpeningText>>> = authore
 const addressees: Record<string, string> = authored.addressees;
 
 /** The selected court can belong to a commanded vassal. Its template ruler stays fixed. */
-export function councilRealm(sc: Scenario, playerRealm: string, factionIndex?: number) {
+export function councilRealm(sc: Scenario, playerRealm: string, court?: number | string) {
   return sc.realms.find((r) =>
-    factionIndex === undefined ? r.id === playerRealm : r.original?.index === factionIndex,
+    typeof court === 'number' ? r.original?.index === court : r.id === (court ?? playerRealm),
   );
 }
 
@@ -54,8 +56,8 @@ export function councilRealm(sc: Scenario, playerRealm: string, factionIndex?: n
 export function advisorBriefing(realm: Realm | undefined, data: RecoveredCouncil | undefined, id: ReportId) {
   const index = reportIds.indexOf(id);
   const native = realm?.original?.index;
-  if (!data || !realm || typeof native !== 'number' || index < 0 || index >= 4) return;
-  const file = data.briefings[native]?.[index];
+  if (!data || !realm || index < 0 || index >= 4) return;
+  const file = typeof native === 'number' ? data.briefings[native]?.[index] : undefined;
   if (file != null) return { kind: 'original' as const, file };
   const text = openings[realm.id]?.[id];
   if (text && addressees[realm.id] === realm.regent.id)
@@ -75,7 +77,12 @@ export type ReportContent = {
   matrix?: {
     id: string;
     name: string;
-    cells: { value: number; color: string; status: string }[];
+    eliminated: boolean;
+    cells: ({
+      value: number;
+      kind: ReturnType<typeof diplomacyRelationClass15>;
+      liege: boolean;
+    } | null)[];
   }[];
 };
 export function variantForFaction(index: number | undefined): AdvisorVariant {
@@ -164,7 +171,7 @@ export function recoveredCouncilReport(
   state: StoredCampaign,
   sc: Scenario,
   data: RecoveredCouncil | undefined,
-  factionIndex?: number,
+  court?: number | string,
 ): ReportContent {
   const index = reportIds.indexOf(id),
     title = titles[index]!;
@@ -192,7 +199,7 @@ export function recoveredCouncilReport(
     empty,
   });
   if (index < 4) {
-    const realm = councilRealm(sc, state.playerRealm, factionIndex);
+    const realm = councilRealm(sc, state.playerRealm, court);
     const briefing = advisorBriefing(realm, data, id);
     const realmId = realm?.id ?? state.playerRealm;
     result.identity = `${name(realmId)} · Domain Turn ${state.turn}`;
@@ -250,20 +257,24 @@ export function recoveredCouncilReport(
       ...result,
       unavailable: 'This recovered report requires the Birthright 1.5 campaign records.',
     };
-  const landed = sc.realms.filter(
-    (r) =>
-      typeof r.original?.index === 'number' &&
-      r.original.index > 0 &&
-      r.original.index < 35 &&
-      ![3, 22, 23].includes(r.original.index),
-  );
+  // The printed REPORT2 axes omit Anuire and predate the HD realms. Keep the
+  // historical comparison list for the unrelated score, troop and war reports.
+  const alliances = id === 'loyalty' || id === 'alliance-report';
+  const landed = alliances
+    ? sc.realms.filter((r) => r.domainType === 'territorial')
+    : sc.realms.filter(
+        (r) =>
+          typeof r.original?.index === 'number' &&
+          r.original.index > 0 &&
+          r.original.index < 35 &&
+          ![3, 22, 23].includes(r.original.index),
+      );
   const alive = landed.filter((r) => !state.realms.find((s) => s.id === r.id)?.eliminated);
   // HD unrestricted selection can make Anuire (excluded from the retail comparison list)
   // the player. The original own-realm row remains meaningful in that campaign too.
   const own = sc.realms.find((r) => r.id === state.playerRealm);
   const reportRealms = own && !alive.includes(own) ? [own, ...alive] : alive;
-  const relation = (a: string, b: string) =>
-    state.treaties.find((t) => (t.a === a && t.b === b) || (t.a === b && t.b === a));
+  const relation = (a: string, b: string) => treatyBetween(state, a, b);
   const status = (a: string, b: string) => {
     const t = relation(a, b);
     return t?.kind === 'vassal'
@@ -397,31 +408,20 @@ export function recoveredCouncilReport(
         ),
       );
   } else if (id === 'loyalty') {
-    result.summary = 'Relations between the realms of Anuire';
-    result.source += ' · original diplomatic matrix; prior-season arrows unavailable';
-    result.matrix = landed.map((r) => ({
+    const realms = landed.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    const active = new Set(alive);
+    result.matrix = realms.map((r) => ({
       id: r.id,
       name: r.name,
-      cells: landed.map((other) => {
-        const reaction = diplomaticReaction(state, r.id, other.id),
-          kind = relation(r.id, other.id)?.kind;
+      eliminated: !active.has(r),
+      cells: realms.map((other) => {
+        if (r === other || !active.has(r) || !active.has(other)) return null;
+        // The row reacts to the column. Diplomacy takes the viewer first.
+        const kind = diplomacyRelationClass15(state, other.id, r.id);
         return {
-          value: reaction,
-          color:
-            r === other
-              ? 'transparent'
-              : kind === 'war'
-                ? '#a83225'
-                : kind === 'vassal'
-                  ? '#744273'
-                  : kind === 'alliance'
-                    ? '#3e6dad'
-                    : kind === 'pact'
-                      ? '#57753d'
-                      : reaction < 40
-                        ? '#ba733d'
-                        : '#775630',
-          status: status(r.id, other.id),
+          value: diplomaticReaction(state, r.id, other.id),
+          kind,
+          liege: kind === 'vassal' && relation(r.id, other.id)?.vassal === other.id,
         };
       }),
     }));

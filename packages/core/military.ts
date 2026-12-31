@@ -171,7 +171,7 @@ export function movementCost(
   const index = target?.original?.index as number | undefined;
   const code = state.roads?.some((r) => r.from === def.id && r.to === destination)
     ? 8
-    : borders
+    : borders && index !== undefined
       ? borders.find((b) => b.provinceIndex === index)?.movementCode
       : def.movement?.find(m => m.to === destination)?.code;
   if (code === undefined || terrainCosts[code] === undefined || terrainCosts[code]! >= 100)

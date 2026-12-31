@@ -1,8 +1,8 @@
 # Roadmap
 
-## 0.9-b3 — Final Beta
+## 0.9-b3.1 — Beta 3 Patch 1
 
-[Final Beta](RELEASE_NOTES.md) closes feature development for 1.0. Work during the freeze focuses on defects, stability, compatibility, performance and distribution.
+[Patch 1](RELEASE_NOTES.md) extends the campaign to Kiergard, updates the character screens and introduces optional desktop updates. The next review covers stability, compatibility, performance and distribution.
 
 ## 1.0-rc1 — Release Candidate
 

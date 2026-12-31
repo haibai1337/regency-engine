@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { originalAudio } from './audio';
+import { UpdateStatus, type DesktopUpdates } from './DesktopUpdates';
 import type { OriginalAssets } from './original-assets';
 import type { Settings } from './storage';
 import './options.css';
@@ -40,6 +41,7 @@ function Toggle({
   );
 }
 export function OptionsPanel({
+  updates,
   pack,
   settings,
   onChange,
@@ -52,12 +54,15 @@ export function OptionsPanel({
   selectionMode,
   unrestrictedDiplomacy,
   onAccessChange,
+  gorgonAnuireDiplomacy,
+  onGorgonDiplomacy,
   allowIncorporation = false,
   incorporationAvailable = true,
   onIncorporation,
   expireIdleWars,
   onExpireIdleWars,
 }: {
+  updates?: DesktopUpdates;
   pack: OriginalAssets;
   settings: Settings;
   onChange: (next: Settings) => void;
@@ -70,15 +75,20 @@ export function OptionsPanel({
   selectionMode: SelectionMode;
   unrestrictedDiplomacy: boolean;
   onAccessChange: (mode: SelectionMode, diplomacy: boolean) => void;
+  gorgonAnuireDiplomacy?: boolean;
+  onGorgonDiplomacy: (enabled: boolean) => void;
   allowIncorporation?: boolean;
   incorporationAvailable?: boolean;
   onIncorporation?: (v: boolean) => void;
   expireIdleWars?: boolean;
   onExpireIdleWars: (enabled: boolean) => void;
 }) {
-  const [tab, setTab] = useState<'general' | 'events' | 'access'>('general');
+  const [tab, setTab] = useState<'general' | 'events' | 'access' | 'updates'>('general');
   const [playback, setPlayback] = useState(originalAudio.status);
   useEffect(() => originalAudio.subscribe(() => setPlayback(originalAudio.status)), []);
+  useEffect(() => {
+    if (tab === 'updates' && updates?.status.next) updates.dismiss();
+  }, [tab, updates?.status.next]);
   const game = [
     {
       key: 'autosave',
@@ -127,8 +137,40 @@ export function OptionsPanel({
         <button aria-pressed={tab === 'access'} onClick={() => setTab('access')}>
           {access.title}
         </button>
+        {updates && <button aria-pressed={tab === 'updates'} onClick={() => setTab('updates')}>
+          Updates
+        </button>}
       </nav>
-      {tab === 'access' ? (
+      {tab === 'updates' && updates ? (
+        <div className="options-grid options-updates">
+          <section className="options-group options-game" aria-label="Update settings">
+            <h3>Update settings</h3>
+            <div className="options-setting">
+              <strong>Automatically check for updates</strong>
+              <Toggle label="Automatically check for updates" checked={updates.status.autoCheck}
+                disabled={updates.busy} onChange={autoCheck => updates.configure({ autoCheck })} />
+            </div>
+            <div className="options-setting">
+              <div>
+                <strong>Automatically download updates</strong>
+                <p>You choose when to restart.</p>
+              </div>
+              <Toggle label="Automatically download updates" checked={updates.status.autoDownload}
+                disabled={updates.busy} onChange={autoDownload => updates.configure({ autoDownload })} />
+            </div>
+            <div className="options-setting">
+              <label htmlFor="update-channel"><strong>Update channel</strong></label>
+              <select id="update-channel" value={updates.status.channel} disabled={updates.busy}
+                onChange={e => updates.configure({ channel: e.target.value === 'preview' ? 'preview' : 'stable' })}>
+                <option value="stable">Stable</option>
+                <option value="preview">Preview</option>
+              </select>
+            </div>
+            <p>Preview includes early releases that may require a new campaign.</p>
+          </section>
+          <UpdateStatus updates={updates} />
+        </div>
+      ) : tab === 'access' ? (
         <div className="options-grid options-access">
           <section className="options-group" aria-label={access.title}>
             <h3>{access.title}</h3>
@@ -156,14 +198,27 @@ export function OptionsPanel({
                 onChange={(value) => onAccessChange(selectionMode, value)}
               />
             </div>
-            <p className="options-event-note">{access.note}</p>
+            {gorgonAnuireDiplomacy !== undefined && (
+              <div className="options-setting">
+                <div>
+                  <strong>{access.gorgonDiplomacy}</strong>
+                  <p>{access.gorgonDiplomacyDescription}</p>
+                </div>
+                <Toggle
+                  label={access.gorgonDiplomacy}
+                  checked={gorgonAnuireDiplomacy}
+                  disabled={campaignBusy}
+                  onChange={onGorgonDiplomacy}
+                />
+              </div>
+            )}
             {expireIdleWars !== undefined && (
               <div className="options-setting">
                 <div>
                   <strong>End wars after 8 idle seasons</strong>
                   <p>
                     Battles, invasions, occupations and sieges restart the count for both sides.
-                    Only full seasons count. Turning this off clears all counts.
+                    Only full seasons count. Switching this off clears the counts.
                   </p>
                 </div>
                 <Toggle
@@ -178,9 +233,8 @@ export function OptionsPanel({
               <div>
                 <strong>Allow Landed Vassal Incorporation</strong>
                 <p>
-                  Optional Birthright 1.5 rule. Subjects stay independent until you explicitly
-                  authorize paid ceremonies. Turning it off prevents new incorporations and
-                  preserves completed ones.
+                  Incorporate landed vassals through a paid ceremony in Birthright 1.5.
+                  Switching this off preserves completed incorporations.
                 </p>
               </div>
               {incorporationAvailable ? (
@@ -385,8 +439,10 @@ export function OptionsPanel({
           </select>
           <small>{settings.fullHD ? 'Scaled to fit your screen.' : 'Uses the entire window.'}</small>
         </label> : <span>
-          {tab === 'access'
-            ? 'Land selection applies to new games. Diplomacy applies to new proposals.'
+          {tab === 'updates'
+            ? 'Updates use GitHub. You can play offline.'
+            : tab === 'access'
+            ? access.note
             : 'Applies at the next eligible season.'}
         </span>}
         <button onClick={onClose}>Done</button>

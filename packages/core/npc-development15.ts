@@ -7,7 +7,7 @@ import { injured15, type Strategy15 } from './npc-strategy15';
 import { allied } from './warfare';
 import { compareIds } from './order';
 import { relation, sourcePotential } from './selectors';
-import { diplomacyFactors, diplomaticReaction } from './diplomacy';
+import { diplomacyFactors, diplomaticReaction, gorgonDiplomacyBlocked15 } from './diplomacy';
 import { tradeCanonicalKey15, realmEffectActive15, sourceAccess15 } from './trade-magic15';
 import { tradePath } from './trade';
 import { findById } from './immutable-data';
@@ -241,6 +241,7 @@ export function strategicProjects15(
       presence.set(h.realmId, (presence.get(h.realmId) ?? 0) + activeHoldingLevel15(h));
     }
     const candidates = [...presence].filter(([id, levels]) =>
+      !gorgonDiplomacyBlocked15(s, actor, id) &&
       levels >= (p.diplomacy || p.ambition >= 6 ? 2 : 3) && !hostile(id) &&
       !count.get(id) && nonLandedRegent(sc, id) &&
       (relation(s, actor, id)?.lastProposalTurn ?? -10) < s.turn - 1 &&
@@ -270,6 +271,7 @@ export function strategicProjects15(
         o.order.assets?.length && o.quote.seasonIndex >= s.turn - 1)) {
     const urgent = funds.goldAvailable < goldFromGB(5n);
     for (const h of holdings.filter(h => h.level > 0 && h.type !== 'source' &&
+      !gorgonDiplomacyBlocked15(s, actor, province(h.provinceId).owner) &&
       !cp.orders.some(o => o.results[0]?.success && o.quote.seasonIndex + 12 > s.turn &&
         o.quote.diplomatic?.assets?.some(a => a.id === h.id)) &&
       (h.type !== p.focus || (urgent && !p.institution)) && province(h.provinceId).owner !== actor &&

@@ -20,6 +20,7 @@ declare global {
         readCampaign(key: string, previous: boolean): Promise<string | null>;
         writeCampaign(key: string, value: string): Promise<void>;
       };
+      updates?: import('./DesktopUpdates').UpdateBridge;
       repair(): void;
       fullscreen(): void;
       exit(): void;
@@ -216,7 +217,9 @@ export async function readCampaign(scenario: Scenario, automatic = false, previo
   const raw = adventureTest
     ? (previous ? null : sessionStorage.getItem(key))
     : await campaignStore().readCampaign(key, previous);
-  if (!raw) throw new EmptyCampaignSlot('No saved campaign in this slot.');
+  if (!raw) throw new EmptyCampaignSlot(scenario.regions.some(r => r.id === 'kiergard-brechtur')
+    ? 'No saved campaign in this slot. Earlier beta saves are incompatible with the Kiergard map and remain in their original slots.'
+    : 'No saved campaign in this slot.');
   return raw;
 }
 export async function loadCampaign(scenario: Scenario, automatic = false) {

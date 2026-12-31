@@ -115,6 +115,7 @@ export const playerCommand15Codec = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('ContinueEmpire15') }),
   z.strictObject({ type: z.literal('SetCampaignOptions'), eventOptions: campaignEventOptionsSchema.optional(), difficulty: campaignDifficultySchema.optional(),
+    gorgonAnuireDiplomacy: z.boolean().optional(),
     expireIdleWars: z.boolean().optional(),
   }),
   z.strictObject({ type: z.literal('AcknowledgeCampaignScene'), stage: z.number().int().min(1).max(3),
@@ -289,6 +290,7 @@ function executePlayerCommandBody15(
     if (!s.courtActions15)
       return {
         ...s,
+        ...(cmd.gorgonAnuireDiplomacy !== undefined ? { gorgonAnuireDiplomacy: cmd.gorgonAnuireDiplomacy } : {}),
         ...(cmd.expireIdleWars !== undefined && s.ruleset === 'ENHANCED'
           ? { expireIdleWarsFrom: cmd.expireIdleWars ? s.turn : undefined } : {}),
         eventOptions: { ...(cmd.eventOptions ?? s.eventOptions) },
@@ -296,6 +298,7 @@ function executePlayerCommandBody15(
       };
     return finishEventPresentation(
       step(s, { kind: 'campaign-options', options: cmd.eventOptions, difficulty: cmd.difficulty,
+        gorgonAnuireDiplomacy: cmd.gorgonAnuireDiplomacy,
         expireIdleWars: cmd.expireIdleWars }),
     );
   }

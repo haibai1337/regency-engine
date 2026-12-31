@@ -12,6 +12,7 @@ import {
   formatGold,
   formatRegency,
   goldUnits,
+  gorgonDiplomacyBlocked15,
   playerAuthorization15,
   playerCommandRealm15,
   playerControls,
@@ -24,18 +25,18 @@ import {
 } from '../../../packages/core';
 import type { SierraProps15 } from './SierraCampaign15';
 import { SierraActionFrame, type SierraActionControl } from './SierraActionFrame';
-import { DiplomacyShield15 } from './DiplomacyShield15';
+import { CampaignShield15 } from './DiplomacyShield15';
 import {
   DiplomacyAssetPicker15,
   DiplomacyIdentity15,
   DiplomacyNegotiation15,
-  diplomacyRelationClass15,
   type DiplomacyAssetSelection15,
 } from './DiplomacyNegotiation15';
 import {
   chanceChange15,
   consideration15,
   diplomaticCounterpartyProblem15,
+  diplomacyRelationClass15,
   diplomacyDraftReview15,
   diplomacyForecast15,
   diplomacyOrder15,
@@ -53,7 +54,6 @@ import { CharacterStatus } from './CharacterStatus';
 import { characterStatusModel } from './character-status-data';
 import { assetUrl } from './original-assets';
 import { characterName15, realmName15 } from './sierra-navigation15';
-import { cardRealmIndex } from './unit-battlecard-data';
 import type { PlayerWorkResult15 } from './player-worker15';
 import './diplomacy15.css';
 
@@ -313,7 +313,7 @@ export function Diplomacy15Panel(props: Props) {
   useMapPick15(props, (_, owner) => {
     if (active || phase === 'result') return;
     const problem = owner === actingRealm ? 'Choose a foreign realm.' : diplomaticCounterpartyProblem15(s, sc, b, actingRealm, owner);
-    if (problem) {
+    if (problem && !canRenounceAgreement(owner)) {
       invalidate();
       setPhase('realms');
       setDraft(emptyDiplomacyDraft15());
@@ -521,17 +521,18 @@ export function Diplomacy15Panel(props: Props) {
       },
       { label: 'Done', onClick: close },
     ];
-  const canRenounceAfterProposal = (id: string) =>
-    diplomaticCounterpartyProblem15(s, sc, b, actingRealm, id) ===
-      'This realm has already considered your proposal this season.' &&
-    ['pact', 'alliance', 'vassal'].includes(relation(s, actingRealm, id)?.kind ?? '');
+  const canRenounceAgreement = (id: string) =>
+    ['pact', 'alliance', 'vassal'].includes(relation(s, actingRealm, id)?.kind ?? '') &&
+    (gorgonDiplomacyBlocked15(s, actingRealm, id) ||
+      diplomaticCounterpartyProblem15(s, sc, b, actingRealm, id) ===
+        'This realm has already considered your proposal this season.');
   const realms = sc.realms
     .filter(
       (r) =>
         r.id !== actingRealm &&
         (showUnavailable ||
           !diplomaticCounterpartyProblem15(s, sc, b, actingRealm, r.id) ||
-          canRenounceAfterProposal(r.id)),
+          canRenounceAgreement(r.id)),
     )
     .filter((r) =>
       `${r.name} ${rulingRegent(sc, r.id, s)?.name ?? ''}`
@@ -621,7 +622,7 @@ export function Diplomacy15Panel(props: Props) {
                       <div key={r.id} className="diplomacy-counterparty">
                         <button
                           className={`diplomacy-realm-choice relation-${diplomacyRelationClass15(s, actingRealm, r.id)}`}
-                          disabled={!!problem && !canRenounceAfterProposal(r.id)}
+                          disabled={!!problem && !canRenounceAgreement(r.id)}
                           title={problem ?? `${c?.name ?? r.name} · Right-click to inspect ruler`}
                           onClick={() => chooseRealm(r.id)}
                           onContextMenu={(e) => {
@@ -631,9 +632,9 @@ export function Diplomacy15Panel(props: Props) {
                             }
                           }}
                         >
-                          <DiplomacyShield15
+                          <CampaignShield15
                             pack={pack}
-                            index={cardRealmIndex(sc, r.id) ?? undefined}
+                            scenario={sc} realmId={r.id}
                           />
                           <span>{r.name}</span>
                           <strong>

@@ -1,0 +1,356 @@
+.folio-body.armory {
+  grid-template-rows: calc(86 * var(--unit)) 1fr calc(59 * var(--unit));
+}
+.armory-content {
+  display: grid;
+  grid-template-rows: auto 1fr calc(27 * var(--unit));
+  gap: calc(7 * var(--unit));
+}
+.armory-tabs,
+.armory-actions,
+.armory-rack [role='group'] {
+  display: flex;
+  gap: calc(7 * var(--unit));
+  align-items: center;
+}
+.armory-tabs button {
+  flex: 1;
+}
+dialog.folio15 .armory-tabs button {
+  min-height: calc(48 * var(--unit));
+  font-size: calc(18 * var(--unit));
+  padding-inline: 0.5em;
+}
+.armory-message {
+  text-align: center;
+  color: #ffe6bc;
+  font-size: var(--small);
+  margin: auto;
+  line-height: 1.15;
+}
+.armory-columns {
+  display: grid;
+  grid-template-columns: 0.74fr 1.13fr 1.13fr;
+  gap: var(--gap);
+}
+.armory-owner,
+.armory-rack,
+.armory-detail,
+.armory-list,
+.armory-page {
+  display: flex;
+  flex-direction: column;
+}
+.armory-owner {
+  padding: calc(12 * var(--unit)) calc(20 * var(--unit));
+  gap: 0.45em;
+}
+.armory-portrait {
+  height: 54%;
+  position: relative;
+  box-shadow: inset 0 0 12px 4px #0e0704b0;
+  background: url('/art/character15/loggia.webp') center / cover;
+  border: 1px solid #91612c;
+}
+.armory-portrait .folio-portrait {
+  height: 100%;
+  margin: auto;
+}
+.armory-owner .folio-purse {
+  background: var(--brown-tab) center / 100% 100% no-repeat;
+  position: absolute;
+  bottom: 1%;
+  right: -4%;
+  padding: 0.25em 1.2em;
+}
+.armory-owner .folio-equipped h3,
+.armory-rack > h3 {
+  font-size: calc(19 * var(--unit));
+}
+.armory-owner .folio-piece {
+  padding-block: 0.22em;
+}
+.armory-owner .folio-piece .folio-emblem {
+  width: 2em;
+  height: 2em;
+}
+.armory-history {
+  padding-inline: 8%;
+  max-height: 30%;
+  color: var(--gilt);
+  font-size: var(--small);
+}
+.armory-history summary,
+.armory-description summary {
+  cursor: pointer;
+}
+.armory-rack {
+  padding: calc(14 * var(--unit)) calc(21 * var(--unit));
+}
+.armory-list {
+  flex: 1;
+  gap: 0.32em;
+}
+.armory-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: 9%;
+}
+.armory-list-heading small {
+  font-variant: normal;
+  font-size: 0.73em;
+}
+dialog.folio15 .armory-list-heading button {
+  min-height: calc(31 * var(--unit));
+  min-width: calc(43 * var(--unit));
+  font-size: var(--small);
+  padding: 0;
+}
+.armory-list [role='listbox'] {
+  display: grid;
+  grid-template-rows: repeat(6, minmax(0, 1fr));
+  flex: 1;
+  gap: 2px;
+}
+.armory-list [role='option'] {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  padding: 2px 0.65em 2px 3px;
+  border-bottom: 1px solid #cea0624a;
+}
+.armory-list [role='option']:hover {
+  background-color: #cca75726;
+}
+.armory-list [role='option'][aria-selected='true'] {
+  background: none;
+  border-image: var(--red-tab) 52 100 fill / 0.45em 1.15em;
+  color: #fff3ca;
+  padding-inline: 0.85em 1em;
+  border-bottom-color: transparent;
+}
+.armory-icon {
+  width: calc(50 * var(--unit));
+  height: 100%;
+  flex: none;
+  padding: 3px;
+  background: var(--leather) center / 100% 100%;
+  box-shadow: inset 1px 2px 6px #000b;
+}
+.armory-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.armory-item-name {
+  flex: 1;
+  font-weight: bold;
+  line-height: 1.04;
+}
+.armory-item-name small {
+  color: #ffda92;
+  padding-left: 0.5em;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.armory-list [role='option'] b {
+  color: var(--gilt);
+}
+.armory-rack > h3 {
+  padding-block: 0.29em;
+}
+.armory-rack [role='group'] {
+  justify-content: space-between;
+  padding-inline: 3%;
+}
+dialog.folio15 button.armory-quick {
+  position: relative;
+  flex: 1;
+  background: var(--leather) center / 100% 100%;
+  padding: 0;
+  height: calc(48 * var(--unit));
+  color: #f9d487;
+}
+dialog.folio15 .armory-quick:disabled {
+  opacity: 0.8;
+  filter: none;
+}
+.armory-quick:has(img) span {
+  position: absolute;
+  top: 0.18em;
+  left: 0.28em;
+  z-index: 1;
+}
+.armory-empty {
+  flex: 1;
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  padding: 0 10%;
+  text-align: center;
+}
+.armory-empty .folio-emblem {
+  width: 43%;
+  height: 33%;
+}
+.armory-detail {
+  padding: calc(23 * var(--unit)) calc(30 * var(--unit));
+  gap: 0.55em;
+  color: var(--ink);
+  border-image: var(--vellum) 120 fill / calc(47 * var(--unit));
+  background: #e4ba78;
+}
+.armory-preview {
+  display: flex;
+  gap: 1em;
+  align-items: center;
+  text-align: center;
+  padding: 0 0.45em;
+}
+.armory-preview > img {
+  flex: none;
+  width: calc(115 * var(--unit));
+  height: calc(115 * var(--unit));
+  padding: 0.62em;
+  object-fit: contain;
+  background: var(--leather) center / 100% 100%;
+  box-shadow: 0 3px 7px #3a150941;
+}
+.armory-preview > div {
+  flex: 1;
+}
+.armory-preview span {
+  display: block;
+  margin-top: 0.32em;
+}
+.armory-detail h3,
+.folio-book h3 {
+  color: var(--wine);
+}
+.armory-description {
+  flex: 1;
+  padding-inline: 0.3em;
+  font-size: calc(1.02 * var(--body));
+}
+.armory-description h4,
+.armory-page h4 {
+  font-size: 1.15em;
+  font-variant: small-caps;
+  color: var(--wine);
+  margin: 0.34em 0;
+}
+.armory-description section {
+  border-bottom: 1px solid #632e1566;
+  padding-bottom: 0.28em;
+}
+.armory-description details {
+  font-size: var(--small);
+}
+.armory-detail label,
+.armory-give {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.armory-give label,
+.armory-detail select {
+  flex: 1;
+  min-width: 0;
+}
+.armory-actions {
+  justify-content: center;
+}
+dialog.folio15 .armory-actions button,
+dialog.folio15 .armory-give button {
+  padding-inline: 0.7em;
+  min-height: calc(39 * var(--unit));
+}
+.armory-actions button {
+  flex: 1;
+}
+dialog.folio15 .armory-actions button:first-child:enabled {
+  background: var(--red-tab) center / 100% 100% no-repeat;
+}
+.folio-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  flex: 1;
+}
+.folio-book {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 9%;
+  padding: calc(38 * var(--unit)) 12% calc(64 * var(--unit));
+  background: var(--codex) center / 100% 100%;
+  color: var(--ink);
+  box-shadow: 0 3px 8px #0008;
+}
+.reference-book .armory-list {
+  margin-top: 0;
+}
+.reference-book .armory-list-heading {
+  padding-inline: 22% 0;
+}
+.reference-book .armory-list [role='listbox'] {
+  margin-left: 6%;
+}
+.reference-book .armory-list [role='option'] {
+  border-bottom-color: #79471d69;
+}
+.reference-book .armory-item-name {
+  font-size: 1.07em;
+}
+.reference-book .armory-list [role='option'] > button {
+  padding: 0.2em 0.6em;
+  min-height: 70%;
+}
+.reference-book .armory-list [role='option']:nth-child(6) {
+  margin-left: 9%;
+}
+.armory-page {
+  text-align: center;
+  gap: 0.5em;
+}
+.armory-page > h3 {
+  padding-right: 17%;
+}
+.armory-page > .folio-scroll {
+  flex: 1;
+  padding: 0.5em 0.9em;
+}
+.armory-page > .folio-scroll > .folio-emblem {
+  width: 30%;
+  height: 43%;
+}
+.armory-page .armory-actions {
+  margin-right: 20%;
+}
+.armory-page .armory-actions button.armory-action {
+  padding-inline: 0.5em;
+}
+.armory-lore {
+  text-align: left;
+}
+.armory-lore p {
+  margin: 0 0 0.75em;
+}
+.armory-lore p:first-child {
+  color: var(--wine);
+  font-weight: bold;
+}
+@media (max-width: 1120px) {
+  dialog.folio15 .armory-tabs button {
+    font-size: var(--small);
+  }
+  dialog.folio15 .folio-toolbar button {
+    padding-inline: 0.9em;
+  }
+}

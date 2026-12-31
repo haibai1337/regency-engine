@@ -340,7 +340,7 @@ export const courtEvent15Codec = z.strictObject({
   strategicItemsVersion: z.literal(1).optional(),
   lifecycleVersion: z.literal(1).optional(),
   // Increment 6: end-of-round encounters, own occupation, staged pillage and controller slots.
-  militaryVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  militaryVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
   // 4 Nov: payroll settles its own reservation; the first such event settles older ones.
   payrollVersion: z.literal(1).optional(),
   id,

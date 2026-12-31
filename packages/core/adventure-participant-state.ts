@@ -1,5 +1,5 @@
 import { adventureGear,baseArmor15 } from './adventure-gear';
-import { mieresModel } from '../world-data/mieres-models';
+import { sharedCampaignModel } from '../world-data/mieres-models';
 import { z } from 'zod';
 import { characterEditValuesSchema } from './character-editor-state';
 import { abilityModifier35 } from './character-rules35';
@@ -40,7 +40,7 @@ export const referenceParticipantData = participantData
 // ARMOR.CPP:96 + PLAYSTAT.CPP:427: descending AC 3 replaces the AVA's base AC.
 // The ascending conversion + reviewed Dexterity is an explicit hybrid review policy.
 export const PARTY_LIMIT = 4;
-const participantId = z.string().refine(id => /^anuire-regent-\d{3}$/.test(id) || !!mieresModel(id));
+const participantId = z.string().refine(id => /^anuire-regent-\d{3}$/.test(id) || !!sharedCampaignModel(id));
 export const partyIds = z.array(participantId).min(1).max(PARTY_LIMIT);
 const equipmentProjection = z.strictObject({
   policy: z.enum(['Liliene-native-equipment-v1','AVA-equipment-v1','HD-shared-equipment-v1']),
@@ -113,7 +113,7 @@ export function validateAdventureParticipant(input: unknown): AdventureParticipa
       snapshot.equipmentDamage !== m.modifiers.damage || snapshot.currentHP !== v.currentHP ||
       (v.maximumHP !== null && snapshot.maximumHP !== v.maximumHP) ||
       (snapshot.origin === 'original-reference'
-        ? !!mieresModel(snapshot.id) || snapshot.campaign !== null || snapshot.hpAuthority !== 'original-reference' || snapshot.currentHP !== null
+        ? !!sharedCampaignModel(snapshot.id) || snapshot.campaign !== null || snapshot.hpAuthority !== 'original-reference' || snapshot.currentHP !== null
         : snapshot.campaign === null || snapshot.hpAuthority !== (v.currentHP === null ? 'unrecorded' : 'character-editor')))
       throw Error('Invalid equipment or HP authority in Adventure participant snapshot');
   }

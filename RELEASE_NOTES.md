@@ -1,35 +1,30 @@
-# Regency Engine 0.9-b3 — Final Beta
+# Regency Engine 0.9-b3.1 — Beta 3 Patch 1
 
-**[Download Regency Engine 0.9-b3 · Windows x64 (full fixed ZIP)](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256)
+**Start a new Birthright 1.5 campaign.** The new map has 224 provinces. Legacy retains its 206-province map.
 
-**[Already downloaded 0.9-b3? Get the 2.7 MB hotfix](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip.sha256)
+## Windows 10 and 11 x64 downloads
 
-The full download includes the restored HD faces in Seaward and the palace icon on the strategic map. If you already have the original Final Beta, install just the hotfix.
+Close the game. Back up the entire `%LOCALAPPDATA%\RegencyEngine\saves` directory, including `.previous` files. All beta versions share these slots.
 
-Close the game. Extract the hotfix and copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge the folders and replace `resources/app/main.mjs` when prompted. Keep your existing `HD.pack`. No new campaign or disc import is needed for this fix.
+- **[Download the full 0.9-b3.1 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip.sha256). Extract into a fresh folder. This package includes Patch 1, the Windows runtime and HD artwork.
+- **[Download the small Patch 1 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip.sha256). Choose this instead if you already have Beta 3, original or fixed. Extract the archive and copy everything inside `RegencyEngine-0.9-b3.1-patch` into the folder containing `RegencyEngine.exe`. Merge folders and replace matching files. Keep the existing `enhancements\HD.pack`.
 
-**Upgrading from Beta 2?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` directory, including `.previous` files, to a safe location. Extract the new ZIP to a separate folder. **Reimport your BIRTHV10 image** to install the 24 new expeditions. Use **Repair game files** if the main menu opens. Start a new campaign. The betas share save slots and older saves may be incompatible.
+Run `RegencyEngine.exe`. An existing Beta 3 import still works. For a first import, select your legally obtained BIRTHV10 image and choose **Import & Continue**. For data imported in Beta 2 or earlier, choose **Repair game files** and reimport to install the additional expeditions. See [Installation](https://github.com/haibai1337/regency-engine/blob/0.9-b3.1/INSTALLATION.md) for checksums and recovery.
 
-## What changed since Beta 2
+## What changed
 
-- Choose Mieres under M in either alphabetical faction list in Birthright 1.5, charter transport and explore Seaward. The map now has 214 provinces. Legacy Classic and Enhanced retain 206.
-- Take up to four characters through 27 reconstructed adventures. Seaward is a separate voyage. Manage equipment, personal magic and character development.
-- Meet your advisers in five painted Council halls. Inspect Council reports, foreign responses, palace upgrades and ley-line previews. Strategic AI, military movement, sieges and army notices have changed.
-- Resolve battles automatically or take command of several armies with up to 30 units per side. Save and resume tactical encounters.
+- **Kiergard** joins both faction lists in Birthright 1.5. Govern ten provinces as a vassal of the Gorgon.
+- **Character screens** have new artwork and layouts for status, inventory and spellbooks. The Council, Maintenance, funding and diplomacy screens also have interface changes.
+- **Auto battles** in Birthright 1.5 use a reconstruction of Sierra's duel system for both regular troops and officers. It also applies when you choose Auto on a tactical offer. An isolated officer can fight even without a regiment. Ordinary officers can die in a duel.
+- **Retreat** still matters for the Gorgon and Rhuobhe. They survive Auto duels, but a defeated ruler without a refuge dies. A surviving officer can withdraw even after the last soldier falls. Rhuobhe needs a local escape route. Only the Gorgon can teleport to another safe province owned by Gorgon's Crown after local routes fail. Neither ruler automatically respawns. In a played tactical battle, losing all personal HP can still kill an officer.
+- **Allow diplomacy with the Gorgon** in Advanced options starts off. It controls new negotiations in both directions for players and AI. Change it in Options → Campaign Access. Existing treaties, starting vassals, declarations of war and the Gorgon Plot have separate rules.
+- **Updates** are checked on the welcome screen before the first import, or at the main menu for an existing installation. Beta and release candidate builds default to **Preview**, stable releases to **Stable**. A saved choice in **Options → Updates** takes precedence. Downloads require a click by default. Import and play work offline. Patch 1 separates the engine version from HD pack compatibility and retains the Beta 3 Windows runtime.
 
-## Installation and limitations
-
-Run `RegencyEngine.exe` from the extracted folder. Select a legally obtained BIRTHV10 BIN, its single-track CUE or a compatible ISO and choose **Import & Continue**. Keep the matching HD.pack in place. After import the game works offline.
-
-The executable is unsigned. Clean Windows 10 and 11 qualification is pending. Large battles and late turns can be slow. Alliances can trigger many wars and leave some rivals unable to negotiate. Please report reproducible problems with your settings and steps, keeping game files and personal information private.
-
-The feature freeze is in effect. The next planned builds are 1.0-rc1 and 1.0 Stable.
+The Windows executable is unsigned. Clean Windows 10 and 11 qualification is pending. Large battles and late turns can be slow. Please report reproducible problems with your settings and steps, keeping game files and personal information private.
 
 ## Source code
 
-- [RegencyEngine-0.9-b3-fixed-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip.sha256) (GPL-2.0-or-later, for both the full download and the small update)
+- [RegencyEngine-0.9-b3.1-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-source.zip.sha256). Corresponding engine, launcher and updater source under GPL-2.0-or-later.
 - [FFmpeg-source-Electron-45.8.2-win32-x64.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip.sha256) (LGPL 2.1 or later, unchanged DLL and sources)
 
 The engine license excludes game data, trademarks and HD artwork. See BUILDING.md and THIRD_PARTY_NOTICES.md in the source ZIP. This free, unofficial project has no affiliation with the original rights holders.
-
-The original 0.9-b3 files are still available in the release assets for archival use. Choose the **fixed** ZIP for a new installation.

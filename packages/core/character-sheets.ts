@@ -1081,7 +1081,8 @@ export function validateCharacterOverlays35(
           ]
         )
           throw new Error(`Character alignment mismatch: ${sheet.id}`);
-        if (s.race !== RACES35[Number(raw.raceCode)])
+        // The tabletop cast includes an orog. Keep the Sierra code table intact.
+        if (s.race !== (raw.sourceFormat === 'kiergard-hd-v1' ? raw.race : RACES35[Number(raw.raceCode)]))
           throw new Error(`Character race mismatch: ${sheet.id}`);
         const nativeClasses = [
           'none',

@@ -242,8 +242,22 @@
   font-size: 16px;
 }
 
-.new-game-grid.campaign-details { grid-template-columns: repeat(3,minmax(0,1fr)); min-width:0 }
+.new-game-grid.campaign-details { grid-template-columns: repeat(3,minmax(0,1fr)); min-width:0; overflow:auto }
 .campaign-details label { margin: 16px 0; }
+.campaign-details section:first-child label { margin: 12px 0; }
+.campaign-details .campaign-detail-field, .campaign-event-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.original-presentation .campaign-details .campaign-detail-field :is(input, select) {
+  width: 48%;
+  margin: 0;
+}
+.campaign-event-buttons { flex-wrap: wrap }
+.campaign-event-buttons span { margin-right: auto }
+.campaign-details .campaign-event-buttons button { margin: 0 }
 .campaign-details small {display:block;margin:4px 0 0 24px; font: 15px/1.35 Georgia; color:#4e3720}
 .campaign-details button {margin-right: 8px; padding: 9px; color:#3e2315; background: #e7c68b; border: 2px ridge #bb9154}
 .new-game-footer span { margin-left:auto; text-align:right }

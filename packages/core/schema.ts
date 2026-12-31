@@ -821,6 +821,7 @@ export const courtActions15Codec = z.strictObject({
   campaignOpening: z.strictObject({
     atEventIndex: integer,
     eventOptions: campaignEventOptionsSchema,
+    gorgonAnuireDiplomacy: z.boolean(),
     expireIdleWarsFrom: integer.positive().optional(),
     difficulty: campaignDifficultySchema,
     gorgonPlotStage: campaignSchema.shape.gorgonPlotStage,
@@ -899,6 +900,7 @@ export const courtActions15Codec = z.strictObject({
 });
 export type CourtActionsState15 = z.output<typeof courtActions15Codec>;
 export const birthright15CampaignCodec = campaignSchema.extend({
+  gorgonAnuireDiplomacy: z.boolean(),
   /** First full season covered by the optional Enhanced war rule. Absent when disabled. */
   expireIdleWarsFrom: integer.positive().optional(),
   fullHistory15: z.literal(true).optional(),

@@ -85,8 +85,20 @@ button:disabled { filter: saturate(.35); cursor: default; opacity: .66 }
 footer { margin-top: 25px; display: flex; gap: 28px; justify-content: center }
 footer button { background: none; border: none; color: #e7c796; text-shadow: 0 1px 3px #000; padding: 8px 12px; font-weight: 400 }
 footer button:hover { color: #fff1c8 }
+#updates {
+  margin: 24px auto 0; min-height: 36px; display: flex; flex-wrap: wrap;
+  justify-content: center; align-items: center; gap: 6px 16px;
+  color: #ffe4af; font-size: 16px; line-height: 1.4; text-shadow: 0 2px 3px #100703;
+}
+#updates button {
+  font-size: 16px; color: #ffe4a8; background: #341a0e;
+  border: 1px solid #bc9157; box-shadow: inset 0 0 0 2px #1b0c06;
+  padding: 8px 15px; text-shadow: 0 2px 2px #100703;
+}
+#updates:not([hidden]) + footer { margin-top: 6px }
 .shortcut { position: fixed; bottom: 34px; right: 112px; margin: 0; color: #c9ab7d; font-size: 14px }
 @media (max-height: 705px) {
+  #updates { margin-top: 16px }
   main { padding: 20px 0 14px }
   .seal { width: 44px; height: 44px; font-size: 32px }
   h1 { margin: 12px 0 3px; font-size: 36px }

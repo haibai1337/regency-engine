@@ -12,10 +12,11 @@ import {
 import { loyaltyNames, season } from '../../../packages/ui/strings';
 import type { OriginalAssets } from './original-assets';
 import { CharacterPortrait } from './CharacterPortrait';
+import { CampaignShield15 } from './DiplomacyShield15';
 import { CouncilArtwork, usePaintedCourt } from './CouncilArtwork';
 import { courtForFaction, type Introduction } from './council-art';
 import { strategicMaterials } from './StrategicArt';
-import { assetFileUrl, assetUrl } from './original-assets';
+import { assetUrl } from './original-assets';
 import { originalAudio } from './audio';
 import {
   advisorBriefing,
@@ -27,7 +28,6 @@ import {
   variantForFaction,
   type ReportContent,
   type ReportId,
-  type AdvisorVariant,
 } from './council-reports';
 import type { RecoveredCouncil } from '../../../packages/import-tools/council';
 
@@ -39,47 +39,6 @@ type ReportSection = {
 type CouncilView = { kind: 'hub' } | { kind: 'report'; id: ReportId };
 // Source-supported process cadence: never serialized into campaign history or RNG.
 let introductionsFinished = false;
-
-const advisorArtwork: Record<
-  AdvisorVariant,
-  {
-    background: string;
-    figures: [string, string, number, number][];
-    torches?: [number, number][];
-  }
-> = {
-  human: {
-    background: 'UI/ADVISORS.PCX',
-    figures: [
-      ['UI/HCONSL01.FLC', 'Chamberlain', 73, 136],
-      ['UI/HGENRL01.FLC', 'General', 197, 132],
-      ['UI/HWIZRD01.FLC', 'Wizard', 329, 141],
-      ['UI/HSPYMS01.FLC', 'Spymaster', 459, 123],
-    ],
-  },
-  elf: {
-    background: 'UI/ADVISELF.PCX',
-    figures: [
-      ['UI/ECONSL01.FLC', 'Chamberlain', 81, 131],
-      ['UI/EGENRL01.FLC', 'General', 204, 101],
-      ['UI/EWIZRD01.FLC', 'Wizard', 330, 142],
-      ['UI/ESPYMS01.FLC', 'Spymaster', 439, 129],
-    ],
-    torches: [
-      [34, 202],
-      [545, 202],
-    ],
-  },
-  dwarf: {
-    background: 'UI/ADVISDWF.PCX',
-    figures: [
-      ['UI/DCONSL01.FLC', 'Chamberlain', 35, 186],
-      ['UI/DGENRL01.FLC', 'General', 174, 142],
-      ['UI/DWIZRD01.FLC', 'Wizard', 318, 152],
-      ['UI/DSPYMS01.FLC', 'Spymaster', 464, 153],
-    ],
-  },
-};
 
 const advisors: { label: string; id: ReportId }[] = [
   { label: 'Chamberlain', id: 'advisor-chamberlain' },
@@ -104,70 +63,6 @@ function buttonPosition(index: number, width = 128): CSSProperties {
     top: `${((20 + Math.floor(index / 4) * 36) / 480) * 100}%`,
     width: `${(width / 640) * 100}%`,
   };
-}
-
-function FrameAnimation({
-  pack,
-  id,
-  label,
-  x,
-  y,
-  torch = false,
-  speaking = false,
-  quiet = false,
-}: {
-  pack: OriginalAssets;
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-  torch?: boolean;
-  speaking?: boolean;
-  quiet?: boolean;
-}) {
-  const animation = pack.assets[id];
-  const frames = animation?.frames;
-  const [frame, setFrame] = useState(0);
-
-  useEffect(() => {
-    setFrame(0);
-    if (
-      !frames ||
-      frames.length < 2 ||
-      quiet ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
-      return;
-    const timer = window.setInterval(
-      () => setFrame((current) => (current + 1) % frames.length),
-      torch ? Math.max(40, animation.frameMs ?? 100) : speaking ? 120 : 5000,
-    );
-    return () => window.clearInterval(timer);
-  }, [animation?.frameMs, frames, torch, speaking, quiet]);
-
-  if (!animation) return null;
-  const src = frames?.length ? assetFileUrl(frames[frame] ?? frames[0]) : assetUrl(pack, id);
-  if (!src) return null;
-
-  const style: CSSProperties = {
-    left: `${(x / 640) * 100}%`,
-    top: `${((y + (speaking ? 5 : 0)) / 480) * 100}%`,
-    width: `${((animation.width ?? 0) / 640) * 100}%`,
-  };
-
-  return (
-    <img
-      className={`original-council-figure ${torch ? 'torch' : ''}`}
-      src={src}
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      data-advisor-role={torch ? undefined : label}
-      data-frame={frame}
-      data-speaking={speaking || undefined}
-      style={style}
-    />
-  );
 }
 
 function realmName(scenario: Scenario, realmId: string) {
@@ -553,9 +448,110 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
   }
 }
 
+type Relations = NonNullable<ReportContent['matrix']>;
+const relationNames = {
+  war: 'War',
+  dislike: 'Enemy',
+  pact: 'Permissive ally',
+  alliance: 'Full ally',
+  vassal: 'Vassal',
+  neutral: 'Neutral',
+};
+
+function AllianceMatrix({ realms, pack, scenario, state }: {
+  realms: Relations;
+  pack: OriginalAssets;
+  scenario: Scenario;
+  state: StoredCampaign;
+}) {
+  const [cursor, setCursor] = useState<[number, number]>();
+  const home = realms.findIndex((r) => r.id === state.playerRealm);
+  const [row, column] = cursor ?? [-1, -1];
+  const highlight = (i: number, selected: number) =>
+    i === selected ? 'matrix-selected' : i === home ? 'player-realm' : undefined;
+  const heading = (r: Relations[number]) => (
+    <span>
+      <CampaignShield15 pack={pack} scenario={scenario} realmId={r.id} />
+      {r.name}
+    </span>
+  );
+  const describe = (i: number, j: number) => {
+    const from = realms[i]!, to = realms[j]!;
+    if (from.eliminated || to.eliminated)
+      return `${from.eliminated ? from.name : to.name} · Eliminated`;
+    const cell = from.cells[j];
+    if (!cell) return from.name;
+    const status = cell.liege ? 'Liege lord' : relationNames[cell.kind];
+    return `${from.name} → ${to.name} · ${status} · Reaction ${cell.value}`;
+  };
+  return (
+    <>
+      <table
+        className="council-relations-matrix"
+        aria-label="Alliance matrix, row realm’s opinion of column realm"
+        tabIndex={0}
+        onBlur={() => setCursor(undefined)}
+        onKeyDown={(event) => {
+          const dx = Number(event.key === 'ArrowRight') - Number(event.key === 'ArrowLeft');
+          const dy = Number(event.key === 'ArrowDown') - Number(event.key === 'ArrowUp');
+          if (!dx && !dy) return;
+          event.preventDefault();
+          const clamp = (n: number) => Math.max(0, Math.min(realms.length - 1, n));
+          const [i, j] = cursor ?? [home, home];
+          setCursor([clamp(i + dy), clamp(j + dx)]);
+        }}
+      >
+        <colgroup>
+          <col />
+          {realms.map((r, j) => <col key={r.id} className={highlight(j, column)} />)}
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="matrix-corner">
+              <h1>Alliance Matrix</h1>
+              <strong>{realmName(scenario, state.playerRealm)}</strong>
+              <small>Domain Turn {state.turn}</small>
+            </th>
+            {realms.map((r) => (
+              <th scope="col" key={r.id} data-eliminated={r.eliminated}>{heading(r)}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody onPointerLeave={() => setCursor(undefined)}>
+          {realms.map((r, i) => (
+            <tr key={r.id} className={highlight(i, row)}>
+              <th scope="row" data-eliminated={r.eliminated}>{heading(r)}</th>
+              {r.cells.map((cell, j) => (
+                <td
+                  key={realms[j]!.id}
+                  data-relation={cell?.kind}
+                  aria-label={describe(i, j)}
+                  className={row === i && column === j ? 'matrix-cursor' : undefined}
+                  onPointerEnter={() => setCursor([i, j])}
+                />
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="matrix-key">
+        <div className="matrix-legend">
+          {Object.entries(relationNames).map(([kind, name]) => (
+            <span key={kind} data-relation={kind}>{name}</span>
+          ))}
+        </div>
+        <div role="status">
+          {cursor ? describe(row, column) : 'Row → column · Point to a square or use the arrow keys to see its reaction.'}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function CouncilScreen({
   pack,
   factionIndex,
+  courtRealmId,
   state,
   scenario,
   onDone,
@@ -563,25 +559,24 @@ export function CouncilScreen({
 }: {
   pack: OriginalAssets;
   factionIndex?: number;
+  courtRealmId?: string;
   state: StoredCampaign;
   scenario: Scenario;
   onDone: () => void;
   onToolkit?: () => void;
 }) {
+  const courtKey = courtRealmId ?? factionIndex;
   const variant = variantForFaction(factionIndex);
-  const art = advisorArtwork[variant];
-  const artwork = usePaintedCourt(courtForFaction(factionIndex));
+  const court = courtForFaction(factionIndex);
+  const artwork = usePaintedCourt(court);
   const scene = artwork?.scene;
   const [snapshot] = useState(() => state);
-  const realm = councilRealm(scenario, snapshot.playerRealm, factionIndex);
+  const realm = councilRealm(scenario, snapshot.playerRealm, courtKey);
   const ruler = rulingRegent(scenario, realm?.id ?? snapshot.playerRealm, snapshot);
   const [recovery, setRecovery] = useState<RecoveredCouncil>();
   const [recoveryError, setRecoveryError] = useState('');
   const [speaker, setSpeaker] = useState<Introduction | null>(null);
   const voiceStop = useRef<(() => void) | undefined>(undefined);
-  const background = assetUrl(pack, art.background);
-  const buttonArtwork = assetUrl(pack, 'UI/SCRLBTN0.PCX');
-  const doneButton = scene || isBirthright15Campaign(state) ? undefined : assetUrl(pack, 'UI/SCRLBTN5.PCX');
   const reportParchment = assetUrl(pack, 'UI/REPORT1.PCX');
   const loyaltyParchment = assetUrl(pack, 'UI/REPORT2.PCX');
   const stage = useRef<HTMLDivElement>(null);
@@ -603,11 +598,11 @@ export function CouncilScreen({
   const report = (() => {
     if (view.kind !== 'report') return;
     if (isBirthright15Campaign(snapshot))
-      return recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
+      return recoveredCouncilReport(view.id, snapshot, scenario, recovery, courtKey);
     const current = contentForReport(view.id, snapshot, scenario);
     if (!view.id.startsWith('advisor-')) return current;
     // Keep the opening separate from the live Legacy ledger, including manual visits.
-    const briefing = recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
+    const briefing = recoveredCouncilReport(view.id, snapshot, scenario, recovery, courtKey);
     if (recovery && !origin) {
       briefing.source = current.source;
       briefing.unavailable = undefined;
@@ -616,7 +611,7 @@ export function CouncilScreen({
     }
     return { ...briefing, sections: current.sections };
   })();
-  const loyaltyView = view.kind === 'report' && view.id === 'loyalty';
+  const loyaltyView = !!report?.matrix;
 
   useEffect(() => {
     const previous = document.activeElement;
@@ -733,7 +728,7 @@ export function CouncilScreen({
     }
     const selector = view.kind === 'hub' ? '.advisor-button' : '.council-report-back';
     stage.current?.querySelector<HTMLButtonElement>(selector)?.focus();
-  }, [view]);
+  }, [view, artwork]);
 
   const openReport = (id: ReportId) => {
     introductionsFinished = true;
@@ -743,20 +738,20 @@ export function CouncilScreen({
     setView({ kind: 'report', id });
   };
 
+  if (!artwork) return (
+    <section className="original-council-overlay" role="status" aria-busy="true">
+      Opening Council…
+    </section>
+  );
   return (
     <section
       className="original-council-overlay"
-      data-court={scene?.court ?? variant}
-      data-art={scene ? 'enhanced' : 'original'}
+      data-court={court}
+      data-art={scene ? 'enhanced' : 'unavailable'}
       role="dialog"
       aria-modal="true"
       aria-label={view.kind === 'hub' ? 'Council of advisors' : report?.title}
-      style={
-        {
-          ...(scene && strategicMaterials(pack)),
-          '--original-button': buttonArtwork ? `url("${buttonArtwork}")` : undefined,
-        } as CSSProperties
-      }
+      style={strategicMaterials(pack)}
     >
       {ruler && (
         <aside className="council-ruler">
@@ -774,32 +769,11 @@ export function CouncilScreen({
           <CouncilArtwork scene={scene} roles={advisors} speaker={speaker}
             paused={view.kind !== 'hub'} flameMs={pack.assets['UI/ELFTORCH.FLC']?.frameMs ?? 71} />
         )}
-        {!scene && background && (
-          <img className="original-council-background" src={background} alt="" aria-hidden="true" />
+        {!scene && (
+          <p className="council-art-error" role="status">
+            Council artwork unavailable. You can still read reports and continue.
+          </p>
         )}
-        {!scene && art.figures.map(([id, label, x, y], index) => (
-          <FrameAnimation
-            key={id}
-            pack={pack}
-            id={id}
-            label={label}
-            x={x}
-            y={y}
-            speaking={view.kind === 'hub' && speaker?.index === index}
-            quiet={speaker !== null && speaker.index !== index}
-          />
-        ))}
-        {!scene && art.torches?.map(([x, y], i) => (
-          <FrameAnimation
-            key={`torch-${i}`}
-            pack={pack}
-            id="UI/ELFTORCH.FLC"
-            label={`Torch ${i + 1}`}
-            x={x}
-            y={y}
-            torch
-          />
-        ))}
         <div
           className="original-council-hub"
           aria-hidden={view.kind !== 'hub'}
@@ -855,7 +829,6 @@ export function CouncilScreen({
             style={{
               left: `${(268 / 640) * 100}%`,
               top: `${(440 / 480) * 100}%`,
-              backgroundImage: doneButton ? `url("${doneButton}")` : undefined,
             }}
             onClick={() => {
               introductionsFinished = true;
@@ -893,110 +866,70 @@ export function CouncilScreen({
               } as CSSProperties}
             >
               <div className="council-report-content">
-                <header className="council-report-heading">
-                  <p className="council-report-identity">{report.identity}</p>
-                  <h1>{report.title}</h1>
-                  <p className="council-report-summary">{report.summary}</p>
-                </header>
-                <p className="council-report-source">{report.source}</p>
-                <div className="council-report-body" tabIndex={0} aria-label="Report text">
-                  {report.unavailable && (
-                    <p className="council-report-unavailable">{report.unavailable}</p>
-                  )}
-                  {report.paragraphs?.map((text, index) => (
-                    <p className={origin === 'hd' ? 'council-hd-text' : 'council-original-text'} key={index}>
-                      {text}
-                    </p>
-                  ))}
-                  {report.matrix && (
-                    <table className="council-relations-matrix">
-                      <caption>
-                        Row realm’s opinion of column realm. Hover a square for details.
-                        Prior-season changes are not retained.
-                      </caption>
-                      <thead>
-                        <tr>
-                          <th>Realm</th>
-                          {report.matrix.map((r, i) => (
-                            <th key={r.id} title={r.name}>
-                              {i + 1}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {report.matrix.map((r, i) => (
-                          <tr
-                            key={r.id}
-                            className={r.id === snapshot.playerRealm ? 'player-realm' : ''}
-                          >
-                            <th>
-                              {i + 1}. {r.name}
-                            </th>
-                            {r.cells.map((cell, j) => (
-                              <td key={j}>
-                                {i !== j && (
-                                  <span
-                                    style={{ background: cell.color }}
-                                    aria-label={`${r.name} toward ${report.matrix![j]!.name}: ${cell.status}, reaction ${cell.value}`}
-                                    title={`${r.name} → ${report.matrix![j]!.name}: ${cell.status}, reaction ${cell.value}`}
-                                  >
-                                    ■
-                                  </span>
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  {report.sections.map((part) => (
-                    <section className="council-report-section" key={part.title}>
-                      <h2>{part.title}</h2>
-                      {part.rows.length > 0 ? (
-                        <dl>
-                          {part.rows.map((row, index) => (
-                            <div
-                              className={`council-report-row ${row.value.length > 60 ? 'narrative' : ''}`}
-                              key={`${row.label}-${index}`}
-                            >
-                              <dt>{row.label}</dt>
-                              <dd>{row.value}</dd>
-                              {row.bars && (
-                                <div className="council-report-bar" aria-hidden="true">
-                                  {row.bars.map((bar, i) => (
-                                    <span
-                                      key={i}
-                                      style={{
-                                        background: bar.color,
-                                        width: `${(bar.value / Math.max(10, ...report.sections.flatMap((s) => s.rows.map((r) => r.bars?.reduce((n, b) => n + b.value, 0) ?? 0)))) * 100}%`,
-                                      }}
-                                    />
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          ))}
-                        </dl>
-                      ) : (
-                        <p className="council-report-empty">
-                          {part.empty ?? 'No entries are recorded for this report.'}
-                        </p>
+                {report.matrix ? (
+                  <AllianceMatrix realms={report.matrix} pack={pack} scenario={scenario} state={snapshot} />
+                ) : (
+                  <>
+                    <header className="council-report-heading">
+                      <p className="council-report-identity">{report.identity}</p>
+                      <h1>{report.title}</h1>
+                      <p className="council-report-summary">{report.summary}</p>
+                    </header>
+                    <p className="council-report-source">{report.source}</p>
+                    <div className="council-report-body" tabIndex={0} aria-label="Report text">
+                      {report.unavailable && (
+                        <p className="council-report-unavailable">{report.unavailable}</p>
                       )}
-                    </section>
-                  ))}
-                </div>
+                      {report.paragraphs?.map((text, index) => (
+                        <p className={origin === 'hd' ? 'council-hd-text' : 'council-original-text'} key={index}>
+                          {text}
+                        </p>
+                      ))}
+                      {report.sections.map((part) => (
+                        <section className="council-report-section" key={part.title}>
+                          <h2>{part.title}</h2>
+                          {part.rows.length > 0 ? (
+                            <dl>
+                              {part.rows.map((row, index) => (
+                                <div
+                                  className={`council-report-row ${row.value.length > 60 ? 'narrative' : ''}`}
+                                  key={`${row.label}-${index}`}
+                                >
+                                  <dt>{row.label}</dt>
+                                  <dd>{row.value}</dd>
+                                  {row.bars && (
+                                    <div className="council-report-bar" aria-hidden="true">
+                                      {row.bars.map((bar, i) => (
+                                        <span
+                                          key={i}
+                                          style={{
+                                            background: bar.color,
+                                            width: `${(bar.value / Math.max(10, ...report.sections.flatMap((s) => s.rows.map((r) => r.bars?.reduce((n, b) => n + b.value, 0) ?? 0)))) * 100}%`,
+                                          }}
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </dl>
+                          ) : (
+                            <p className="council-report-empty">
+                              {part.empty ?? 'No entries are recorded for this report.'}
+                            </p>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  </>
+                )}
                 <footer className="council-report-controls">
                   <button
                     className="council-report-back"
-                    style={{
-                      backgroundImage: doneButton ? `url("${doneButton}")` : undefined,
-                    }}
                     onClick={() => setView({ kind: 'hub' })}
                     aria-label="Done — return to Council"
                   >
-                    Done · Return to Council
+                    {report.matrix ? 'Done' : 'Done · Return to Council'}
                   </button>
                 </footer>
               </div>

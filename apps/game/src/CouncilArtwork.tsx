@@ -6,7 +6,8 @@ import {
   frameHeight,
   restingPose,
   settleAdvisor,
-  takeCourt,
+  prepareCourt,
+  preparedCourt,
   type AdvisorAtlas,
   type AdvisorPose,
   type Court,
@@ -15,16 +16,20 @@ import {
 } from './council-art';
 
 export function usePaintedCourt(court: Court) {
-  const [ready, setReady] = useState<{ court: Court; scene?: PaintedCourt }>();
+  const [ready, setReady] = useState<{ court: Court; scene?: PaintedCourt } | undefined>(() => {
+    const scene = preparedCourt(court);
+    return scene && { court, scene };
+  });
   useEffect(() => {
+    if (ready?.court === court) return;
     let cancelled = false;
-    void takeCourt(court).then((scene) => {
+    void prepareCourt(court).then((scene) => {
       if (!cancelled) setReady({ court, scene });
     });
     return () => {
       cancelled = true;
     };
-  }, [court]);
+  }, [court, ready]);
   return ready?.court === court ? ready : undefined;
 }
 

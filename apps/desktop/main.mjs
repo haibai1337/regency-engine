@@ -1,7 +1,9 @@
 /* global URL, Response */
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session } from 'electron';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
+import { createUpdater } from './updates.mjs';
+import { defaultUpdateChannel } from './version.mjs';
 import { openHD, PackError } from './hd-pack.mjs';
 import { Worker } from 'node:worker_threads';
 import {
@@ -17,22 +19,14 @@ const portable = dirname(app.getPath('exe'));
 const root = join(process.env.LOCALAPPDATA || app.getPath('appData'), 'RegencyEngine');
 const data = join(root, 'data');
 const campaigns = campaignStorage(root);
-const engine = join(portable, 'engine');
+const client = resolve(base, '../..');
+const engine = join(client, 'engine');
 const hdFile = join(portable, 'enhancements', 'HD.pack');
 const hdMessage = 'HD.pack is missing, damaged or incompatible. Close Regency Engine and restore the matching HD.pack in the enhancements folder. Your imported data and saves are safe.';
 let presentation, packProblem = false, warned = false;
 let win, active, selected, running, message = '';
 let quitting = false;
 const errorText = 'Regency Engine could not access its local data folder. Check free space and write permissions.';
-try {
-  for (const dir of ['settings', 'saves', 'cache', 'logs']) mkdirSync(join(root, dir), { recursive: true });
-  app.setPath('userData', join(root, 'cache'));
-  app.setPath('sessionData', join(root, 'cache'));
-  app.setAppLogsPath(join(root, 'logs'));
-} catch {
-  dialog.showErrorBox('Regency Engine', errorText);
-  app.exit(1);
-}
 app.setAppUserModelId('RegencyEngine');
 app.commandLine.appendSwitch('disable-background-networking');
 app.commandLine.appendSwitch('disable-component-update');
@@ -148,8 +142,8 @@ function cancel() {
 function fullscreen() {
   win.setFullScreen(!win.isFullScreen());
 }
-function registerActions() {
-  ipcMain.handle('setup:status', event => trusted(event, setup) ? { message, installed: !!active, packProblem } : null);
+function registerActions(version) {
+  ipcMain.handle('setup:status', event => trusted(event, setup) ? { message, installed: !!active, packProblem, version } : null);
   ipcMain.handle('setup:inspect', (event, file) => {
     if (packProblem || !trusted(event, setup) || running || typeof file !== 'string') return;
     selected = undefined;
@@ -192,7 +186,7 @@ function registerActions() {
     return campaigns.request(operation, key, value);
   });
 }
-async function start() {
+async function start(boot) {
   Menu.setApplicationMenu(null);
   protocol.handle('regency', serve);
   const local = session.defaultSession;
@@ -208,7 +202,7 @@ async function start() {
   const interrupted = recoverInterrupted(data).catch(() => false);
   const tables = JSON.parse(readFileSync(join(engine, 'runtime.json'), 'utf8'));
   try {
-    presentation = { tables, hd: openHD(hdFile) };
+    presentation = { tables, hd: openHD(hdFile, join(client,'enhancements')) };
     active = currentInstallation(data, presentation);
   } catch (error) {
     packProblem = error instanceof PackError;
@@ -250,16 +244,62 @@ async function start() {
     void done.finally(() => win.destroy());
   });
   win.once('ready-to-show', () => win.show());
-  registerActions();
+  registerActions(boot.release.version);
   const repair = process.argv.includes('--repair');
+  // Only an update actually requested before import can confirm at setup.
+  // An installed game that loses access to its data must still roll back.
+  const firstInstall = () => !active && !packProblem && !existsSync(join(data, 'active.json'));
+  if (boot.store?.trial && !active && !(boot.store.setupTrial && firstInstall())) return boot.failed();
+  let restart;
+  const updater = boot.store && createUpdater({
+    ...boot,
+    notify: status => {
+      if (!win.isDestroyed() && (win.webContents.getURL() === game ||
+        (win.webContents.getURL() === setup && firstInstall())))
+        win.webContents.send('updates:status', status);
+    },
+    restart: id => {
+      if (running || campaigns.pending || quitting) throw Error('Busy');
+      restart = {id, fromSetup:win.webContents.getURL() === setup && firstInstall()};
+      // Respect the ordinary close sequence, including a veto from the page.
+      win.webContents.once('will-prevent-unload', () => { restart = undefined; });
+      win.close();
+    },
+  });
+  ipcMain.handle('updates', (event, command, value) => {
+    if (running || quitting || restart) return;
+    if (!trusted(event, game) && !(trusted(event, setup) && firstInstall() &&
+        ['status','check','download','install'].includes(command))) return;
+    if (!updater) return {
+      version:boot.release.version, autoCheck:false, autoDownload:false, channel:defaultUpdateChannel(boot.release.version),
+      phase:'error', message:'Update storage is unavailable. You can play offline.',
+    };
+    return updater.request(command, value);
+  });
+  ipcMain.on('updates:ready', event => {
+    if (trusted(event,game)) boot.confirm();
+    else if (trusted(event,setup) && firstInstall()) {
+      if (boot.store?.setupTrial) boot.confirm();
+    } else return;
+    updater?.start();
+  });
+  win.once('closed', () => {
+    if (!restart) return;
+    try {
+      boot.store.schedule(restart.id, restart.fromSetup);
+      app.relaunch();
+    } catch {
+      dialog.showErrorBox('Regency Engine','Could not activate this update. Reopen the game to continue.');
+    }
+  });
   await win.loadURL(active && !repair ? game : setup);
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
+export function launch(boot) {
   app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
   app.on('will-quit', () => presentation?.hd.close());
   app.on('window-all-closed', () => app.quit());
-  app.whenReady().then(start).catch(() => {
+  app.whenReady().then(() => start(boot)).catch(() => {
+    if (boot.failed()) return;
     dialog.showErrorBox('Regency Engine', errorText);
     app.quit();
   });

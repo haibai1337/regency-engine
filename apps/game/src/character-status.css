@@ -44,47 +44,6 @@ dialog.modal.character-status-modal {
   position: absolute;
   pointer-events: none;
 }
-/* The painted buttons occupy fixed regions on both panel images. Only their
-   type follows the available panel width, including the smaller open book. */
-.app[data-rules='1.5'] :is(.character-status-panel, .character-inventory-panel) {
-  container-type: inline-size;
-}
-.app[data-rules='1.5'] .character-button-label {
-  position: absolute;
-  inset: 12% 5%;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  white-space: nowrap;
-  color: #fff1c8;
-  font: bold min(18px, 3cqi)/1 Georgia, 'Times New Roman', serif;
-  background: radial-gradient(ellipse at center, #210f05b3, #210f0566 65%, transparent 76%);
-  text-shadow: 0 1px 2px #170801;
-}
-.app[data-rules='1.5'] .inventory-category .character-button-label {
-  font-size: min(18px, 2.75cqi);
-}
-.app[data-rules='1.5'] :is(.inventory-hot-box, .inventory-preparation-control) .character-button-label {
-  font-size: min(16px, 2.5cqi);
-  background: none;
-}
-.app[data-rules='1.5'] .inventory-category[aria-pressed='true'] .character-button-label {
-  color: #ffe085;
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-.app[data-rules='1.5'] :disabled > .character-button-label {
-  color: #d3c7b6;
-}
-.app[data-rules='1.5'] .status-inventory:enabled {
-  cursor: pointer;
-}
-.app[data-rules='1.5'] button:enabled:hover > .character-button-label {
-  color: #fff9e7;
-}
-.app[data-rules='1.5'] button:enabled:active > .character-button-label {
-  transform: translateY(1px);
-}
 .status-field {
   display: contents;
 }

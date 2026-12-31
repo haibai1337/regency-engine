@@ -18,6 +18,7 @@ function update({ percent, label }) {
 }
 function setBusy(importing) {
   busy = importing;
+  el('update-action').disabled = busy;
   choose.disabled = busy;
   el('progress').hidden = !busy;
   el('file').hidden = busy;
@@ -74,7 +75,50 @@ begin.onclick = async () => {
 el('exit').onclick = () => ui.exit();
 el('back').onclick = () => ui.back();
 ui.progress(update);
+// The original disc and a new engine download are independent. Never wait
+// for the feed to make the file picker or import controls available.
+function showUpdate(status) {
+  if (!status) return;
+  const { phase, channel, next, received, bytes } = status;
+  const track = channel === 'preview' ? 'Preview' : 'Stable';
+  const action = el('update-action');
+  let label, command, caption;
+  if (phase === 'checking') label = 'Checking ' + track + ' for updates…';
+  else if (phase === 'available') {
+    label = track + ' ' + next + ' is available.';
+    command = 'download';
+    caption = 'Download update';
+  } else if (phase === 'downloading') {
+    label = 'Downloading ' + next + ' · ' + Math.floor(100 * received / bytes) + '%';
+  } else if (phase === 'ready') {
+    label = track + ' ' + next + ' is ready.';
+    command = 'install';
+    caption = 'Restart and install';
+  } else if (phase === 'error') {
+    label = 'Update unavailable. You can continue offline.';
+    command = 'check';
+    caption = 'Retry';
+  } else if (status.autoCheck) label = 'No new update on ' + track + '.';
+  else {
+    label = track + ' updates';
+    command = 'check';
+    caption = 'Check for updates';
+  }
+  el('updates').hidden = false;
+  el('update-status').textContent = label;
+  action.hidden = !command;
+  action.textContent = caption ?? '';
+  action.disabled = busy;
+  action.onclick = async () => {
+    if (busy || !command) return;
+    action.disabled = true;
+    try { showUpdate(await ui.updates.request(command)); }
+    catch { showUpdate({phase:'error', channel}); }
+  };
+}
 ui.status().then(status => {
+  const edition = document.querySelector('.edition');
+  if (!edition.textContent.includes(status.version)) edition.textContent = status.version;
   if (status.packProblem) {
     document.querySelector('h2').textContent = 'HD.pack unavailable';
     for (const item of [choose, begin, el('file'), document.querySelector('.intro')]) item.hidden = true;
@@ -85,4 +129,9 @@ ui.status().then(status => {
   el('back').hidden = !installed;
   if (installed) document.querySelector('h2').textContent = 'Repair game files';
   notice(status.message);
+  if (!installed) {
+    ui.updates.subscribe(showUpdate);
+    ui.updates.ready();
+    ui.updates.request('status').then(showUpdate).catch(() => {});
+  }
 });

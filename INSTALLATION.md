@@ -2,16 +2,20 @@
 
 You need Windows 10 or 11 (64-bit x64), a writable folder and a legally obtained copy of *Birthright: The Gorgon's Alliance* for PC. No development tools or separate runtime installation are needed.
 
-**Already on the original 0.9-b3?** Close the game. Download the [small artwork update](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip), extract it and copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge folders and replace `resources/app/main.mjs`. Leave `HD.pack` in place. This restores the Seaward faces and palace icon without a fresh import. The fixed full ZIP already includes both images.
+## Install Beta 3 Patch 1
 
-**Upgrading from Beta 2 or earlier?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` folder somewhere safe, including any `.previous` files. Use a fresh application folder, **reimport BIRTHV10** to install the 24 additional expeditions and start a new campaign. Keep your earlier installation and backup until you have checked the new game. Save compatibility between betas is not guaranteed. The builds share a Windows profile and can replace each other's slots.
+Close the game. Back up `%LOCALAPPDATA%\RegencyEngine\saves`, including `.previous` files. Different betas share their save slots. Choose one download and [verify it](#windows-and-file-integrity) before extraction.
 
-1. Download [RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip) from the [Final Beta release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3).
-2. Extract **all** files. Keep the `RegencyEngine-0.9-b3` folder together.
-3. Run `RegencyEngine.exe` from the extracted folder.
-4. An older import may trigger a repair message. If the menu opens on an earlier installation, choose **Repair game files**. Click **Select Original Game Files** and select your BIN, CUE or ISO.
-5. Click **Import & Continue** and wait for the local import to finish.
-6. Start playing. Choose **Birthright 1.5** for tactical battles and adventures.
+| Your installation | Download | What to do |
+| --- | --- | --- |
+| New installation, Beta 2 or earlier, or a fresh copy | [Full 0.9-b3.1 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip) | Extract the whole archive into a new writable folder. Open the `RegencyEngine-0.9-b3.1` folder. Patch 1 is already installed. |
+| Existing Beta 3, original or fixed | [Small Patch 1 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip) | Extract the archive. Copy **everything inside** `RegencyEngine-0.9-b3.1-patch` into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files. Keep `enhancements\HD.pack` in place. |
+
+Both downloads include the Seaward faces and palace icon fixes.
+
+1. Run `RegencyEngine.exe`. Before the first import, the welcome screen checks for a newer engine. If one is available, choose **Download update** and then **Restart and install**, or continue with the disc image right away. An existing Beta 3 import takes you to the main menu.
+2. For a first import, choose **Select Original Game Files**, select the BIN, CUE or ISO and click **Import & Continue**. If your import is from Beta 2 or earlier, open **Repair game files** first to install the additional expeditions.
+3. Start a **new Birthright 1.5 campaign**. Older 1.5 campaigns use a different map. The original save files remain on disk until you overwrite their slots.
 
 The extracted application takes about 1 GB. Allow at least 1 GB more on the drive holding your Windows profile for the import, plus room for saves and cache. Budget at least 2 GB of free space before extraction, in addition to the download and your disc image.
 
@@ -21,13 +25,20 @@ Final Beta recognizes the BIRTHV10 layout. Use a raw MODE1/2352 BIN, a CUE for o
 
 ## Windows and file integrity
 
-This beta is unsigned. Windows may show an unknown publisher or SmartScreen warning. Check the source of the download before running it. To verify the ZIP, open PowerShell in the download folder and run
+The Windows executable is unsigned. Windows may show an unknown publisher or SmartScreen warning. Check the source of the download before running it. In PowerShell, open the download folder and run the line matching your file.
 
 ```powershell
-Get-FileHash .\RegencyEngine-0.9-b3-fixed.zip -Algorithm SHA256
+Get-FileHash .\RegencyEngine-0.9-b3.1.zip -Algorithm SHA256
+Get-FileHash .\RegencyEngine-0.9-b3.1-patch.zip -Algorithm SHA256
 ```
 
-Compare every digit with [RegencyEngine-0.9-b3-fixed.zip.sha256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256). If it differs, discard the download.
+Compare every digit with the [full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip.sha256) or [patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip.sha256). If a digest differs, discard that download.
+
+## Later updates
+
+Beta and release candidate builds default to **Preview**. Stable builds default to **Stable**. A saved choice in **Options → Updates** takes precedence. Automatic checks are on by default and automatic downloads are off. The launcher checks GitHub for a signed update and verifies the download before installation. Import and play work offline.
+
+Choose **Update and restart** in the main menu, or **Install and restart** if the download is ready. Restoring a previous version, when available, restores the software only. A campaign saved on a newer map can require the newer engine.
 
 ## Playing and repairing
 
@@ -35,4 +46,4 @@ Compare every digit with [RegencyEngine-0.9-b3-fixed.zip.sha256](https://github.
 - Saves are in `%LOCALAPPDATA%\RegencyEngine\saves`. Back them up before trying another beta. Settings, cache and imports also live under `%LOCALAPPDATA%\RegencyEngine`.
 - **Load game** offers a manual save and an autosave. Each slot can fall back to its own previous generation. If recovery succeeds, check your turn and balances before saving again.
 - For damaged imported files, use **Repair game files** in the menu and select your original image again.
-- For an HD.pack error, close the game and restore `enhancements\HD.pack` from the matching ZIP. Even Original mode uses the pack’s presentation tables. Reimporting the disc cannot replace it.
+- For an HD.pack error, close the game and restore the entire `enhancements` folder from the full 0.9-b3.1 ZIP. Even Original mode uses the pack’s presentation tables. Reimporting the disc cannot replace it.
