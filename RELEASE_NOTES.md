@@ -1,6 +1,14 @@
 # Regency Engine 0.9-b3 — Final Beta
 
-**Windows x64 portable** · [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256)
+**Windows x64 · Full download with the artwork fix**
+
+[RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256)
+
+This build restores the HD faces in Seaward and the palace icon on the strategic map. New players only need the full download above.
+
+**Already downloaded the original 0.9-b3?** Get the small update instead. Close the game, extract the ZIP, then copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge the folders and replace `resources/app/main.mjs` when prompted. Keep your existing `HD.pack`. No new campaign or disc import is needed for this artwork fix.
+
+[RegencyEngine-0.9-b3-hotfix.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip.sha256)
 
 **Upgrading from Beta 2?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` directory, including `.previous` files, to a safe location. Extract the new ZIP to a separate folder. **Reimport your BIRTHV10 image** to install the 24 new expeditions. Use **Repair game files** if the main menu opens. Start a new campaign. The betas share save slots and older saves may be incompatible.
 
@@ -21,7 +29,14 @@ The feature freeze is in effect. The next planned builds are 1.0-rc1 and 1.0 Sta
 
 ## Source code
 
-- [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip.sha256) (GPL-2.0-or-later)
+- [RegencyEngine-0.9-b3-fixed-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip.sha256) (GPL-2.0-or-later, for both the full download and the small update)
 - [FFmpeg-source-Electron-45.8.2-win32-x64.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip.sha256) (LGPL 2.1 or later, unchanged DLL and sources)
 
 The engine license excludes game data, trademarks and HD artwork. See BUILDING.md and THIRD_PARTY_NOTICES.md in the source ZIP. This free, unofficial project has no affiliation with the original rights holders.
+
+## Original 0.9-b3 files
+
+These earlier files are retained for reference. The original Windows ZIP needs the small update above.
+
+- [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256)
+- [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip.sha256)

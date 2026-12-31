@@ -2,9 +2,11 @@
 
 You need Windows 10 or 11 (64-bit x64), a writable folder and a legally obtained copy of *Birthright: The Gorgon's Alliance* for PC. No development tools or separate runtime installation are needed.
 
+**Already on the original 0.9-b3?** Close the game. Download the [small artwork update](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip), extract it and copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge folders and replace `resources/app/main.mjs`. Leave `HD.pack` in place. This restores the Seaward faces and palace icon without a fresh import. The fixed full ZIP already includes both images.
+
 **Upgrading from Beta 2 or earlier?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` folder somewhere safe, including any `.previous` files. Use a fresh application folder, **reimport BIRTHV10** to install the 24 additional expeditions and start a new campaign. Keep your earlier installation and backup until you have checked the new game. Save compatibility between betas is not guaranteed. The builds share a Windows profile and can replace each other's slots.
 
-1. Download [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) from the [Final Beta release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3).
+1. Download [RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip) from the [Final Beta release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3).
 2. Extract **all** files. Keep the `RegencyEngine-0.9-b3` folder together.
 3. Run `RegencyEngine.exe` from the extracted folder.
 4. An older import may trigger a repair message. If the menu opens on an earlier installation, choose **Repair game files**. Click **Select Original Game Files** and select your BIN, CUE or ISO.
@@ -22,10 +24,10 @@ Final Beta recognizes the BIRTHV10 layout. Use a raw MODE1/2352 BIN, a CUE for o
 This beta is unsigned. Windows may show an unknown publisher or SmartScreen warning. Check the source of the download before running it. To verify the ZIP, open PowerShell in the download folder and run
 
 ```powershell
-Get-FileHash .\RegencyEngine-0.9-b3.zip -Algorithm SHA256
+Get-FileHash .\RegencyEngine-0.9-b3-fixed.zip -Algorithm SHA256
 ```
 
-Compare every digit with [RegencyEngine-0.9-b3.zip.sha256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256). If it differs, discard the download.
+Compare every digit with [RegencyEngine-0.9-b3-fixed.zip.sha256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256). If it differs, discard the download.
 
 ## Playing and repairing
 

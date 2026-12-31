@@ -19,7 +19,7 @@ The build expects a fresh `build` directory. Move a previous build aside before 
 
 ## Assemble a playable copy
 
-Use the **same version** of the extracted portable release as a source of external data. Move any existing `build` directory aside. Replace the sample folder with the extracted folder containing `RegencyEngine.exe`.
+Use the extracted **RegencyEngine-0.9-b3-fixed.zip** as a source of external data. Its HD.pack contains the Seaward face atlas and palace icon. The small update uses the same launcher and supplies those two images separately for the original 0.9-b3 pack only. Move any existing `build` directory aside. Replace the sample folder with the extracted folder containing `RegencyEngine.exe`.
 
 ```powershell
 npm run desktop:portable -- "..\RegencyEngine-0.9-b3"

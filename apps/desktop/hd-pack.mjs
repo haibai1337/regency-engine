@@ -1,12 +1,21 @@
 // Read-only consumer shared by the desktop shell and the private build verifier.
 import { createHash } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 export const format = 1;
 export const target = '0.9-b3';
 export const cardFile = 'original/unit-battlecards/manifest.json';
 export const rosterFile = 'original/enhanced/battlefield/roster-cards/v1/manifest.json';
+const seawardFaces = 'art/seaward/faces.png';
+const palace = 'art/anuire/palace-v1.png';
+// Only the original Final Beta needs these two files alongside its unmodified pack.
+const originalBeta3 = '5a54389a1e5943cc227d4b84507147e36eb51fbe15753e1cef1b7a0275e5afa2';
+const supplements = [
+  [seawardFaces, 'faces.png', 2679178, 'e9cfc3ad864e85071be788c223a4bad420f239768d741861efc7ddd4b3936ef1'],
+  [palace, 'palace-v1.png', 48982, 'ac26318a61dcb7f7b0aa48cedbb0554020814572819dbd24e091061ec7e740d4'],
+];
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export const revisionOf = (registry, matrix, entries) =>
   sha256(JSON.stringify([format, target, 'BIRTHV10', registry, matrix, entries]));
@@ -24,6 +33,7 @@ export function hdPath(name) {
     name.split('/').every((part) => /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(part)) &&
     (name === cardFile ||
       name === rosterFile ||
+      name === seawardFaces ||
       /^enhancements\/[\w-]+\.json$/.test(name) ||
       /^(?:art\/(?:anuire|branding)\/|original\/(?:enhanced\/|unit-battlecards\/approved\/)).+\.(?:png|webp|frame\.svg)$/.test(
         name,
@@ -84,9 +94,23 @@ export function openHD(file) {
       ].every((name) => index.has(name))
     )
       throw Error('Incomplete asset index');
+    const extra = new Map();
+    if (meta.revision === originalBeta3) {
+      for (const [name, filename, bytes, hash] of supplements) {
+        const path = join(dirname(file), '0.9-b3-fix', filename);
+        if (statSync(path).size !== bytes) throw Error('Incomplete Final Beta update');
+        const data = readFileSync(path);
+        if (sha256(data) !== hash) throw Error('Damaged Final Beta update');
+        extra.set(name, data);
+        index.set(name, { name, bytes, hash });
+      }
+    } else if (!index.has(seawardFaces) || !index.has(palace)) {
+      throw Error('Missing Seaward or palace artwork');
+    }
     const fetch = db.prepare('SELECT data FROM payload WHERE id=? AND length(data)=?');
     function read(name) {
       try {
+        if (extra.has(name)) return new Uint8Array(extra.get(name));
         const { id, bytes, hash } = index.get(name);
         const row = fetch.get(id, bytes);
         if (!row || sha256(row.data) !== hash) throw Error('Corrupt HD asset ' + name);
@@ -102,7 +126,7 @@ export function openHD(file) {
       check() {
         if (
           one('PRAGMA integrity_check') !== 'ok' ||
-          one('SELECT count(*) FROM payload') !== index.size
+          one('SELECT count(*) FROM payload') !== entries.length
         )
           throw Error('Invalid HD payloads');
       },

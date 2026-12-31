@@ -6,7 +6,7 @@ An open-source engine for *Birthright: The Gorgon's Alliance* (1997).
 
 [Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-**[Download RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip)** · [All Final Beta files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3)
+**[Download RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip)** · [All Final Beta files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3)
 
 Choose Arron Vaumel in **Birthright 1.5** to govern Mieres, charter a ship or follow a letter to Seaward. The reconstructed adventures now cover the tutorial and all 26 discoverable sites. See [changes since Beta 2](CHANGELOG.md).
 

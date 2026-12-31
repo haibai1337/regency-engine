@@ -2,6 +2,8 @@
 
 ## 0.9-b3 · Final Beta
 
+- Artwork update for Windows restores HD faces in Seaward and the palace icon on the strategic map. The original 0.9-b3 ZIP can use the small update without reimporting game data.
+
 - Birthright 1.5 adds Mieres and troop charters across the straits. Its 214 provinces include Seaward. Legacy Classic and Enhanced retain the 206-province Anuire map.
 - Twenty-four more reconstructed adventures join Ruidewash, Malentor’s Tower and Rose Palace. The voyage to Seaward has its own letter and objective. Expeditions support parties of up to four, local maps, saved progress and a single settlement on return.
 - Characters can advance, transfer equipment, prepare personal spells and use shortcuts. Strategic changes cover NPC diplomacy, military planning, allied defence, troop movement, upkeep and reports.
