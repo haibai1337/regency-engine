@@ -6,7 +6,7 @@ Copyright © 2026 Regency Engine contributors.
 
 The independently authored engine, renderer, launcher, importer, pack reader and build code are free software. You may redistribute and modify that code under the GNU General Public License as published by the Free Software Foundation, version 2 or, at your option, any later version (SPDX `GPL-2.0-or-later`). It comes without warranty, including implied warranties of merchantability and fitness for a particular purpose. See `LICENSE` in the source or `licenses/GPL-2.0.txt` in the portable distribution.
 
-For the corresponding source, use [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip) in the same regency-engine release as the portable ZIP. It contains the launcher and importer sources, build scripts, dependency lock and BUILDING.md. A later branch may contain different code.
+For the corresponding source, use [RegencyEngine-0.9-b3-fixed-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip) in the same regency-engine release as the portable ZIP. It contains the launcher and importer sources, build scripts, dependency lock and BUILDING.md. A later branch may contain different code.
 
 ## Windows runtime
 

@@ -1,6 +1,6 @@
 # Building Regency Engine 0.9-b3
 
-Start with [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip). Verify downloads against the SHA-256 files on the [release page](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3). The player installation is covered in [Installation](INSTALLATION.md).
+Start with [RegencyEngine-0.9-b3-fixed-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed-source.zip). Verify downloads against the SHA-256 files on the [release page](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3). The player installation is covered in [Installation](INSTALLATION.md).
 
 ## Compile the software
 

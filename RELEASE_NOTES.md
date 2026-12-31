@@ -1,14 +1,12 @@
 # Regency Engine 0.9-b3 — Final Beta
 
-**Windows x64 · Full download with the artwork fix**
+**[Download Regency Engine 0.9-b3 · Windows x64 (full fixed ZIP)](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256)
 
-[RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256)
+**[Already downloaded 0.9-b3? Get the 2.7 MB hotfix](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip.sha256)
 
-This build restores the HD faces in Seaward and the palace icon on the strategic map. New players only need the full download above.
+The full download includes the restored HD faces in Seaward and the palace icon on the strategic map. If you already have the original Final Beta, install just the hotfix.
 
-**Already downloaded the original 0.9-b3?** Get the small update instead. Close the game, extract the ZIP, then copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge the folders and replace `resources/app/main.mjs` when prompted. Keep your existing `HD.pack`. No new campaign or disc import is needed for this artwork fix.
-
-[RegencyEngine-0.9-b3-hotfix.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip.sha256)
+Close the game. Extract the hotfix and copy both `enhancements` and `resources` into the folder containing `RegencyEngine.exe`. Merge the folders and replace `resources/app/main.mjs` when prompted. Keep your existing `HD.pack`. No new campaign or disc import is needed for this fix.
 
 **Upgrading from Beta 2?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` directory, including `.previous` files, to a safe location. Extract the new ZIP to a separate folder. **Reimport your BIRTHV10 image** to install the 24 new expeditions. Use **Repair game files** if the main menu opens. Start a new campaign. The betas share save slots and older saves may be incompatible.
 
@@ -34,9 +32,4 @@ The feature freeze is in effect. The next planned builds are 1.0-rc1 and 1.0 Sta
 
 The engine license excludes game data, trademarks and HD artwork. See BUILDING.md and THIRD_PARTY_NOTICES.md in the source ZIP. This free, unofficial project has no affiliation with the original rights holders.
 
-## Original 0.9-b3 files
-
-These earlier files are retained for reference. The original Windows ZIP needs the small update above.
-
-- [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256)
-- [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip.sha256)
+The original 0.9-b3 files are still available in the release assets for archival use. Choose the **fixed** ZIP for a new installation.

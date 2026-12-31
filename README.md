@@ -6,7 +6,11 @@ An open-source engine for *Birthright: The Gorgon's Alliance* (1997).
 
 [Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-**[Download RegencyEngine-0.9-b3-fixed.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip)** · [All Final Beta files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3)
+**[Download Regency Engine 0.9-b3 · Windows x64 (full fixed ZIP)](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip.sha256)
+
+**[Already downloaded 0.9-b3? Get the 2.7 MB hotfix](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip)** · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-hotfix.zip.sha256)
+
+The full download includes the restored HD faces in Seaward and the palace icon on the strategic map. If you already have the original Final Beta, install just the hotfix. [Installation instructions](INSTALLATION.md) · [All release files](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3)
 
 Choose Arron Vaumel in **Birthright 1.5** to govern Mieres, charter a ship or follow a letter to Seaward. The reconstructed adventures now cover the tutorial and all 26 discoverable sites. See [changes since Beta 2](CHANGELOG.md).
 
