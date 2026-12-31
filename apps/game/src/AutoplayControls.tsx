@@ -39,7 +39,7 @@ export function AutoplayControls({
   const name = scenario.realms.find((r) => r.id === state.playerRealm)!.name;
   return (
     <section
-      className={`autoplay-controls ${status === 'off' ? 'autoplay-idle' : ''}`}
+      className={status === 'off' ? 'autoplay-idle' : 'autoplay-controls'}
       style={strategicMaterials(pack)}
       aria-label="Autoplay controls"
       data-status={status}
@@ -49,7 +49,7 @@ export function AutoplayControls({
       {status === 'off' ? (
         <>
           {halted && state.outcome === 'ongoing' && (
-            <button disabled={busy} onClick={onContinue}>
+            <button className="autoplay-continue" disabled={busy} onClick={onContinue}>
               Continue realm turns
             </button>
           )}

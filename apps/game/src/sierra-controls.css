@@ -61,6 +61,7 @@
 
 /* SCRLBTN0.frame.svg has transparent curved ends and a painted lower roll.
    Keep the border transparent and bias the type a little above centre. */
+.app[data-rules='1.5'] .sierra-hold .br15-order-result > button,
 .app[data-rules='1.5'] :is(.sierra-hold, .sierra-delegate, .adventure-sites-modal) .modal-body > button,
 .app .new-game-footer[data-rules='1.5'] button:last-child,
 .app[data-rules='1.5'] .options-footer button,
@@ -91,6 +92,12 @@
   border-color: #917551;
 }
 
+.app[data-rules='1.5'] .council-report-parchment,
+.original-council-overlay[data-art='enhanced'] .council-report-parchment {
+  /* Keep the original cut edges and turned corner clear of the rectangular backing. */
+  mask: var(--report-paper) center / 100% 100% no-repeat;
+  background-image: radial-gradient(ellipse, #ffeac2ee 44%, #f6dbacb8 72%, transparent 98%), var(--report-paper);
+}
 .app[data-rules='1.5'] {
   & .hd-map-heading { padding-right: 107px; }
   & .maintenance-control-icon { image-rendering: auto; }
@@ -116,7 +123,8 @@
     font-size: 15px;
     flex-shrink: 0;
   }
-  & .sierra-map-controls > button {
+  & .sierra-map-controls > button,
+  & .autoplay-idle > button {
     padding-block: 0 3px;
     text-shadow: 0 1px #ffe2af88;
     transition: none;
@@ -136,11 +144,6 @@
     padding-inline: 0;
     border-width: min(1vh, 8px) min(1.6vh, 14px);
     font-size: clamp(11px, 2.05vh, 18px);
-  }
-  & .council-report-parchment {
-    /* Preserve the original cut edges and turned corner without the opaque rectangle. */
-    mask: var(--report-paper) center / 100% 100% no-repeat;
-    background-image: radial-gradient(ellipse, #ffeac2ee 44%, #f6dbacb8 72%, transparent 98%), var(--report-paper);
   }
   & .council-report-identity, & .council-report-source { font-size: 12px; }
   & .council-report-summary, & .council-report-unavailable { font-size: 15px; }

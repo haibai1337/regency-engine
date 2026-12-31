@@ -1211,6 +1211,169 @@
   text-shadow: 1px 1px #1a1008;
   pointer-events: none;
 }
+/* HD art extends into the wings. All interaction stays on the native 640 by 480 stage. */
+.app .original-council-overlay[data-art='enhanced'] {
+  --court-light: #ffd783;
+  --court-silk: #5e1517;
+  &[data-court='dwarf'] { --court-light: #ffba52; --court-silk: #243049; }
+  &[data-court='elf'] { --court-light: #b7edcd; --court-silk: #073a32; }
+  &[data-court='goblin'] { --court-light: #ffb267; --court-silk: #432720; }
+  &[data-court='elinie'] { --court-light: #82e0db; --court-silk: #11334b; }
+  & .original-council-stage {
+    overflow: visible;
+    background: transparent;
+    box-shadow: none;
+  }
+  & .painted-council {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    user-select: none;
+  }
+  & .original-council-background,
+  & .painted-council::before {
+    left: 50%;
+    width: 133.5%;
+    transform: translateX(-50%);
+  }
+  & .painted-council::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    background: linear-gradient(#0e0704a8, transparent 30%, transparent 86%, #0c0603df),
+      radial-gradient(ellipse at center, transparent 58%, #0c05035c 92%);
+  }
+  & .original-council-hub { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  /* The first cell is the standing silhouette. Keep its soft shadow off the
+     moving canvas so each change of expression avoids a full-height blur. */
+  & .council-figure-shadow {
+    position: absolute;
+    background-repeat: no-repeat;
+    filter: brightness(.04) blur(4px);
+    opacity: .59;
+    transform: translateY(3px);
+  }
+  & .original-council-figure[data-advisor-role] { filter: none; }
+  & .original-council-figure[data-speaking] { filter: brightness(1.09); }
+  @media (prefers-reduced-motion: no-preference) {
+    & .original-council-figure { will-change: transform; }
+  }
+  & .council-cast-shadow {
+    position: absolute;
+    background:
+      radial-gradient(ellipse 16% 23% at 33% 55%, #0b0402e6 12%, transparent 96%),
+      radial-gradient(ellipse 16% 23% at 67% 55%, #0b0402e6 12%, transparent 96%),
+      radial-gradient(ellipse 51% 47% at 50% 49%, #1c0c05ab 14%, #170a069c 41%, transparent 100%);
+    mix-blend-mode: multiply;
+  }
+  & .council-cast-shadow[data-hem] {
+    background: radial-gradient(ellipse 42% 34% at 50% 51%, #120503ee 23%, #1d0b039c 61%, transparent);
+  }
+  &[data-court='goblin'] .painted-council::after,
+  &[data-court='dwarf'] .painted-council::after {
+    content: '';
+    position: absolute;
+    inset: 0 -16.66%;
+    background: radial-gradient(ellipse 11% 22% at 6.5% 56%, #ff8e2875, transparent),
+      radial-gradient(ellipse 11% 22% at 94% 56%, #ff8e285c, transparent);
+    mix-blend-mode: screen;
+  }
+  &[data-court='dwarf'] .painted-council::after {
+    background: radial-gradient(ellipse 68% 17% at 50% 88%, #fb701c2e, transparent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    &[data-court='goblin'] .painted-council::after { animation: council-firelight 2.3s infinite alternate; }
+    &[data-court='dwarf'] .painted-council::after { animation: council-firelight 5s infinite alternate; }
+  }
+  & .council-brazier {
+    position: absolute;
+    background: radial-gradient(ellipse 52% 7% at 50% 95%, #211005ee, transparent);
+  }
+  & .council-brazier::before {
+    content: '';
+    position: absolute;
+    inset: -36% -75% 21%;
+    background: radial-gradient(ellipse, #ffb32da1, #ff780647 28%, transparent 69%);
+    mix-blend-mode: screen;
+  }
+  & .council-ruler {
+    z-index: 2;
+    top: 0;
+    gap: .55vh;
+    width: min(21vh, calc(50vw - 66.667vh - 8px));
+    padding: 1.8vh 0 3vh;
+    text-shadow: 0 1px 3px #100703, 0 1px 6px black;
+    font: clamp(14px, 2.08vh, 23px)/1.1 Georgia, serif;
+    color: #ffe4ab;
+    background: linear-gradient(to top, transparent, #120906de 8%, transparent 70%);
+  }
+  & .council-ruler strong {
+    margin-top: .5vh;
+    width: 97%;
+    text-wrap: balance;
+    font-size: clamp(15px, 2.35vh, 25px);
+  }
+  & .council-portrait-frame {
+    position: relative;
+    width: 86%;
+    aspect-ratio: 348 / 660;
+    background: center / 100% 100% no-repeat;
+    filter: drop-shadow(0 4px 5px #090503ef);
+  }
+  & .council-portrait-frame .character-portrait {
+    position: absolute;
+    left: 14.5%;
+    bottom: 7.3%;
+    width: 71%;
+    height: 67%;
+    border: 0;
+    background: radial-gradient(ellipse at 50% 30%, #a67d4587, transparent 78%);
+    box-shadow: none;
+    object-fit: fill;
+  }
+  & :is(.original-council-button, .original-council-done, .council-report-back) {
+    border: solid transparent;
+    border-width: min(1vh, .75vw) min(1.7vh, 1.28vw);
+    border-image: var(--hd-scroll) 80 120 fill stretch;
+    background: none;
+    color: #381c0b;
+    font: bold min(2.12vh, 1.59vw)/1 Georgia, serif;
+    padding: 0 0 .23vh;
+    text-shadow: 0 1px #ffedbe;
+    box-shadow: none;
+    filter: drop-shadow(0 3px 3px #0a0403ca);
+    pointer-events: auto;
+    &:hover:enabled { filter: brightness(1.16) drop-shadow(0 3px 3px #120604); }
+    &:active:enabled { filter: brightness(.92); }
+    &:focus-visible { outline: 2px solid var(--court-light); outline-offset: 2px; }
+    &:disabled { opacity: .9; color: #594637; filter: saturate(.28) brightness(.87); }
+  }
+  & :is(.advisor-button, .original-council-done) {
+    height: 5.55%;
+    font-size: min(2.4vh, 1.8vw);
+    color: var(--court-silk);
+  }
+  & .original-council-done { margin-top: -.95%; }
+  & .original-council-disclaimer {
+    bottom: .7%;
+    text-shadow: 0 1px 2px #160903, 0 0 4px #100703;
+    font: min(1.8vh, 1.35vw)/1.15 Georgia, serif;
+    color: #ffe7b8;
+  }
+  & .original-council-disclaimer span { color: var(--court-light); }
+  & .council-report-screen { box-shadow: 0 0 0 100vmax #120c08b8; }
+  & .council-report-back { min-height: min(5.5vh, 4.12vw); }
+  & .council-report-source, & .council-report-identity { font-size: 12px; }
+  & .council-report-back:focus-visible { outline-color: #542762; }
+}
+@keyframes council-firelight {
+  0%, 74% { opacity: .44; }
+  18%, 49%, 83% { opacity: .76; }
+  26%, 54% { opacity: .56; }
+  36%, 65%, 100% { opacity: .94; }
+}
 .council-report-screen {
   position: absolute;
   z-index: 2;
@@ -1289,7 +1452,8 @@
   padding: 0 2px 5px;
   scrollbar-color: #76552e #d9c69a;
 }
-.council-original-text {
+.council-original-text,
+.council-hd-text {
   margin: 8px 0 13px;
   color: #2e2115;
   font: 16px / 1.48 Georgia, serif;

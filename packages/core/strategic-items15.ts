@@ -1,5 +1,6 @@
 /** Independently reconstructed domain relic rules. See docs/systems/MAGIC.md.
  * Only verified imported copies enter the Court projection; reviewed sheets are never edited. */
+import { courtRing15,gearAllowed15, itemCapacity15, itemSlot15, isPhysical15, itemUse15 } from './personal-items15';
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import type {
   CourtRequest15,
@@ -91,7 +92,7 @@ export const STRATEGIC_ITEMS15: Readonly<
   117: {
     name: 'Ring of Wizardry',
     effect:
-      'Doubles personal prepared Wizard spells while worn. Preparation is outside M1B; grants no realm spells.',
+      'Doubles personal Wizard preparation while worn. No additional realm spells.',
   },
   118: {
     name: 'Robes of the Masses',
@@ -173,13 +174,13 @@ export const STRATEGIC_ITEMS15: Readonly<
   },
 };
 
-export function initialStrategicItems15(sc: Scenario): StrategicItem15[] {
+export function initialStrategicItems15(sc: Scenario, includePack=false): StrategicItem15[] {
   return (sc.regents ?? []).flatMap((c) =>
     c.inventoryVerified === true
       ? c.inventory.flatMap((raw, sourceIndex) => {
           const match = /^original-item-(\d+)$/.exec(raw),
             item = match ? Number(match[1]) : -1;
-          return STRATEGIC_ITEMS15[item]
+          return (includePack?isPhysical15(item):!!STRATEGIC_ITEMS15[item])
             ? [
                 {
                   id: `item-${c.id}-${sourceIndex}`,
@@ -188,7 +189,7 @@ export function initialStrategicItems15(sc: Scenario): StrategicItem15[] {
                   sourceIndex,
                   ownerId: c.id,
                   worn: null,
-                  charges: null,
+                  charges: itemCapacity15(item)===1&&item!==123?1:null,
                   consumed: false,
                 },
               ]
@@ -210,24 +211,53 @@ export function initializeStrategicItems15(s: State, sc: Scenario) {
     const edit=revisions[i]!, prior=[...revisions.slice(0,i)].reverse().find((r)=>r.characterId===edit.characterId)?.values;
     if(edit.values?.inventoryOverride) {
       if(prior?.inventoryOverride && JSON.stringify(prior.inventory)===JSON.stringify(edit.values.inventory)) continue;
+      openPack15(s,sc,edit.characterId);
+      const owned=p.instances.filter(x=>x.ownerId===edit.characterId&&!x.consumed);
       p.editorBackups??=[];
-      if(!p.editorBackups.some((b)=>b.characterId===edit.characterId)) p.editorBackups.push({characterId:edit.characterId,instances:structuredClone(p.instances.filter((x)=>x.ownerId===edit.characterId))});
-      p.instances=p.instances.filter((x)=>x.ownerId!==edit.characterId);
-      p.instances.push(...edit.values.inventory.flatMap((item,index)=> item.originalItemId && STRATEGIC_ITEMS15[item.originalItemId] ? [{
-        id:`editor-${i+1}-${index}`,ownerId:edit.characterId,originalOwnerId:edit.characterId,
-        originalItemId:item.originalItemId,sourceIndex:index,charges:item.charges,worn:!!item.slot,consumed:false,
-      }]:[]));
+      if(!p.editorBackups.some(b=>b.characterId===edit.characterId))
+        p.editorBackups.push({characterId:edit.characterId,instances:structuredClone(owned)});
+      const replacements:StrategicItem15[]=[];
+      for(const [index,item] of edit.values.inventory.entries()){
+        const originalItemId=item.originalItemId;
+        if(!originalItemId||!isPhysical15(originalItemId))continue;
+        // A rename or an HP change must never mint another copy or sever the WAD link.
+        const existing=owned.find(x=>x.originalItemId===originalItemId&&
+          (item.instanceId?x.id===item.instanceId:x.originalOwnerId===edit.characterId&&x.sourceIndex===index));
+        if(existing&&replacements.some(r=>r.id===existing.id))throw Error('Duplicate physical item in editor.');
+        replacements.push({
+          ...(existing??{id:`editor-${i+1}-${index}`,ownerId:edit.characterId,originalOwnerId:edit.characterId,
+            originalItemId,sourceIndex:index,consumed:false}),
+          charges:item.charges,worn:!!item.slot,
+        });
+      }
+      p.instances=[...p.instances.filter(x=>x.ownerId!==edit.characterId||x.consumed),...replacements];
     } else if(edit.values===null && p.editorBackups?.some((b)=>b.characterId===edit.characterId)) {
       const backup=p.editorBackups.find((b)=>b.characterId===edit.characterId)!;
-      p.instances=p.instances.filter((x)=>x.ownerId!==edit.characterId && !backup.instances.some((b)=>b.id===x.id));
-      p.instances.push(...structuredClone(backup.instances));
+      // Restore only hidden originals. Consumption, transfers and new campaign
+      // finds since the override are authoritative even after an editor reset.
+      p.instances=p.instances.filter(x=>x.ownerId!==edit.characterId||!x.id.startsWith('editor-')||x.originalOwnerId!==edit.characterId);
+      for(const original of backup.instances)
+        if(!p.instances.some(x=>x.id===original.id))p.instances.push(structuredClone(original));
       p.editorBackups=p.editorBackups.filter((b)=>b.characterId!==edit.characterId);
     }
   }
   if(revisions.length) p.editorRevision=revisions.length;
 }
+// Ordinary campaign orders need only the relics. Materialize a personal pack
+// once, on its first operation, so empty slots cannot resurrect consumed copies.
+function untrackedPack(s:State,sc:Scenario,id:string){
+  const inv=s.courtActions15?.state.strategicItems;
+  if(inv?.packs?.includes(id)||inv?.editorBackups?.some(b=>b.characterId===id))return [];
+  return initialStrategicItems15(sc,true).filter(i=>i.originalOwnerId===id&&!STRATEGIC_ITEMS15[i.originalItemId]);
+}
+export function openPack15(s:State,sc:Scenario,id:string){
+  const inv=s.courtActions15!.state.strategicItems!;
+  if(inv.packs?.includes(id))return;
+  inv.instances=[...inv.instances,...untrackedPack(s,sc,id)];
+  inv.packs=[...inv.packs??[],id];
+}
 export function characterItems15(s: State, sc: Scenario, characterId: string) {
-  return (s.courtActions15?.state.strategicItems?.instances ?? initialStrategicItems15(sc)).filter(
+  return [...s.courtActions15?.state.strategicItems?.instances ?? initialStrategicItems15(sc),...untrackedPack(s,sc,characterId)].filter(
     (i) => i.ownerId === characterId && !i.consumed,
   );
 }
@@ -411,6 +441,7 @@ export function reduceStrategicItem15(
 ) {
   if (s.courtActions15!.state.orders.some((o) => ['reserved', 'committed'].includes(o.status)))
     throw Error('Finish or release pending orders before changing personal items');
+  openPack15(s,sc,r.authorization.characterId);
   const item = s.courtActions15!.state.strategicItems!.instances.find((i) => i.id === r.instanceId);
   if (!item || item.consumed || item.ownerId !== r.authorization.characterId)
     throw Error('Only the actual item owner may use or transfer it');
@@ -436,17 +467,29 @@ export function reduceStrategicItem15(
         instanceId: item.id,
       });
     item.consumed = true;
+  } else if (r.operation.kind === 'quick') {
+    const slot=r.operation.slot;
+    if(slot&&(courtRing15(item.originalItemId)||!itemSlot15(item.originalItemId)&&(!itemUse15(item.originalItemId)||!item.charges)))throw Error('This item has no personal action.');
+    for(const i of s.courtActions15!.state.strategicItems!.instances)if(i.ownerId===item.ownerId&&i.quick===slot)delete i.quick;
+    if(slot)item.quick=slot;else delete item.quick;
+  } else if (r.operation.kind === 'drop') {
+    if(item.worn)throw Error('Remove equipment before discarding it.');
+    item.consumed=true;delete item.quick;
   } else if (r.operation.kind === 'wear') {
-    if (!STRATEGIC_ITEMS15[item.originalItemId]?.worn)
+    const slot=itemSlot15(item.originalItemId);
+    if (!slot)
       throw Error('This relic is passive while held; no strategic activation exists');
+    const hero=character35(b.characters!,item.ownerId,s).reconstruction;
+    if(r.operation.worn&&(!hero||!gearAllowed15(item.originalItemId,hero.levels.map(l=>l.classId),hero.race)))
+      throw Error('This class cannot equip this item.');
     if (item.worn === r.operation.worn) throw Error('Item already has this worn status');
     if (
       r.operation.worn &&
       s.courtActions15!.state.strategicItems!.instances.filter(
-        (i) => i.ownerId === item.ownerId && i.worn === true,
-      ).length >= 2
+        (i) => i.ownerId === item.ownerId && i.worn === true && !i.consumed && itemSlot15(i.originalItemId)===slot,
+      ).length >= (slot==='ring'?2:1)
     )
-      throw Error('Two worn rings is the original limit');
+      throw Error(slot==='ring'?'Two worn rings is the original limit':'Remove the current '+slot+' first.');
     item.worn = r.operation.worn;
   } else {
     if (item.worn === true) throw Error('Remove a worn ring before giving it');
@@ -455,6 +498,7 @@ export function reduceStrategicItem15(
       !strategicItemCharacter15(s, sc, b, r.authorization.realmId, r.operation.recipientId)
     )
       throw Error('A distinct living character serving this domain is required');
+    delete item.quick;
     item.ownerId = r.operation.recipientId;
     // Preserve the same instance, unknown/known charges and imported source relationship.
   }

@@ -8,7 +8,7 @@ import { keepsReliefOverlay, type LandscapeMaterials } from './connected-terrain
 import { forestCharacterAt, forestClearings } from './terrain-regions';
 import { canopyEdgeOpacity, terrainCoverage, terrainEdgeDistance } from './terrain-transitions';
 import landmarkSelections from '../import-tools/landmark-selections.json';
-import { sceneryRegionsFor } from './source-geography';
+import { sceneryRegionsFor, sceneryWaterOverride } from './source-geography';
 import { exteriorTerrainAnchors, landscapeBoundsFor } from './landscape-extent';
 import { charcoalMasonry } from './castle-palette';
 
@@ -485,7 +485,7 @@ export class TerrainIllustration {
       aspects,
       scenery,
     );
-    if (expanded) this.anchors.push(...exteriorTerrainAnchors(aspects));
+    if (expanded) this.anchors.push(...exteriorTerrainAnchors(aspects,bounds));
     const materialCanvas = document.createElement('canvas');
     materialCanvas.width = ground!.width;
     materialCanvas.height = ground!.height;
@@ -618,6 +618,7 @@ export class TerrainIllustration {
       : [];
     for (const anchor of this.anchors) {
       if (landscape && !keepsReliefOverlay(anchor)) continue;
+      if (scenery.length && !anchor.provinceId && sceneryWaterOverride(anchor.x, anchor.y)) continue;
       if (pilotHills.includes(anchor) && anchor !== pilotHills[0]) continue;
       if (
         continuousSpiderfell &&

@@ -1,6 +1,27 @@
 import type { StoredCampaign as Campaign, Scenario } from '../core/schema';
 import type { AnuireResearch } from '../world-data/anuire-research';
 import selections from '../import-tools/landmark-selections.json';
+import { holdingMarkers } from './holding-markers';
+
+export const palaceIcon = '/art/anuire/palace-v1.png';
+export const mapPalaces = (state: Campaign) =>
+  'courtActions15' in state ? state.courtActions15?.state.palaces : undefined;
+
+/** Palace records have no native place coordinates. Use the same clear ground in both views. */
+export function palaceMarkers(
+  province: Scenario['provinces'][number],
+  rings: [number, number][][],
+  buildings: ArchitecturalSite[],
+  count: number,
+) {
+  const [x, y] = province.center;
+  const reserved = buildings.filter(b => b.provinceId === province.id).map(b => ({
+    x: b.x, y: b.y - (b.anchorY - 0.5) * b.width, extent: b.width,
+  }));
+  reserved.push({ x, y: y - 15, extent: 36 }); // Stationed armies and characters
+  const preferred = Array.from({ length: count }, (): [number, number] => [x - 38, y - 14]);
+  return holdingMarkers(province, preferred, rings, reserved);
+}
 
 export interface ArchitecturalSite {
   id: string;
@@ -61,7 +82,8 @@ export function architecturalSites(scenario: Scenario, state: Campaign, location
       const point =
         landmark?.hd.position ??
         override?.position ??
-        (storedPoint(original?.center) ? original.center : province.center);
+        (fort.id === 'mieres-keep' ? [758,1985] as [number,number] :
+          storedPoint(original?.center) ? original.center : province.center);
       const cityPort =
         landmark?.id === 'imperial-city'
           ? ports.find((p) => p.sourceId === 'anuire-place-480')
@@ -119,8 +141,8 @@ export function architecturalSites(scenario: Scenario, state: Campaign, location
         provinceId: p.id,
         owner: port.realmId,
         texture: appearance?.texture ?? 3,
-        x: override?.position[0] ?? point?.x ?? province.center[0],
-        y: override?.position[1] ?? point?.y ?? province.center[1],
+        x: override?.position[0] ?? point?.x ?? (port.id === 'mieres-harbour' ? 666 : province.center[0]),
+        y: override?.position[1] ?? point?.y ?? (port.id === 'mieres-harbour' ? 1978 : province.center[1]),
         width: p.level >= 7 ? 60 : 50,
         anchorY: appearance?.anchorY ?? 0.83,
         role: port.kind,

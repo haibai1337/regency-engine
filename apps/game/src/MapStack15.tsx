@@ -14,6 +14,7 @@ export interface StackMenu15 {
   onClose: () => void;
   onNext: (id: string) => void;
   onOrders?: () => void;
+  onMerge?: () => void;
   destinations?: ReactNode;
 }
 
@@ -104,6 +105,7 @@ export function MapStack15({
       {(local.length > 1 || menu.onOrders) && <footer>
         {local.length > 1 && <button disabled={busy} onClick={() => menu.onNext(local[(position + 1) % local.length]!.id)}
           title="Select the next stack here">Stack {position + 1}/{local.length} ›</button>}
+        {menu.onMerge && <button disabled={busy} onClick={menu.onMerge}>Merge</button>}
         {menu.onOrders && <button disabled={busy} onClick={menu.onOrders}>Army orders</button>}
       </footer>}
     </aside>

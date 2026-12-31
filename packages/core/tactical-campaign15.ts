@@ -3,6 +3,7 @@ import type { Birthright15Campaign as State, Scenario } from './schema';
 import type { Engagement15 } from './warfare-state15';
 import {
   COMBAT_PROFILES,
+  CAMPAIGN_UNITS_PER_SIDE,
   CARD_SHA256,
   createCombat,
   exportCombat,
@@ -12,7 +13,7 @@ import {
 } from './tactical-combat';
 import { sha256Text, overlayFingerprint, sameJSONForm } from './overlay-fingerprint';
 import type { CharacterOverlays35 } from './character-sheets';
-import type { BattleResolver } from './combat';
+import { autoResolve, type BattleResolver } from './combat';
 import { tacticalOfficers15 } from './tactical-officers15';
 import { tacticalFamily, tacticalLayout, tacticalScenes } from './tactical-terrain';
 import { tacticalParticipants15, marchDefenders, hostileFortLevel } from './warfare';
@@ -35,7 +36,7 @@ const fingerprintOf = (value: unknown) =>
     JSON.parse(JSON.stringify(value, (_, v) => (typeof v === 'bigint' ? v.toString() : v))),
   );
 
-function fieldOffer(s: State, sc: Scenario, e: Engagement15, b?: CharacterOverlays35) {
+function fieldOffer(s: State, sc: Scenario, e: Engagement15, b: CharacterOverlays35 | undefined, militaryVersion: 1 | 2) {
   const province = s.provinces.find((p) => p.id === e.provinceId);
   const terrain = sc.provinces.find((p) => p.id === e.provinceId)?.terrain;
   if (!province || !terrain)
@@ -51,8 +52,11 @@ function fieldOffer(s: State, sc: Scenario, e: Engagement15, b?: CharacterOverla
   const sides = lead ? [attackers, defenders] : [defenders, attackers];
   const realmId = (lead ?? guard)!.realmId;
   const armies = sides.flat();
-  if (sides.some((group) => group.reduce((n, a) => n + a.units.length, 0) > 15))
-    return { reason: 'More than fifteen military units on one side.' } as const;
+  const limit = militaryVersion === 1 ? 15 : CAMPAIGN_UNITS_PER_SIDE;
+  const largest = Math.max(...sides.map(group => group.reduce((n, a) => n + a.units.length, 0)));
+  if (largest > limit)
+    return { reason: militaryVersion === 1 ? 'More than fifteen military units on one side.'
+      : `One side has ${largest} military units. Tactical battles support up to ${limit} per side.` } as const;
   const fortLevel = hostileFortLevel(s, province, e.realmId);
   const effects = s.effects.filter((x) => x.provinceId === province.id && x.expiresTurn > s.turn);
   const forts = s.fortifications?.filter((f) => f.provinceId === province.id);
@@ -156,6 +160,7 @@ export function campaignBattleOffer15(
   sc: Scenario,
   e: Engagement15,
   b?: CharacterOverlays35,
+  militaryVersion: 1 | 2 = 2,
 ):
   | { reason: string; encounter?: never }
   | {
@@ -167,7 +172,7 @@ export function campaignBattleOffer15(
       replay: ReturnType<typeof exportCombat>;
     } {
   if (s.courtActions15?.state.military?.tactical?.battleVersion === 8)
-    return fieldOffer(s, sc, e, b);
+    return fieldOffer(s, sc, e, b, militaryVersion);
   const army = s.armies.find((a) => a.id === e.armyId),
     province = s.provinces.find((p) => p.id === e.provinceId);
   if (
@@ -178,7 +183,7 @@ export function campaignBattleOffer15(
     !army.units.length
   )
     return { reason: 'The recorded attacker is no longer present.' } as const;
-  const defenders = marchDefenders(s, sc, e.realmId, province, army.id);
+  const defenders = marchDefenders(s, sc, e.realmId, province, army.id, e.origin);
   if (defenders.length !== 1)
     return { reason: 'This tactical contract requires exactly two field stacks.' } as const;
   const other = defenders[0]!;
@@ -356,6 +361,33 @@ export function checkedCampaignReplay15(
     throw Error('Replay diverges from the saved battle checkpoint.');
   return state;
 }
+/** Choosing Auto on a v8 offer settles the armies shown in that offer together.
+ * The combined attacking roster is only used for scoring. Keep every strategic
+ * army intact for casualties, retreat destinations and occupation. */
+export function autoFieldResolver15(opening: Opening): BattleResolver {
+  const ids = new Set(opening.units.filter(u => u.side !== opening.defenderSide).map(u => u.armyId));
+  return {
+    resolve(request) {
+      const attackers = request.state.armies.filter(a => ids.has(a.id));
+      const attacker = {
+        ...request.attacker,
+        units: attackers.flatMap(a => a.units),
+        characterIds: attackers.flatMap(a => a.characterIds ?? []),
+      };
+      const result = autoResolve.resolve({ ...request, attacker });
+      const remaining = (units: typeof attacker.units, loss: number) => units.map(u => ({
+        id: u.id, strength: u.strength - loss >= 25 ? u.strength - loss : 0,
+      }));
+      const attacking = remaining(attacker.units, result.attackerLoss);
+      return {
+        ...result,
+        attackerWins: result.attackerWins && attacking.some(u => u.strength > 0),
+        perUnit: [...attacking, ...remaining(request.defenders.flatMap(a => a.units), result.defenderLoss)],
+      };
+    },
+  };
+}
+
 /** Advice in the strategic chronicle uses actual opening strength and loss
  * percentages for each coalition. The replay alone determines the victor. */
 export function fieldResolver15(

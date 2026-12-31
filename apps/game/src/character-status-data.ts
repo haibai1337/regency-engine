@@ -139,6 +139,7 @@ export function characterStatusModel(
   return {
     id: original.id,
     deceased: characterDeceased15(state, original.id),
+    purse:own&&state.courtActions15?state.courtActions15.state.characterProgress?.purses?.find(p=>p.characterId===regentId)?.gp??0:undefined,
     progression: own && sheet && overlays ? characterExperience15(state,overlays,original.id) : null,
     index: original.index,
     avatarId: original.avatarId,

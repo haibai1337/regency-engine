@@ -1,13 +1,13 @@
 /** Increment6 eligibility and effects. Executed only by the existing Court order journal. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import { stackSize, STACK_CAPACITY, syncStackCharacters } from './army-stacks';
-import { allied, mayEnter, mayInvade, marchDefenders, refreshOccupations } from './warfare';
+import { allied, defendsAlly15, fieldOpponents15, mayEnter, mayInvade, marchDefenders, refreshOccupations } from './warfare';
 import {
   arriveMilitary15,
   originalProvinceDistance15,
   placeNewUnits15,
-  unitPlacementProblem15,
 } from './military-ordering15';
+import { strategicGrievance15 } from './strategic-actions15';
 import { transportItemSupport15 } from './strategic-items15';
 import { holdingContact15, activeHoldingLevel15 } from './holding-status15';
 import type {
@@ -235,6 +235,36 @@ export function inspectContract15(
   scenario: Scenario,
   route: State['tradeRoutes'][number],
 ) {
+  return inspectEndpoints15(s, scenario, route, id => economicGroup(s, id, 'guild'));
+}
+
+/** One synchronous forecast/collection already owns the exact economic groups.
+ * Index only real, surviving Guild records. Never retain this across a command,
+ * even when a replay edits its holdings in place. */
+export function contractReader15(
+  s: State,
+  scenario: Scenario,
+  groups: ReturnType<typeof economicHoldingGroups15>,
+) {
+  const endpoints = new Map<string, (typeof groups)[number]>();
+  if (s.tradeRoutes.some(r => r.contract15)) {
+    for (const g of groups)
+      if (g.type === 'guild') for (const h of g.records) endpoints.set(h.id, g);
+    for (const h of s.holdings) if (h.destroyed) endpoints.delete(h.id);
+  }
+  const endpoint = (id: string) => {
+    const g = endpoints.get(id);
+    if (!g) throw new Error('Requires a real guild holding; virtual Guilds are not endpoints');
+    return g;
+  };
+  return (route: State['tradeRoutes'][number]) => inspectEndpoints15(s, scenario, route, endpoint);
+}
+function inspectEndpoints15(
+  s: State,
+  scenario: Scenario,
+  route: State['tradeRoutes'][number],
+  endpoint: (id: string) => ReturnType<typeof economicGroup>,
+) {
   const c = route.contract15;
   const no = (reason: string) => ({
     eligible: false,
@@ -244,8 +274,8 @@ export function inspectContract15(
   if (!c) return no('Missing bilateral1.5 contract metadata');
   if (route.status === 'terminated' || route.status === 'destroyed')
     return no('Contract terminated/destroyed');
-  const a = economicGroup(s, route.guildId!, 'guild'),
-    b = economicGroup(s, c.otherGuildId, 'guild');
+  const a = endpoint(route.guildId!),
+    b = endpoint(c.otherGuildId);
   if (a.activeLevel === 0n || b.activeLevel === 0n)
     return no('Positive uncontested Guild endpoints required');
   if (a.realmId !== c.owners[0] || b.realmId !== c.owners[1])
@@ -288,7 +318,7 @@ export function inspectContract15(
           !['terminated', 'destroyed'].includes(r.status ?? '') &&
           [r.guildId, r.contract15.otherGuildId].some((id) => {
             try {
-              return economicGroup(s, id!, 'guild').key === g.key;
+              return endpoint(id!).key === g.key;
             } catch {
               return false;
             }
@@ -742,14 +772,15 @@ export function quoteTradeMagic15(
   } else if (o.unitIds.length && spell.effect !== 'transport')
     throw new Error('This spell has no unit target parameter');
   let units15: { type: string; count: number }[] | undefined;
+  let summonGrievanceRealmId: string | undefined;
   let transport15: NonNullable<Extract<TradeMagicQuote15, { kind: 'cast' }>['transport15']> | undefined;
   if (o.unitCountVersion !== undefined && spell.effect !== 'legion')
     throw new Error('Unit-count versions belong only to Legion of the Dead');
   if (spell.effect === 'legion' || spell.effect === 'summoning') {
-    const problem = unitPlacementProblem15(s, scenario, a.realmId, o.provinceId, (p) =>
-      mayEnter(s, a.realmId, p),
-    );
-    if (problem) throw new Error(problem);
+    // ACTNMENU.CPP:7856-7863,7987-7991. The sovereign can object even if
+    // there is no garrison. Casting requires Source access, never passage.
+    const owner = s.provinces.find((p) => p.id === o.provinceId)!.owner;
+    if (!allied(s, a.realmId, owner)) summonGrievanceRealmId = owner;
     if (spell.effect === 'legion') {
       if (o.summonTypes) throw new Error('Legion of the Dead raises Skeletons only');
       units15 = [{ type: 'pc-unit-26', count: legionSkeletons15(cl, o.unitCountVersion) }];
@@ -813,7 +844,7 @@ export function quoteTradeMagic15(
     if (unwilling) {
       if (
         s.armies.some(
-          (x) => x.units.length && x.provinceId === destination && x.realmId !== owner && !allied(s, owner, x.realmId),
+          (x) => x.units.length && x.provinceId === destination && fieldOpponents15(s, dest, owner, x.realmId),
         )
       )
         throw new Error(
@@ -829,6 +860,7 @@ export function quoteTradeMagic15(
             x.provinceId === destination &&
             x.realmId !== a.realmId &&
             !allied(s, a.realmId, x.realmId) &&
+            !defendsAlly15(s, dest, a.realmId, x.realmId) &&
             !mayInvade(s, a.realmId, x.realmId),
         )
       )
@@ -927,6 +959,7 @@ export function quoteTradeMagic15(
           }
         : {}),
       ...(units15 ? { units15 } : {}),
+      ...(summonGrievanceRealmId ? { summonGrievanceRealmId } : {}),
       ...(transport15 ? { transport15 } : {}),
     },
   };
@@ -1066,6 +1099,21 @@ export function resolveTradeMagic15(
         }),
       );
       ids.push(...created);
+      if (q.summonGrievanceRealmId)
+        strategicGrievance15(s, a.realmId, q.summonGrievanceRealmId);
+      // Finish the entire cast before testing for opposition, including overflow
+      // and multiple Summoning types that joined the same friendly stack.
+      const raised = new Set(created);
+      const stacks = s.armies
+        .filter((army) => army.units.some((u) => raised.has(u.id)))
+        .sort((a, b) => compareIds(a.id, b.id));
+      for (const army of stacks)
+        arriveMilitary15(s, scenario, a.realmId, army, o.provinceId, {
+          from: null,
+          reference: orderId,
+          origin: 'summon',
+        });
+      refreshOccupations(s, scenario);
       const entries = created.map((unitId) => ({
         code: 'unit.summoned',
         data: {
@@ -1081,7 +1129,7 @@ export function resolveTradeMagic15(
         realmId: a.realmId,
         season: s.turn,
         kind: 'summon',
-        armyId: s.armies.find((x) => x.units.some((u) => u.id === created[0]))?.id ?? null,
+        armyId: stacks[0]?.id ?? null,
         from: null,
         to: o.provinceId,
         gold: goldUnits(0n),
@@ -1285,12 +1333,14 @@ export function commerceEntitlements15(s: State, scenario: Scenario, b: Characte
         effectId: e.id!,
       });
   }
+  const groups = economicHoldingGroups15(s.holdings);
+  const inspect = contractReader15(s, scenario, groups);
   for (const route of s.tradeRoutes.filter(
     (r) => r.contract15 && !['terminated', 'destroyed'].includes(r.status ?? ''),
   )) {
     let quote;
     try {
-      quote = inspectContract15(s, scenario, route);
+      quote = inspect(route);
     } catch (e) {
       diagnostics.push(`${route.id}: missing current endpoint`);
       continue;
@@ -1310,7 +1360,7 @@ export function commerceEntitlements15(s: State, scenario: Scenario, b: Characte
       }),
     );
   }
-  for (const g of economicHoldingGroups15(s.holdings).filter(
+  for (const g of groups.filter(
     (g) => g.type === 'source' && g.activeLevel > 4n,
   )) {
     const handler = activeSourceHandler15(s, scenario, b, g.realmId);

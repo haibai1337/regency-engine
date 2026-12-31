@@ -49,8 +49,8 @@ function installRuntime() {
   const group = Resource.IconGroupEntry.fromEntries(res.entries)[0];
   Resource.IconGroupEntry.replaceIconsForResource(res.entries, group.id, group.lang, icons);
   const info = Resource.VersionInfo.fromEntries(res.entries)[0];
-  info.setFileVersion(0, 9, 0, 2);
-  info.setProductVersion(0, 9, 0, 2);
+  info.setFileVersion(0, 9, 0, 3);
+  info.setProductVersion(0, 9, 0, 3);
   for (const language of info.getAvailableLanguages()) info.setStringValues(language, {
     FileDescription: 'Regency Engine', ProductName: 'Regency Engine', ProductVersion: version,
     FileVersion: version, OriginalFilename: 'RegencyEngine.exe', InternalName: 'RegencyEngine',

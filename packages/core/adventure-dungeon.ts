@@ -1,4 +1,4 @@
-import {type AdventureParty, createParty,copyParty,activeHero,animate,issueParty,capture,advanceParty,continueParty,hurt,weaponDamage,partyResult} from './adventure-party';
+import {heroAttack, heroArmor, resistsFire,type AdventureParty, createParty,copyParty,activeHero,animate,issueParty,capture,advanceParty,continueParty,hurt,weaponDamage,partyResult} from './adventure-party';
 import { z } from 'zod';
 import { createPersonalWorld, PERSONAL_RECOVERY, PERSONAL_REACH } from './adventure-encounter';
 import {
@@ -148,16 +148,9 @@ export function createDungeon(
     descriptor.hpPolicy !== hpPolicy
   )
     throw Error('Dungeon replay has different geometry, participant or admission policy.');
-  const hp = hpPolicy === 'hd-first-admission-maximum-v1' ? p.maximumHP : p.currentHP;
-  if (
-    hp === null ||
-    hp <= 0 ||
-    hp > p.maximumHP ||
-    (hpPolicy === 'hd-first-admission-maximum-v1' && p.currentHP !== null)
-  )
-    throw Error(
-      'Dungeon admission requires recorded positive HP or explicit unrecorded initialization.',
-    );
+  const hp=p.maximumHP;
+  if ((hpPolicy==='hd-first-admission-maximum-v1') !== (p.currentHP===null) || (p.currentHP??0)<0)
+    throw Error('Dungeon admission does not match the recorded HP source.');
   const rng = { rng: descriptor.seed };
   const guards = [0, 4].map((thing) => {
     const hp = randomInt(rng, 1, 6);
@@ -217,7 +210,7 @@ export function dungeonMotion(s: DungeonState): AdventureMotion {
     airborne: s.flightTicks > 0 || s.velocity !== 0,
     ticks: DUNGEON_TICKS,
     inputs: DUNGEON_INPUTS,
-    speedMultiplier: s.utility.stridingTicks > 0 ? 1.5 : 1,
+    speedMultiplier: s.team&&activeHero(s).effects.some(e=>e.name==='speed')?2:s.utility.stridingTicks>0||s.team&&activeHero(s).effects.some(e=>['striding','haste'].includes(e.name))?1.5:1,
   };
 }
 export const DUNGEON_ITEMS: Record<number, string> = {
@@ -317,7 +310,7 @@ function finish(s: DungeonState, reason: DungeonState['reason']) {
     reason === 'recovered-regalia'
       ? 'Regalia recovered. Exit Adventure to save the completion and remaining HP.'
       : reason === 'incapacitated'
-        ? 'Incapacitated. Return saves zero HP; entry cannot initialize it again.'
+        ? 'Incapacitated. Return saves zero HP.'
         : 'Expedition ended. Remaining HP is retained on return.';
 }
 export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
@@ -330,7 +323,7 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
   const c = parsed.data,
     n = clone(s),
     tick = s.exploration.tick;
-  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'){
+  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
     const error=issueParty(n,w.exploration,c);
     if(error)return reject(error);
   }
@@ -370,6 +363,7 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
       'Flying for 120 seconds of active time. Hold jump to rise or crouch to descend. Saving preserves the timer.';
   } else if (c.kind === 'fire-ring') {
     if (!activeHero(s).items.includes(5)) return reject('Collect the Ring of Fire Resistance first.');
+    if(!s.fireRing&&activeHero(s).pack.filter(i=>i.slot==='ring').length>=2)return reject('Two rings already worn.');
     n.fireRing = !s.fireRing;
     n.feedback = n.fireRing ? 'Ring of Fire Resistance worn.' : 'Ring removed.';
   } else if (c.kind === 'vertical') n.vertical = c.direction;
@@ -389,14 +383,14 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
       w.exploration.wad.sectors[s.exploration.position.sector]!.floor
     )
       // 1.5x horizontal speed and 2x airtime give the retail-help 3x nominal range.
-      n.velocity = jumpSpeed * (s.utility.stridingTicks > 0 ? 2 : 1);
+      n.velocity = jumpSpeed * (s.utility.stridingTicks > 0 || activeHero(s).effects.some(e=>e.name==='striding'||e.name==='jumping') ? 2 : 1);
     else return reject('Land before jumping again.');
   } else if (c.kind === 'defend') {
     n.defending = true;
     animate(activeHero(n),'D',tick,12);
     n.feedback = 'Defending: +4 AC.';
   } else if (c.kind === 'attack' || c.kind === 'missile') {
-    const g = dungeonTarget(s, w, c.kind === 'missile' ? 900 : PERSONAL_REACH);
+    const g = dungeonTarget(s, w, c.kind === 'missile' ? 900 : activeHero(s).gear.weapon===116?600:PERSONAL_REACH);
     if (!g) return reject('Face a living goblin within reach with a clear line of sight.');
     if (tick < s.nextAttack) return reject('Your attack is recovering.');
     if (c.kind === 'missile' && !s.missiles)
@@ -404,7 +398,7 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
     const target = n.guards.find((a) => a.thing === g.thing)!,
       p = activeHero(s).sheet;
     const roll = c.kind === 'attack' ? randomInt(n, 1, 20) : 20,
-      hit = roll === 20 || (roll !== 1 && roll + p.attack >= w.guard.armorClass);
+      hit = roll === 20 || (roll !== 1 && roll + heroAttack(activeHero(n)) >= w.guard.armorClass);
     const damage = hit
       ? c.kind === 'missile'
         ? randomInt(n, 1, 6) + randomInt(n, 1, 6)
@@ -415,6 +409,7 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
     n.nextAttack = tick + PERSONAL_RECOVERY;
     n.defending = false;
     if (!target.hp) {
+      activeHero(n).kills.push(target.thing);
       target.action = 'expire';
       target.actionTick = tick;
     }
@@ -479,7 +474,10 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
         ) < 24,
     )
   )
+  {
     s.exploration.position = before;
+    s.exploration.mapped = prior.exploration.mapped;
+  }
   advanceParty(s,w.exploration,prior.exploration.position);
   for (const g of s.guards) {
     if (g.action === 'expire' && tick - g.actionTick >= 20) g.action = 'dead';
@@ -500,8 +498,8 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
         hit =
           roll === 20 ||
           (roll !== 1 &&
-            roll + w.guard.attack >= member.sheet.armorClass + (member.defending ? 4 : 0));
-      const damage = hit ? randomInt(s, 1, 6) + 1 : 0;
+            roll + w.guard.attack >= heroArmor(member,w.exploration) + (member.defending ? 4 : 0));
+      const damage = hit&&!member.effects.some(e=>e.name==='invulnerable') ? randomInt(s, 1, 6) + 1 : 0;
       if(member===activeHero(s))s.hp = Math.max(0, s.hp - damage);
       else hurt(member,damage,tick);
       g.nextAttack = tick + PERSONAL_RECOVERY;
@@ -514,7 +512,7 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
   if (
     ground.special === 62 &&
     s.exploration.position.floor <= ground.floor + 1 &&
-    !s.fireRing &&
+    !resistsFire(activeHero(s)) &&
     tick % 20 === 0
   ) {
     s.hp = Math.max(0, s.hp - 1);

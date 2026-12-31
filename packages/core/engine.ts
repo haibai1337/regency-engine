@@ -203,6 +203,7 @@ export function createCampaign(
 
 export interface Birthright15NewGameOptions {
   allowLandedVassalIncorporation?: boolean;
+  expireIdleWars?: boolean;
   allowProvinceBids?: boolean;
   seed?: number;
   ruleset?: RulesetId;
@@ -238,7 +239,10 @@ export function createBirthright15Foundation(
   );
   const state: Birthright15Campaign = {
     ...original,
+    ...(scenario.id === 'anuire-template' ? { seawardInvitation15: 'seaward-letter-first-action-v1' as const } : {}),
     allowLandedVassalIncorporation: options.allowLandedVassalIncorporation ?? false,
+    ...(original.ruleset === 'ENHANCED' && options.expireIdleWars
+      ? { expireIdleWarsFrom: original.turn } : {}),
     domainRules: birthright15DomainRulesSchema.parse({
       id: 'birthright-1.5',
       version: '1.1',

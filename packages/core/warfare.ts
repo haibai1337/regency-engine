@@ -8,6 +8,7 @@ import { compareIds } from './order';
 import { randomInt } from './random';
 import { RULESETS } from './rules';
 import { movementCost } from './military';
+import { charterBetween } from './maritime';
 import { stackSize, syncStackCharacters } from './army-stacks';
 
 // RULES.TXT §§113/150/155/129; source trace in docs/original/RULES_EVIDENCE.md, compatibility limits in docs/systems/GAMEPLAY_SYSTEMS.md.
@@ -28,6 +29,20 @@ export const allied = (state: StoredCampaign, a: string, b: string) =>
   ['pact', 'alliance', 'vassal'].includes(
     relation<StoredCampaign['treaties'][number]>(state, a, b)?.kind ?? '',
   );
+const militaryAlly = (state: StoredCampaign, a: string, b: string) =>
+  ['alliance', 'vassal'].includes(relation<StoredCampaign['treaties'][number]>(state, a, b)?.kind ?? '');
+
+/** A local guarantee of the sovereign takes precedence over passage with
+ * the invader. Shared full allies stay out. This grants no invasion rights. */
+export function defendsAlly15(state: StoredCampaign, p: Province, attacker: string, defender: string) {
+  return state.domainRules?.id === 'birthright-1.5' && provinceController(p) === p.owner &&
+    attacker !== defender && attacker !== p.owner && defender !== p.owner &&
+    militaryAlly(state, defender, p.owner) && !allied(state, attacker, p.owner) &&
+    !militaryAlly(state, attacker, defender);
+}
+export function fieldOpponents15(state: StoredCampaign, p: Province, a: string, b: string) {
+  return !allied(state, a, b) || defendsAlly15(state, p, a, b) || defendsAlly15(state, p, b, a);
+}
 export function mayInvade(state: StoredCampaign, actor: string, target: string) {
   if (
     actor !== target &&
@@ -55,6 +70,12 @@ export function hostileFortLevel(state: StoredCampaign, p: Province, actor: stri
       .filter((f) => f.provinceId === p.id && f.level > 0 && !allied(state, actor, f.realmId))
       .map((f) => f.level),
   );
+}
+// The province summary only counts the sovereign's castles. BRCS ch. 6
+// requires every province fortification to fall, regardless of its owner.
+export function hasStandingFortification(state: StoredCampaign, p: Province) {
+  if (!state.fortifications) return p.fort > 0;
+  return state.fortifications.some((f) => f.provinceId === p.id && f.level > 0);
 }
 export function investitureGarrison(state: StoredCampaign, p: Province) {
   return Math.max(
@@ -103,7 +124,10 @@ export function investitureProblem(
   if (state.armies.some((a) => a.units.length && a.provinceId === p.id && !allied(state, actor, a.realmId),
     ))
     return 'Enemy troops remain in the province.';
-  if (unitsHere(state, p.id, actor) < hostileFortLevel(state, p, actor))
+  if (state.domainRules?.id === 'birthright-1.5') {
+    if (hasStandingFortification(state, p))
+      return 'Reduce every castle and wizard tower to level 0.';
+  } else if (unitsHere(state, p.id, actor) < hostileFortLevel(state, p, actor))
     return 'Neutralize each hostile castle or wizard tower with at least as many units as its level.';
   if (p.contested) return 'Military control is contested.';
   if (unitsHere(state, p.id, actor) < investitureGarrison(state, p))
@@ -128,7 +152,9 @@ function byProvince<T extends { provinceId: string }>(records: T[]) {
   }
   return grouped;
 }
-export function refreshOccupations(state: StoredCampaign, scenario: Scenario, syncForts = false) {
+export function refreshOccupations(
+  state: StoredCampaign, scenario: Scenario, syncForts = false, settleField = false,
+) {
   const occupation = scenario.policy?.conquest === 'occupation';
   if (!occupation && !(syncForts && state.fortifications)) return;
   // Armies and forts do not change during this pass. Keep the existing selectors
@@ -142,6 +168,19 @@ export function refreshOccupations(state: StoredCampaign, scenario: Scenario, sy
       if (syncForts) p.fort = fortLevel(local, p);
     }
     if (!occupation) continue;
+    if (settleField) {
+      // Only after the last battle. Passage can lapse beneath an army even
+      // on undefended ground. Keep a surviving occupier and paid Occupy Own.
+      const troops = (armies.get(p.id) ?? []).filter(a => a.units.length);
+      if (p.occupiedBy && p.occupiedBy !== p.owner && allied(state, p.occupiedBy, p.owner))
+        occupyOrLiberate(state, p, p.occupiedBy, p.occupiedBy);
+      const controller = provinceController(p);
+      if (!troops.some(a => a.realmId === controller)) {
+        const visitor = troops.filter(a => !allied(state, a.realmId, p.owner))
+          .sort((a, b) => compareIds(a.id, b.id))[0];
+        if (visitor) occupyOrLiberate(state, p, visitor.realmId, controller);
+      }
+    }
     if (p.occupiedBy) {
       const occupier = p.occupiedBy;
       local.armies = armies.get(p.id) ?? [];
@@ -183,6 +222,8 @@ export function matureOccupations(state: StoredCampaign, scenario: Scenario) {
       p.occupationInterruptedTurn !== state.turn &&
       unitsHere(state, p.id, p.occupiedBy) >= investitureGarrison(state, p)
     ) {
+      // This records the garrison's uninterrupted occupation. A siege can
+      // mature that requirement while the fort still blocks the ceremony.
       if (p.investitureReadyTurn == null) {
         p.investitureReadyTurn = state.turn + 1;
         record(state, 'occupation.prepared', p.occupiedBy, { province: p.id });
@@ -243,7 +284,12 @@ function retreat(
     const province = state.provinces.find((p) => p.id === id)!;
     return provinceController(province) === army.realmId ? 1 : 2;
   };
-  const target = [...(scenario.provinces.find((p) => p.id === from)?.adjacent ?? [])]
+  // A defeated landing party can return on its own charter. Defenders do
+  // not receive free transport to unrelated overseas ports.
+  const exits = [...(scenario.provinces.find((p) => p.id === from)?.adjacent ?? [])];
+  if (preferred && army.charteredTurn === state.turn && charterBetween(scenario,from,preferred))
+    exits.push(preferred);
+  const target = exits
     .sort((a, b) => priority(a) - priority(b) || compareIds(a, b))
     .map((id) => state.provinces.find((p) => p.id === id)!)
     .find(
@@ -283,6 +329,7 @@ export function marchDefenders(
   actor: string,
   p: Province,
   excludeArmyId?: string,
+  origin?: Engagement15['origin'],
 ) {
   const originalRules = scenario.policy?.conquest === 'occupation';
   return state.armies.filter(
@@ -291,10 +338,14 @@ export function marchDefenders(
       a.units.length > 0 &&
       a.provinceId === p.id &&
       a.realmId !== actor &&
-      (mayInvade(state, actor, a.realmId) ||
-        (originalRules &&
-          !allied(state, actor, a.realmId) &&
-          (p.owner === actor || p.occupiedBy === a.realmId))),
+      // Stationary forces, including summons, need mutual passage to coexist.
+      // This test grants no right to enter a province (GAMEMAP.CPP:8553-8573).
+      (origin === 'summon' || origin === 'stationary'
+        ? fieldOpponents15(state, p, actor, a.realmId)
+        : mayInvade(state, actor, a.realmId) || defendsAlly15(state, p, actor, a.realmId) ||
+          (originalRules &&
+            !allied(state, actor, a.realmId) &&
+            (p.owner === actor || p.occupiedBy === a.realmId))),
   );
 }
 
@@ -306,8 +357,8 @@ function arrivalsHere(state: StoredCampaign, e: Engagement15) {
 }
 
 /** V8 only. Use actual current stacks for both the offer and its commitment.
- * Full allies and vassals join a war they are party to. Passage alone and
- * shared enemies without an alliance do not authorize a new coalition. */
+ * Local defenders protect their sovereign ally. Offensive support still
+ * requires a full military tie and participation in the war. */
 export function tacticalParticipants15(state: StoredCampaign, scenario: Scenario, e: Engagement15) {
   const lead = state.armies.find((a) => a.id === e.armyId);
   const p = state.provinces.find((p) => p.id === e.provinceId);
@@ -317,15 +368,15 @@ export function tacticalParticipants15(state: StoredCampaign, scenario: Scenario
   const actor = lead.realmId;
   const pending = arrivalsHere(state, e);
   const byId = (a: Army, b: Army) => compareIds(a.id, b.id);
-  const full = (a: string, b: string) =>
-    ['alliance', 'vassal'].includes(relation<StoredCampaign['treaties'][number]>(state, a, b)?.kind ?? '');
+  const full = (a: string, b: string) => militaryAlly(state, a, b);
   const hostile = (a: string, b: string) => mayInvade(state, a, b) || mayInvade(state, b, a);
   // A sovereign can meet a pending invasion without a reciprocal declaration.
   // Do not turn another neutral visitor into a defender on that basis.
-  const direct = marchDefenders(state, scenario, actor, p, lead.id).filter((a) =>
-    !allied(state, actor, a.realmId) &&
-    (hostile(actor, a.realmId) || p.occupiedBy === a.realmId ||
-      pending.some((arrival) => arrival.armyId === a.id && arrival.realmId === a.realmId)));
+  const direct = marchDefenders(state, scenario, actor, p, lead.id, e.origin).filter((a) =>
+    e.origin === 'summon' || e.origin === 'stationary' || defendsAlly15(state, p, actor, a.realmId) ||
+    (!allied(state, actor, a.realmId) &&
+      (hostile(actor, a.realmId) || p.occupiedBy === a.realmId ||
+        pending.some((arrival) => arrival.armyId === a.id && arrival.realmId === a.realmId))));
   const defenders = new Set(direct.map((a) => a.realmId));
   const opponents = [...defenders];
   const present = state.armies.filter((a) =>
@@ -365,6 +416,7 @@ type MarchArgs = [
   state: StoredCampaign, scenario: Scenario, actor: string, army: Army, p: Province, battle: BattleResolver,
 ];
 type TacticalArrival = { from: string | null; tactical: Engagement15 };
+type Arrival = { from: string | null; origin?: Engagement15['origin']; tactical?: Engagement15 };
 
 /** Apply an already replay-verified per-unit projection. The Court owns the
  * engagement journal and officer consequences, including trapped deployments. */
@@ -449,7 +501,7 @@ function resolveTacticalMarch(
 /** `arrival` resolves a stack already standing in `p` at the recorded end-of-round boundary;
  * its recorded origin (or null for magical arrival) governs withdrawal exactly as a march. */
 export function resolveMarch(...args: [...MarchArgs, arrival: TacticalArrival]): ReadonlyMap<string, string | null>;
-export function resolveMarch(...args: [...MarchArgs, arrival?: { from: string | null; tactical?: Engagement15 }]): ReadonlyMap<string, string | null> | undefined;
+export function resolveMarch(...args: [...MarchArgs, arrival?: Arrival]): ReadonlyMap<string, string | null> | undefined;
 export function resolveMarch(
   state: StoredCampaign,
   scenario: Scenario,
@@ -457,7 +509,7 @@ export function resolveMarch(
   army: Army,
   p: Province,
   battle: BattleResolver,
-  arrival?: { from: string | null; tactical?: Engagement15 },
+  arrival?: Arrival,
 ) {
   if (arrival?.tactical)
     return resolveTacticalMarch(state, scenario, actor, army, p, battle, {
@@ -466,8 +518,9 @@ export function resolveMarch(
   const originalRules = scenario.policy?.conquest === 'occupation';
   const from = arrival ? (arrival.from ?? p.id) : army.provinceId;
   const oldController = provinceController(p);
-  army.moved = true;
-  const defenders = marchDefenders(state, scenario, actor, p, army.id);
+  const stationary = arrival?.origin === 'stationary';
+  if (arrival?.origin !== 'summon' && !stationary) army.moved = true;
+  const defenders = marchDefenders(state, scenario, actor, p, army.id, arrival?.origin);
   // A castle by itself does not create a field army. It contests/suffers siege separately.
   const fight =
     defenders.length > 0 ||
@@ -543,7 +596,7 @@ export function resolveMarch(
       attackerLoss: result.attackerLoss,
       defenderLoss: result.defenderLoss,
     });
-  } else {
+  } else if (arrival?.origin !== 'summon' && !stationary) {
     army.provinceId = p.id;
     record(state, 'army.moved', actor, { province: p.id });
   }

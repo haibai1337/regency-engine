@@ -1,7 +1,7 @@
 import {
   economicHoldingGroups15, holdingContact15, previewDevelopmentOrder15, quotePolitics15, legalCourtSeat15, formatGold, regencyPoints,
   type Birthright15Campaign, type Scenario, type CharacterOverlays35,
-  type RegencyAuthorization15, type DevelopmentOrder15,
+  type RegencyAuthorization15, type DevelopmentOrder15, type CourtProjection15,
 } from '../../../packages/core';
 
 export const isDevelopmentScreen15 = (kind: string) =>
@@ -9,9 +9,11 @@ export const isDevelopmentScreen15 = (kind: string) =>
 export type DevelopmentInput15 = {
   provinceId: string; holdingId: string; targetHoldingId: string;
   holdingType: 'law' | 'guild' | 'temple' | 'source'; targets: string[]; bid: string;
+  opportunity?: 'standard' | 'court';
 };
 /** Presentation conversion only. Costs, eligibility and resolution stay in Court. */
 export function developmentOrder15(kind: string, d: DevelopmentInput15): DevelopmentOrder15 {
+  if (kind === 'build-palace') return { kind, provinceId: d.provinceId, opportunity: d.opportunity ?? 'standard' };
   if (!/^\d+$/.test(d.bid)) throw Error('Regency influence must be a whole nonnegative number.');
   const bid = regencyPoints(BigInt(d.bid));
   switch (kind) {
@@ -57,10 +59,31 @@ export function contestChoices15(s: Birthright15Campaign, realm: string, restore
   return targets;
 }
 
+export function palaceAt15(s: Birthright15Campaign, realm: string, provinceId: string) {
+  return s.courtActions15?.state.palaces.find(p => p.realmId === realm && p.provinceId === provinceId);
+}
+
+export function palaceStatus15(p: CourtProjection15['palaces'][number]) {
+  if (!p.level) return 'Building level 1';
+  return `Level ${p.level}` + (p.builds.some(b => !b.completed) ? ` · Upgrading to level ${p.level + 1}` : '');
+}
+
+/** Older completed builds can age out of the journal. Count back from the live level. */
+export function palaceOrderLevel15(s: Birthright15Campaign, orderId: string) {
+  for (const palace of s.courtActions15!.state.palaces) {
+    const index = palace.builds.findIndex(b => b.orderId === orderId);
+    if (index >= 0) return palace.level + 1 - palace.builds.slice(index).filter(b => b.completed).length;
+  }
+}
+
+/** Building and upgrading share the same paid order and site restrictions. */
 export function palaceSites15(s: Birthright15Campaign, realm: string) {
-  return s.provinces.filter(p => p.owner === realm && legalCourtSeat15(s, realm, p.id) &&
-    !s.courtActions15!.state.palaces.some(a => a.realmId === realm && a.provinceId === p.id &&
-      a.builds.some(build => !build.completed)));
+  return s.provinces.flatMap(p => {
+    if (p.owner !== realm || !legalCourtSeat15(s, realm, p.id)) return [];
+    const local = s.courtActions15!.state.palaces.filter(a => a.realmId === realm && a.provinceId === p.id);
+    if (local.some(a => a.builds.some(b => !b.completed))) return [];
+    return [{ id: p.id, palaceLevel: local[0]?.level ?? 0 }];
+  });
 }
 
 // Use the political quote independently of funds and action slots. Changing the direction
@@ -90,14 +113,18 @@ export function courtOptions15(s: Birthright15Campaign, sc: Scenario, b: Charact
     }
     return {name, hint, cost: '', reason};
   };
-  const site = palaceSites15(s, a.realmId)[0];
+  const sites = palaceSites15(s, a.realmId);
+  const site = sites.find(p => !p.palaceLevel);
+  const upgrade = sites.find(p => p.palaceLevel > 0);
   const raise = taxTargets15(s, sc, b, a, 'raise')[0];
   const tax = raise ?? taxTargets15(s, sc, b, a, 'lower')[0];
   return [
     option('Improve Court', 'Raise the Court one level', {kind: 'increase-court', opportunity: 'court'},
       used('increase-court') ? 'Already improved this season' : 'Needs a funded Court with a legal seat and spare capacity'),
-    option('Build Palace', 'Start a palace level to increase Court capacity',
-      site && {kind: 'build-palace', opportunity: 'court', provinceId: site.id}, 'No eligible owned building site'),
+    ...(!upgrade || site ? [option('Build Palace', 'Start a palace to increase Court capacity',
+      site && {kind: 'build-palace', opportunity: 'court', provinceId: site.id}, 'No eligible owned building site')] : []),
+    ...(upgrade ? [option('Upgrade Palace', 'Add one level to an existing palace',
+      {kind: 'build-palace', opportunity: 'court', provinceId: upgrade.id}, 'No eligible palace')] : []),
     option('Tax Decree', 'Raise or lower taxes in one or more provinces',
       tax && {kind: 'tax-decree', direction: raise ? 'raise' : 'lower', opportunity: 'court', provinceIds: [tax.id]},
       used('tax-decree') ? 'Already issued this season' : 'No eligible owned province'),

@@ -1,3 +1,9 @@
+import { STRATEGIC_ITEMS15 } from '../../../packages/core/strategic-items15';
+import { AdventureMap } from './AdventureMap';
+import { SeawardOverlay,SeaJournal } from './SeawardOverlay';
+import { harbourLocation } from '../../../packages/core/seaward-world';
+import { armNames,harbourGuide } from '../../../packages/core/seaward';
+import { levels, playableSites as expeditions, isExpedition, type Expedition } from '../../../packages/core/adventure-expeditions';
 import {PartyBar,PartyPack,equipmentName,career} from './AdventureParty';
 import type { AdventureRunSession15 } from '../../../packages/core/adventure-campaign-state15';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -19,10 +25,10 @@ type Metrics = ReturnType<AdventureView['metrics']>;
 function expeditionGuide(sector:number, taken:number[], lift:boolean) {
   if (sector >= CAVE.sector) return ['Caves beneath Malentor’s Tower', taken.includes(44)
     ? 'You have the Hammer. Complete adventure while alive, or explore the caves at your own risk.'
-    : 'There is no passage back to the tower. You can withdraw to the campaign without completing the quest.'];
+    : 'The west stair returns to the tower. Going east closes the bars behind you.'];
   if ([2,9,50,51,52,53,62].includes(sector)) return ['The cave passage', taken.includes(44)
-    ? 'The passage east leads to the caves. There is no way back. You can still complete the quest from there.'
-    : 'The caves are one-way. To find the Hammer, go back up the stairs to the passage into the round room.'];
+    ? 'The cave bars close beyond the landing. You can still complete the quest from there.'
+    : 'Going east beyond the landing traps you in the caves. Find the Hammer in the tower first.'];
   if (taken.includes(44)) return ['Hammer of Thunder', 'Choose Complete adventure from anywhere while you are alive. Retreat forfeits the quest.'];
   if ([158,159,160,271].includes(sector)) return ['The vault', 'The switch on the south wall lifts the enclosure. Face the Hammer at close range and press ' + keys.use + '.'];
   if ([155,156,157,297].includes(sector)) return ['The low passage','Follow the low corridor east into the vault. The southern switch raises the stone enclosure.'];
@@ -77,7 +83,7 @@ export default function AdventureReview({
 }: {
   onClose: () => void;
   participant?: AdventureParticipant;
-  scene?: 'TUTOR' | 'DOOM_MW' | 'NOWEL_KW';
+  scene?: 'TUTOR' | 'DOOM_MW' | 'NOWEL_KW' | 'SEAWARD' | Expedition;
   visit?: { pending: AdventureRunSession15; busy: boolean; enter: () => Promise<boolean>; save: (replay: unknown) => Promise<boolean>; end: (replay?: unknown) => Promise<boolean>; cancel: () => Promise<boolean>; registerClose: (fn: (() => Promise<void>) | undefined) => void };
   health?: {
     pending?: AdventureHealthSession15;
@@ -88,12 +94,13 @@ export default function AdventureReview({
     commit: (replay: unknown, result: unknown) => Promise<boolean>;
   };
 }) {
-  const palace = scene === 'NOWEL_KW', malentor = scene === 'DOOM_MW', title = palace ? 'Rose Palace' : malentor ? 'Malentor’s Tower' : 'Ruidewash Keep';
+  const site=scene==='SEAWARD'||isExpedition(scene)?expeditions[scene]:undefined;
+  const palace = scene === 'NOWEL_KW', malentor = scene === 'DOOM_MW', title = site ? site.title : palace ? 'Rose Palace' : malentor ? 'Malentor’s Tower' : 'Ruidewash Keep';
   const tutorial = visit?.pending.version === 4;
   const admittedFingerprint = visit?.pending.participant.fingerprint;
   const admitted = useMemo(() => visit?.pending.participant,
     [admittedFingerprint]);
-  const admissionHPPolicy = visit?.pending.hpPolicy, initializes = admissionHPPolicy === 'hd-first-admission-maximum-v1';
+  const admissionHPPolicy = visit?.pending.hpPolicy;
   const host = useRef<HTMLDivElement>(null),
     view = useRef<AdventureView | null>(null),
     file = useRef<HTMLInputElement>(null);
@@ -184,20 +191,37 @@ export default function AdventureReview({
   const state = metrics?.state,
     dialog = metrics?.dialogs.find((d) => d.id === state?.dialog),
     personal = metrics?.personal, dungeon = metrics?.dungeon;
-  const quest = state?.tower;
-  const activeScene = malentor && quest && state && state.position.sector >= CAVE.sector ? 'DOOM2MW' : scene;
+  const quest = state?.tower, harbour=state?.seaward;
+  const port=state&&harbour?harbourLocation(state.position):'Seaward';
+  const guidance=harbour && state ? harbourGuide(harbour,state.position) : undefined;
+  const stamped=useRef(false);
+  async function saveCrossing(){
+    if(!visit||!view.current)return;
+    setVisitSaving(true);setError('');
+    try{
+      if(!await visit.save(view.current.replay()))setError('The crossing could not be saved. Please retry.');
+    }catch(e){setError(String(e))}finally{setVisitSaving(false)}
+  }
+  useLayoutEffect(()=>{
+    if(!harbour?.result||metrics?.reading?.id!=='bolt'||stamped.current||!entered||visitBusy)return;
+    stamped.current=true;
+    void saveCrossing();
+  },[harbour?.result,metrics?.reading,entered,visitBusy]);
+  const level=levels[scene];
+  const rescue=site && 'rescue' in site;
+  const activeScene = level && state && state.position.sector>=level.sector ? level.second : malentor && quest && state && state.position.sector >= CAVE.sector ? 'DOOM2MW' : scene;
   const recovered = entered && visitReady && state?.phase === 'exploring' && (
     tutorial ? dungeon?.objective && dungeon.hp > 0 && dungeon.phase === 'exploring'
-      : quest && quest.hp > 0 && quest.taken.includes(palace ? PALACE_QUEST.thing : 44)
+      : harbour ? !!harbour.result && !!quest?.hp : quest && quest.hp > 0 && quest.taken.includes(site ? site.quest.thing : palace ? PALACE_QUEST.thing : 44)
   );
   const [continued, setContinued] = useState(false);
   const prompt = useRef<HTMLDialogElement>(null), relic = useRef<HTMLCanvasElement>(null);
-  const showRecovery = !!recovered && !continued;
+  const showRecovery = !!recovered && !continued && !metrics?.reading;
   useLayoutEffect(() => {
     const panel = prompt.current, instance = view.current;
     if (!showRecovery || !panel || !instance) return;
     instance.setPaused(true);
-    const art = instance.questItemArt(), canvas = relic.current;
+    const art = harbour?undefined:instance.questItemArt(), canvas = relic.current;
     if (canvas && art) {
       canvas.width = art.width;
       canvas.height = art.height;
@@ -227,7 +251,7 @@ export default function AdventureReview({
     } catch (e) { setError(String(e)); }
     finally { setVisitSaving(false); }
   };
-  const tower = palace && state && quest ? palaceGuide(state.position, quest.taken, quest.doors[465]!.goal > 256)
+  const tower = guidance ? [port,guidance.next] : site ? [site.quest.name,recovered ? 'You can finish from any room.' : site.guide] : palace && state && quest ? palaceGuide(state.position, quest.taken, quest.doors[465]!.goal > 256)
     : malentor && state ? (quest && expeditionGuide(state.position.sector,quest.taken,quest.liftStart!==null)) ??
     towerGuide(state.position.sector, metrics.pairedDoors) : undefined;
   const download = () => {
@@ -269,10 +293,17 @@ export default function AdventureReview({
   };
   const canAct = entered && !visitBusy && !metrics?.paused && state?.phase === 'exploring';
   const party=metrics?.party,hero=party?.members[party.active]?.sheet??admitted;
+  const actor=party?.members[party.active];
+  const inventorySize=(actor?.pack.length??0)+(quest ? metrics?.towerItems?.inventory.reduce((n,i)=>n+i.quantity,0)??0 : dungeon?.inventory.length ?? 0);
   const defending = quest?.defending || dungeon?.defending;
   return (
     <main
       className={'battlefield-review adventure-review'+(visit?' adv-play':'')}
+      onLoadCapture={scene==='SEAWARD' ? e=>{
+        const image=e.target;
+        if(image instanceof HTMLImageElement && image.matches('.adv-face[data-character-id]'))
+          view.current?.seawardPortrait(image);
+      }:undefined}
       aria-label={visit ? `${title} expedition` : `${title} Adventure reconstruction`}
     >
       <header className="bf-header">
@@ -282,7 +313,7 @@ export default function AdventureReview({
           <h1>{title}</h1>
         </div>
         <div className="bf-source">
-          <b>{tutorial ? 'Ruidewash tutorial' : visit ? palace ? 'Palace expedition' : 'Tower expedition' : participant ? 'The keep entrance' : 'Exploration only · no combat'}</b>
+          <b>{tutorial ? 'Ruidewash tutorial' : visit ? site ? site.title+' expedition' : palace ? 'Palace expedition' : 'Tower expedition' : participant ? 'The keep entrance' : 'Exploration only · no combat'}</b>
           <span>
             {visit ? entered ? 'Campaign paused · Action spent' : 'Entry costs one full action' : participant ? 'First guard encounter' : 'Entrance inspection'}
           </span>
@@ -290,14 +321,14 @@ export default function AdventureReview({
         <button disabled={health?.busy || visit?.busy || visitSaving} onClick={close}>{visit ? 'Save and close' : healthMode ? 'Return without applying HP' : adventureTest ? 'Back to Adventures' : 'Return to campaign'}</button>
       </header>
       <nav className="bf-toolbar" aria-label="Adventure controls">
-        {(tutorial || quest) && <button aria-pressed={inventoryOpen} onClick={() => showInventory(!inventoryOpen)}>Inventory ({quest ? metrics?.towerItems?.inventory.reduce((n,i)=>n+i.quantity,0)??0 : dungeon?.inventory.length ?? 0})</button>}
+        {(tutorial || quest) && <button aria-pressed={inventoryOpen} onClick={() => showInventory(!inventoryOpen)}>Inventory ({inventorySize})</button>}
         <button
           disabled={!metrics?.ready || (!!visit && (!entered || visitBusy)) || (healthMode && (!healthReady || health?.busy))}
           onClick={() => view.current?.setPaused(!metrics?.paused)}
         >
           {metrics?.paused ? 'Resume exploration' : 'Pause exploration'}
         </button>
-        {((!malentor && !palace) || quest) && <button disabled={!state || state.phase === 'ended' || (!!visit && (!entered || visitBusy || metrics?.paused)) || (healthMode && (!healthReady || health?.busy))} onClick={interact}>
+        {((!site && !malentor && !palace) || quest) && <button disabled={!state || state.phase === 'ended' || (!!visit && (!entered || visitBusy || metrics?.paused)) || (healthMode && (!healthReady || health?.busy))} onClick={interact}>
           {metrics?.pickup ? 'Pick up' : quest || tutorial ? 'Use / fight' : 'Use door'} ({keys.use})
         </button>}
         {!healthMode && !visit && <button
@@ -343,7 +374,8 @@ export default function AdventureReview({
           <button disabled={!canAct} onClick={()=>action({kind:'retreat'})}>Retreat ({keys.retreat})</button>
           <button disabled={!canAct} aria-pressed={!!defending} onClick={() => action({kind:'defend'})}>Defend ({keys.defend})</button>
         </>}
-        {quest && <>
+        {!!quest?.flightTicks && <span>Flying · {Math.ceil(quest.flightTicks/20)}s · Space ↑ C ↓</span>}
+        {quest && !quest.flightTicks && <>
           <button disabled={!canAct} onClick={() => action({kind:'jump'})}>Jump ({keys.jump})</button>
           <button disabled={!canAct} aria-pressed={quest.crouching}
             onClick={() => action({kind:'crouch',held:!quest.crouching})}>Crouch ({keys.crouch})</button>
@@ -410,12 +442,22 @@ export default function AdventureReview({
       <div className="bf-workspace">
         <section className="bf-scene" aria-label={`${title} ${metrics?.cameraMode ?? 'first-person'} scene`}>
           <div ref={host} className="bf-canvas" />
+          {entered&&harbour&&metrics&&view.current&&state?.phase==='exploring'&&<SeawardOverlay metrics={metrics} view={view.current} busy={visitBusy} retry={()=>void saveCrossing()} error={error}/>}
           {visit && metrics?.ready && <nav className="adv-camera-controls" aria-label="Camera controls">
+            {harbour && metrics.harbourHD && <button className="sea-quality"
+              aria-label="Seaward HD" aria-pressed={metrics.harbourHD.enabled}
+              title={metrics.harbourHD.enabled ? 'Switch to Standard' : 'Switch to HD'}
+              onClick={() => view.current?.setSeawardHD(!metrics.harbourHD?.enabled)}>
+              <span>Standard</span> / <span>HD</span>
+            </button>}
             <button disabled={!metrics.cameraOrbit.available} aria-pressed={metrics.cameraMode === 'third-person'}
               onClick={() => { view.current?.setCameraMode(metrics.cameraMode === 'third-person' ? 'first-person' : 'third-person'); host.current?.querySelector('canvas')?.focus(); }}>
               {metrics.cameraMode === 'third-person' ? 'First-person' : 'Third-person'} ({keys.camera})
             </button>
             {metrics.cameraMode === 'third-person' && <button onClick={() => { view.current?.recenterCamera(); host.current?.querySelector('canvas')?.focus(); }}>Centre camera ({keys.centre})</button>}
+            {entered && state?.phase==='exploring' && view.current?.mapWorld &&
+              <AdventureMap view={view.current} world={view.current.mapWorld} state={state} party={party} guards={dungeon?.guards}
+                paused={metrics.paused} disabled={showRecovery || visitBusy || !!metrics.reading} title={harbour?port:activeScene==='DOOM2MW' ? 'Caves beneath Malentor’s Tower' : level ? title + (activeScene===level.second?' · II':' · I') : title}/>}
           </nav>}
           {participant && !hpStart && (
             <div
@@ -470,7 +512,7 @@ export default function AdventureReview({
               <button onClick={close}>Return to campaign</button>
             </div>
           )}
-          {metrics?.cameraMode !== 'third-person' && <span className="adv-crosshair" aria-hidden="true">
+          {metrics?.cameraMode !== 'third-person' && !metrics?.reading && <span className="adv-crosshair" aria-hidden="true">
             +
           </span>}
           <div className="bf-scene-caption">
@@ -479,7 +521,7 @@ export default function AdventureReview({
                 ? 'Exploration stopped'
                 : malentor && quest && state?.position.sector === 62 ? quest.caveEntryArmed
                   ? 'Walk forward to enter the caves · Step back to cancel'
-                  : 'One-way passage · ' + keys.use + ' to unlock the way to the caves'
+                  : 'Cave entrance · ' + keys.use + ' to unlock the way to the caves'
                 : canAct && metrics?.pickup ? keys.use + ' · Pick up ' + metrics.pickup.name
                 : canAct && metrics?.target?.hint && !metrics.melee ? keys.use + ' · ' + metrics.target.hint
                 : tower ? tower[0] + (quest && state ? ' · Facing ' + ['E','NE','N','NW','W','SW','S','SE'][Math.round(state.position.yaw/450)%8] : '')
@@ -501,17 +543,19 @@ export default function AdventureReview({
           {!inventoryOpen&&metrics?.melee&&<strong className="adv-enemy">{metrics.melee.name} · {metrics.melee.hp}/{metrics.melee.max} HP</strong>}
           {tutorial && <nav className="adv-sidebar-tabs" aria-label="Ruidewash panels">
             <button aria-pressed={!inventoryOpen} onClick={() => showInventory(false)}>Expedition</button>
-            <button aria-pressed={inventoryOpen} onClick={() => showInventory(true)}>Inventory ({dungeon?.inventory.length ?? 0})</button>
+            <button aria-pressed={inventoryOpen} onClick={() => showInventory(true)}>Inventory ({inventorySize})</button>
           </nav>}
-          {quest && inventoryOpen ? <section className="adv-inventory" aria-label={palace ? 'Rose Palace inventory' : 'Malentor inventory'}>
+          {quest && inventoryOpen ? <section className="adv-inventory" aria-label={site ? site.title+' inventory' : palace ? 'Rose Palace inventory' : 'Malentor inventory'}>
             <h2>Expedition inventory</h2>
             <p>{hero?.name} · HP <b>{quest.hp}/{hero?.maximumHP}</b></p>
             <p className="adv-inventory-notice" role="status">{state?.feedback}</p>
-            <p className="adv-inventory-help">Items stay with this expedition. Keys work at their locks. Healing supplies can be used while exploring.</p>
+            <p className="adv-inventory-help">{harbour?'Seaward supplies stay local.':'Unused magic items travel home. Mundane finds are sold on a living return.'}</p>
             {!metrics?.towerItems?.inventory.length && <p>Face a nearby item and press {keys.use}, or click it to collect it.</p>}
             <ul>{metrics?.towerItems?.inventory.map(item => <li key={item.nativeType}>
               <strong>{item.name}</strong>
-              <small>{item.quantity} {palace ? 'in pack' : 'collected'}{item.nativeType === (palace ? PALACE_QUEST.type : 393) && ' · Quest objective'}</small>
+              <small>{item.quantity} {palace ? 'in pack' : 'collected'}{item.nativeType === (site ? site.quest.type : palace ? PALACE_QUEST.type : 393) && ' · Quest objective'}</small>
+              {site && item.nativeType===214 && <button disabled={!canAct || !!quest.flightTicks}
+                onClick={()=>{showInventory(false);action({kind:'fly'})}}>Drink flying potion</button>}
               {[211,213,286].includes(item.nativeType) &&
                 <button disabled={!canAct || quest.hp >= (hero?.maximumHP ?? 0)}
                   onClick={() => action({kind:'heal',nativeType:item.nativeType})}>Use · heal {item.nativeType===211?'6–21':item.nativeType===213?'4–10':'1–3'} HP</button>}
@@ -542,13 +586,13 @@ export default function AdventureReview({
           </section> : <>
           {!!metrics?.towerItems?.nearby.length && <section className="adv-pickups" aria-label="Nearby items">
             {metrics.towerItems.nearby.map(t => <button key={t.id} disabled={!canAct}
-              onClick={() => action({kind:'take',thing:t.id})}>Collect {t.name}</button>)}
+              onClick={() => action({kind:'take',thing:t.id})}>{rescue && t.id===site.quest.thing?'Rescue':'Collect'} {t.name}</button>)}
           </section>}
           {hero && !inventoryOpen && <section className="adv-personal" aria-label="Admitted ruler" data-participant={hero.fingerprint}>
             <h2>{hero.name}</h2>
-            <p>{career(hero)} · HP <b>{dungeon?.hp ?? quest?.hp ?? (initializes ? hero.maximumHP : hero.currentHP)}/{hero.maximumHP}</b></p>
-            {visit && initializes && <p>{entered ? 'Initialized once on entry' : 'Full HP on first entry · nothing initialized until entry is saved'}</p>}
-            <p>{equipmentName(hero)} · AC {metrics?.armor??hero.armorClass}{defending && <b> +4 defending</b>}</p>
+            <p>{career(hero)} · HP <b>{dungeon?.hp ?? quest?.hp ?? hero.maximumHP}/{hero.maximumHP}</b></p>
+            <p>{equipmentName(hero,actor?.pack)} · AC {metrics?.armor??hero.armorClass}{defending && <b> +4 defending</b>}</p>
+            {!!actor?.effects.length&&<p>{actor.effects.map(e=>e.name+' · '+Math.ceil((e.until-(state?.tick??0))/20)+'s').join(' / ')}</p>}
             <details><summary>Commands &amp; abilities</summary>
               <p>Click a portrait or press 1–4 to lead. The leader’s icons command only companions on Follow. Other icons command that hero. Open a spellbook to cast without switching.</p>
               <p>Tick companions for the group panel. With none checked, that panel commands all companions. G regroups all.</p>
@@ -566,7 +610,7 @@ export default function AdventureReview({
             {!!dungeon?.utility.lightTicks && <p>Illumination: {Math.ceil(dungeon.utility.lightTicks / 20)} seconds remaining.</p>}
             {dungeon?.nearby.map(t => <button key={t.id} disabled={!entered || visitBusy || metrics?.paused || dungeon.phase === 'ended'} onClick={() => action({kind:'take',thing:t.id})}>Collect {t.name}</button>)}
             {dungeon?.hasFireRing && <button disabled={metrics?.paused || visitBusy || dungeon.phase === 'ended'} onClick={() => action({kind:'fire-ring'})}>{dungeon.fireRing ? 'Remove' : 'Wear'} fire-resistance ring</button>}
-            <p>Two original goblin guards. Keys and recovered tutorial items stay with this expedition. Completion records the recovered Regalia; no gold, XP, relic powers or exit healing.</p>
+            <p>Two original goblin guards. Keys work at their locks. A successful return brings the Regalia and quest XP. Wounds persist.</p>
           </section>}
           {participant && (
             <section className="adv-personal" aria-label="Personal encounter status">
@@ -630,16 +674,19 @@ export default function AdventureReview({
               )}
             </section>
           )}
-          {malentor || palace ? <section className="adv-original-dialog">
+          {site || malentor || palace ? <section className="adv-original-dialog">
             <h2>{tower?.[0] ?? (palace ? 'The Yearlong Gardens' : 'The tower entrance')}</h2>
-            {visit && <p role="status">{visit.busy || visitSaving ? 'Saving Adventure progress...' : entered ? 'Progress can be saved at any point.' : 'Your action is reserved. Cancel before entry to release it.'}</p>}
-            {quest && <p className="adv-tower-feedback" aria-live="polite"><b>{metrics?.melee && state?.phase === 'exploring' && quest.hp>0
+            {visit && (!harbour || !entered || visit.busy || visitSaving) && <p role="status">{visit.busy || visitSaving ? 'Saving Adventure progress...' : entered ? 'Progress can be saved at any point.' : 'Your action is reserved. Cancel before entry to release it.'}</p>}
+            {guidance && quest?.hp!==0 && <p className="sea-context">{guidance.why}</p>}
+            {quest && (!harbour || metrics?.melee || (state?.feedback!==site?.guide && !harbour.log.some(n=>n.title===state?.feedback)&& !state?.feedback.startsWith('Seaward.') && !state?.feedback.startsWith('Lower Seaward.'))) && <p className="adv-tower-feedback" aria-live="polite"><b>{metrics?.melee && state?.phase === 'exploring' && quest.hp>0
               ? metrics.melee.name+' · '+metrics.melee.hp+'/'+metrics.melee.max+' HP · '+(quest.next>state!.tick?'Recovering':'Strike with ' + keys.use)
               : state?.feedback}</b></p>}
-            <p>{quest?.hp===0?'Return to the campaign. The quest is incomplete.':
+            <p className={guidance?'sea-next':undefined}>{guidance&&quest?.hp!==0&&<b>Next step</b>}{quest?.hp===0?'Return to the campaign. The quest is incomplete.':
               malentor && quest && state?.position.sector===158 && quest.doors[159]!.height>70 && !quest.taken.includes(44)
                 ? 'Walk towards the central pedestal. Face the Hammer and press ' + keys.use + ' to collect it.' : tower?.[1]}</p>
             {malentor && metrics?.pairedDoors && (!quest || [55,67,68,69,70,71,72,74].includes(state!.position.sector)) && <p className="adv-tower-doors" aria-live="polite">Hall doors · <b>{metrics.pairedDoors}</b></p>}
+            {harbour&&harbour.log.some(n=>n.id==='crane'||n.id==='span')&&<p>Crane · {armNames[harbour.arm]}{harbour.hook&& !harbour.result?' · Hook on '+harbour.hook:''}</p>}
+            {harbour&&<SeaJournal h={harbour}/>}
             {quest && <p>Pack · {metrics?.towerItems?.inventory.map(item => item.name + (item.quantity > 1 ? ' × ' + item.quantity : '')).join(' · ') || 'Empty'}</p>}
             {!visit && <p>This scene has no opening dialogue. No campaign discovery, party or action is created.</p>}
           </section> : <section className="adv-original-dialog" aria-live="polite">
@@ -659,7 +706,7 @@ export default function AdventureReview({
                 No campaign party is assigned. Personal combat, item pickup and rewards are
                 unavailable.
               </p>
-              {!malentor && !palace && <p>
+              {!site && !malentor && !palace && <p>
                 The default Adventure review link opens the first-guard encounter directly,
                 without requiring a campaign.
               </p>}
@@ -724,9 +771,12 @@ export default function AdventureReview({
       {showRecovery && <dialog ref={prompt} className="adv-recovery" aria-labelledby="adv-recovered-item"
         aria-describedby="adv-recovered-details" onCancel={event => { event.preventDefault(); continueExploring(); }}>
         <canvas ref={relic} aria-hidden="true" hidden />
-        <p className="bf-eyebrow">QUEST ITEM RECOVERED</p>
-        <h2 id="adv-recovered-item" tabIndex={-1}>{tutorial ? 'Regalia of Empire' : palace ? PALACE_QUEST.name : 'Hammer of Thunder'}</h2>
-        <p id="adv-recovered-details">You can complete {title} now. If you keep exploring, you can finish from anywhere as long as you stay alive.</p>
+        <p className="bf-eyebrow">{harbour?'SEAWARD · PASSAGE RECORDED':rescue?'CAPTIVE RESCUED':'QUEST ITEM RECOVERED'}</p>
+        <h2 id="adv-recovered-item" tabIndex={-1}>{tutorial ? 'Regalia of Empire' : site ? site.quest.name : palace ? PALACE_QUEST.name : 'Hammer of Thunder'}</h2>
+        {rescue && <p>On successful return, {party?.members.find(m => m.hp > 0 && m.items.includes(site.quest.thing))?.sheet.name ?? hero?.name} receives {STRATEGIC_ITEMS15[site.rewardItem]!.name}.</p>}
+        <p id="adv-recovered-details">{harbour
+          ? 'Choose Complete adventure to sail home and read the letters from Seaward. If you stay, you can still return from anywhere while alive.'
+          : <>You can complete {title} now. If you keep exploring, you can finish from anywhere as long as you stay alive.</>}</p>
         {error && <p role="alert">{error}</p>}
         <div>
           <button className="adv-complete" disabled={visitBusy} onClick={endVisit}>Complete adventure</button>
@@ -735,7 +785,7 @@ export default function AdventureReview({
       </dialog>}
       {party&&view.current&&metrics&&<PartyBar key={party.active} party={party} view={view.current} metrics={metrics} disabled={!canAct}/>}
       <footer className="bf-footer">
-        {tutorial ? 'Ruidewash tutorial expedition · one full action · remaining HP and completion saved once · no exit healing' : palace ? 'Rose Palace · Recover Danica’s Crystal of Scrying and return alive · One action on entry · No exit healing or permanent treasure' : visit ? 'Malentor’s Tower · Recover the Hammer of Thunder and return alive · One action on entry · No exit healing or permanent treasure' : healthMode ? 'Health-only campaign opening · apply HP once, save a checkpoint, or discard · no rewards or death changes'
+        {harbour?'By sea to Mieres · Face a brass diamond and press Q · M opens the map · Orders and supplies travel with you':tutorial ? 'Ruidewash tutorial expedition · one full action · remaining HP and completion saved once · no exit healing' : site ? site.title+(rescue?' · Rescue ':' · Recover ')+site.quest.name+' and return alive · One action on entry · '+(rescue ? 'Reward on return · '+STRATEGIC_ITEMS15[site.rewardItem]!.name : 'Keep remaining HP and recovered treasure') : palace ? 'Rose Palace · Recover Danica’s Crystal of Scrying and return alive · One action on entry · Keep remaining HP and recovered treasure' : visit ? 'Malentor’s Tower · Recover the Hammer of Thunder and return alive · One action on entry · Keep remaining HP and recovered treasure' : healthMode ? 'Health-only campaign opening · apply HP once, save a checkpoint, or discard · no rewards or death changes'
           : 'Original geometry and animated art · Review JSON is separate from campaign saves · No campaign or tactical combat commands'}
       </footer>
     </main>

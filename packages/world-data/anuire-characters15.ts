@@ -18,6 +18,7 @@ import { PC_REALM_SPELLS } from '../core/realm-spells';
 import { validateAnuireResearch } from './anuire-research';
 import { anuireMagicSchema } from './anuire-magic';
 import content from './anuire-characters15.json';
+import { mieresCharacters } from './mieres-characters15';
 
 const choicesSchema = z.strictObject({
   version: z.enum(['1.0.0', '1.1.0', '1.2.0']),
@@ -49,10 +50,11 @@ export function buildAnuireCharacterOverlays35(
   const raw = validateAnuireResearch(input),
     magic = anuireMagicSchema.parse(magicInput),
     choices = choicesSchema.parse(authored);
+  const additions = scenario.regions.some(r => r.id === 'mieres') ? mieresCharacters : [];
   if (
     !scenario.fingerprint ||
     raw.campaign.regents.length !== 116 ||
-    scenario.regents?.length !== 116
+    scenario.regents?.length !== 116 + additions.length
   )
     throw new Error('Requires the complete original Anuire scenario');
   if (!raw.sources.some((s) => s.id === 'cd-template' && s.sha256 === magic.sourceSha256))
@@ -176,6 +178,7 @@ export function buildAnuireCharacterOverlays35(
       ],
     };
   });
+  records.push(...additions.map(({ sheet }) => sheet));
   const characters = characterOverlay35Schema.parse({
     kind: 'birthright15-characters',
     version: choices.version,

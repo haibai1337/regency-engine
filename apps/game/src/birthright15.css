@@ -99,6 +99,7 @@
 .br15-panel-body select[multiple] {
   min-height: 96px;
 }
+.br15-panel-body .br15-order-result select[multiple][size] {min-height:36px}
 .br15-game button {
   min-height: 34px;
   font-size: 15px;
@@ -467,6 +468,20 @@
   display: flex;
   flex-wrap: wrap;
 }
+.sierra-palace {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 4px;
+  padding: 8px 4px;
+  border-block: 1px solid #91673399;
+  background: #ffe6aa57;
+}
+.sierra-palace img {
+  flex: none;
+  filter: drop-shadow(0 2px 2px #3a1c0b80);
+}
+.sierra-palace strong { color: #672819; }
 .sierra-action-step {
   margin-top: 0;
   font-weight: bold;
@@ -534,7 +549,8 @@
   flex: 1;
   font-size: 14px;
 }
-.br15-game.sierra15 .sierra-map-controls > button {
+.br15-game.sierra15 .sierra-map-controls > button,
+.br15-game.sierra15 .sierra-map-controls .autoplay-idle > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -709,7 +725,6 @@
 }
 .sierra15 .sierra-hold .sierra-court-options p { margin: 8px 0; font-size: 16px; }
 .sierra15 .sierra-hold .sierra-court-options h4 { color: #642018; font: bold 18px Georgia, serif; margin: 7px 0; }
-.app:has(.sierra15 .br15-inspector) .autoplay-idle {left:calc(24vw + 16px);right:auto; bottom:78px}
 @media (max-height: 752px) {
   .app[data-display='window'] .sierra15 .sierra-caption {display:none}
 }
@@ -734,7 +749,6 @@
 .app[data-display='full-hd'] .sierra15 .classic-map-area { --order-panel-width: 810px; }
 .app[data-display='full-hd'] .sierra15 .sierra-actions button { min-height: 50px; font-size: 15px; }
 .app[data-display='full-hd'] .sierra15:not(.maintenance-active) .sierra-council { gap: 8px; }
-.app[data-display='full-hd']:has(.sierra15 .br15-inspector) .autoplay-idle {left:380px}
 @media(max-width:1300px) {
   .sierra15 .sierra-management {display:grid;grid-template-columns:repeat(4,1fr)}
   .sierra15 .sierra-management button {min-height:26px;max-width:none;padding:2px 6px}
@@ -778,9 +792,38 @@
 .sierra15 .br15-inspector:not(.sierra-domain-action) .br15-panel-body {padding:8px 13px;line-height:1.26}
 .sierra15 .br15-inspector:not(.sierra-domain-action) .br15-panel-body :is(h3,p,label) {margin:5px 0}
 .sierra15 .sierra-management button:has(small) {flex-direction:column; gap:0;min-width:72px}
-.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) {display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
-.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) > :not(label) {grid-column:1 / -1}
-.sierra15 .sierra-military > fieldset:not(.march-orders,.stack-commands):has(select) button {margin:0; padding:4px}
+.sierra15 .sierra-military .muster-list {min-width:0; container-type:inline-size}
+.sierra15 .muster-tools {display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:5px}
+.sierra15 .muster-tools label {display:flex; align-items:center; gap:6px; flex:1; margin:0; min-width:188px}
+.sierra15 .muster-tools select {flex:1; min-width:0}
+.sierra15 .muster-tools > select {flex:1 1 124px}
+.sierra15 .muster-tools .battlecard-miniature {width:27px; height:27px}
+.sierra15 .muster-tools button, .sierra15 .muster-unavailable button {margin:0; padding:4px 9px}
+.sierra15 .muster-units {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px 12px;
+  max-height:clamp(244px,38vh,450px); overflow:auto; scrollbar-color:#806644 #e5d3aa;
+}
+.sierra15 .muster-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto 30px 21px 30px; gap:2px;
+  align-items:center; text-align:center; font-variant-numeric:tabular-nums;
+  background:#eac48442; border-bottom:1px solid #90663566;
+}
+.sierra15 .muster-row[data-picked=true] {background:#d9af66a1; color:#611f12}
+.sierra15 .muster-row span {padding:0 4px; white-space:nowrap; font:14px Georgia,serif}
+.sierra15 .sierra-military .muster-row button {
+  padding:1px 3px; margin:0; height:100%; min-height:30px; font:bold 19px/1 Georgia,serif;
+}
+.sierra15 .br15-panel-body .sierra-military .muster-row .muster-name {
+  text-align:left; font:bold 14px/1.05 Georgia,serif; box-shadow:none; border:0; background:none;
+}
+.sierra15 .br15-panel-body .sierra-military .muster-row .muster-name[aria-pressed=true] {
+  color:#70231b; text-decoration:underline;
+}
+.sierra15 .muster-unavailable {margin:6px 0}
+.sierra15 .muster-unavailable summary {cursor:pointer; color:#643418; font-weight:bold}
+@container (width < 516px) {
+  .sierra15 .muster-units {grid-template-columns:minmax(0,1fr)}
+}
 
 .sierra15 .br15-panel-body > label:has(+ .sierra-military) {float:right; margin:0}
 .sierra15 .army-pages {

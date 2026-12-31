@@ -4,7 +4,7 @@ import { statSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 export const format = 1;
-export const target = '0.9-b2';
+export const target = '0.9-b3';
 export const cardFile = 'original/unit-battlecards/manifest.json';
 export const rosterFile = 'original/enhanced/battlefield/roster-cards/v1/manifest.json';
 export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');

@@ -43,6 +43,7 @@ export const diplomaticQuote15Codec = z.strictObject({
                 .min(1),
               moved: z.boolean(),
               retreatedTurn: z.number().int().nonnegative().optional(),
+              charteredTurn: z.number().int().nonnegative().optional(),
               musterValueUnits: z.string().regex(/^(0|[1-9][0-9]*)$/),
             }),
           )

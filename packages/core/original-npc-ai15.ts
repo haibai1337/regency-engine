@@ -7,6 +7,7 @@ import {
   strategicDecision15,
   npcAuthorization15,
   planMonsterAcquisition15,
+  needsDeputy15,
 } from './strategic-ai15';
 import { randomInt } from './random';
 import { allied, mayInvade } from './warfare';
@@ -17,6 +18,7 @@ import { playerControls } from './fealty';
 import { sha256Text } from './overlay-fingerprint';
 import { findById, frozenLookup, isImmutableData } from './immutable-data';
 import { controllerSlot15, planSpecialController15 } from './warfare15';
+import { npcTemplateIndex15 } from './npc-strategy15';
 
 export const ORIGINAL_AI_ATTEMPTS15 = 50; // Two 25-attempt modes, then a bounded HD pass.
 type OriginalMode15 = NonNullable<Scenario['originalStrategicAI']>['modes'][number];
@@ -68,7 +70,7 @@ function verifyCorpus(corpus: NonNullable<Scenario['originalStrategicAI']>) {
   if (isImmutableData(corpus)) verifiedCorpora.add(corpus);
 }
 export function originalNPCProfile15(sc: Scenario, actor: string) {
-  const index = findById(sc.realms, actor)?.original?.index;
+  const index = npcTemplateIndex15(findById(sc.realms, actor));
   return sc.originalStrategicAI?.realms.find((r) => r.index === index && r.index > 0);
 }
 function weightedMode(s: State, choices: { mode: number; weight: number }[]) {
@@ -82,8 +84,8 @@ function weightedMode(s: State, choices: { mode: number; weight: number }[]) {
 type CashReader15 = (realmId: string) => EconomicForecast15 | undefined;
 function triggerTargets15(sc: Scenario) {
   return sc.realms
-    .filter((r) => Number(r.original?.index) > 0 && Number(r.original?.index) < 35)
-    .sort((a, b) => Number(a.original!.index) - Number(b.original!.index));
+    .filter((r) => npcTemplateIndex15(r) > 0 && npcTemplateIndex15(r) < 35)
+    .sort((a, b) => npcTemplateIndex15(a) - npcTemplateIndex15(b));
 }
 function triggeredMode(
   s: State,
@@ -275,19 +277,27 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
     actor = s.domainTurn!.order[s.domainTurn!.cursor]!;
   // MONSTERS keep their native slot but no Court actions; never an ordinary territorial planner.
   if (controllerSlot15(s, actor) && !cp.awaitingMaintenance) return planSpecialController15(s, sc);
-  if (
-    !originalNPCProfile15(sc, actor) ||
-    cp.orders.some((o) => ['reserved', 'committed'].includes(o.status))
-  )
+  if (!sc.originalStrategicAI || cp.orders.some((o) => ['reserved', 'committed'].includes(o.status)))
     return planStrategicNPC15(s, sc, b, undefined, undefined, undefined, delegatePlayer);
   if ((!delegatePlayer && playerControls(s, sc, actor)) || cp.awaitingMaintenance)
     throw Error('The player or Maintenance owns this checkpoint');
-  const monster = planMonsterAcquisition15(s, sc, undefined, delegatePlayer);
-  if (monster) return monster;
   // All attempts and the existing choice read the same economic snapshot. The
   // shadow below changes only the selector and RNG, neither of which sets prices.
-  const decision = strategicDecision15(s, sc, b);
+  const decision = strategicDecision15(s, sc, b, true);
+  const project = () => planStrategicNPC15(s, sc, b, undefined, undefined, decision, delegatePlayer);
+  if (!originalNPCProfile15(sc, actor)) return project();
   const row = cp.originalAI?.realms.find((r) => r.realmId === actor);
+  // After paying for a standard action, only concrete free orders can remain.
+  // Never redraw the entire table for a second, unavailable standard action.
+  if (cp.orders.some(o => o.authorization.realmId === actor && o.quote.seasonIndex === s.turn &&
+      o.quote.round === s.domainTurn!.round && o.status === 'completed' && o.quote.standard && !o.quote.dmControl))
+    return project();
+  const strategy = decision.strategy!;
+  if (strategy.stage && !strategy.recovering && strategy.memory.units <
+      strategy.memory.provinces * 2 + 15) {
+    const monster = planMonsterAcquisition15(s, sc, undefined, delegatePlayer, strategy.reserve);
+    if (monster) return monster;
+  }
   const targetFor = (intent: NonNullable<typeof row>) =>
     intent.target ??
     (intent.selected !== null &&
@@ -298,9 +308,19 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
     !allied(s, actor, intent.oldEnemy)
       ? intent.oldEnemy
       : undefined);
+  const urgent = strategy.goal !== 'develop' || strategy.imperial || strategy.wars.length > 0;
   if (row?.season === s.turn && row.round === s.domainTurn!.round && row.selected !== null) {
+    // Keep the native draw in the journal. The HD planner can give a live
+    // emergency, a staged offensive or an institutional project precedence.
+    if (row.selected === 81) return project();
+    if (urgent || strategy.p.displaced ||
+        needsDeputy15(s, sc, b, actor, strategy.p.ruler.id) ||
+        (s.domainTurn!.round === 2 && s.difficulty !== 'easy')) {
+      const priority = project();
+      if (priority.kind !== 'end-slot') return priority;
+    }
     const plan = planStrategicNPC15(s, sc, b, row.selected, targetFor(row), decision, delegatePlayer);
-    if (plan.kind !== 'end-slot' || row.selected === 81) return plan;
+    if (plan.kind !== 'end-slot') return plan;
   }
   // Only the active selector row, its tried list and the RNG change while probing.
   // A new actor can append a row, so the list itself also belongs to this shadow.
@@ -317,10 +337,12 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
   };
   // Unavailable actions are explored without committing money, units or action opportunities.
   let attempts = 0;
+  // Keep the actual first selector draw. A live strategic override will
+  // replace a failed native proposal without searching unrelated modes.
   while (++attempts <= ORIGINAL_AI_ATTEMPTS15) {
     const intent = advanceOriginalNPCIntent15(shadow, sc, b, actor, 1, 2, delegatePlayer, decision);
     if (
-      intent.selected === 81 ||
+      intent.selected === 81 || (attempts === 1 && urgent && row?.selected == null && project().kind !== 'end-slot') ||
       planStrategicNPC15(shadow, sc, b, intent.selected!, targetFor(intent), decision, delegatePlayer).kind !==
         'end-slot'
     )

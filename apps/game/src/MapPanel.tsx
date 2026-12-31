@@ -1,3 +1,4 @@
+import { CharacterDevelopment } from './CharacterDevelopment';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   rulingRegent,
@@ -19,6 +20,20 @@ import { CharacterInventory } from './CharacterInventory';
 import { inventoryModel } from './inventory-data';
 import { ArmyUnitInspection } from './ArmyUnitInspection';
 import { MapStack15, placeStackMenu, type StackMenu15 } from './MapStack15';
+import { palaceStatus15 } from './sierra-development15';
+
+export function ProvincePalaces15({ state, scenario, provinceId }: {
+  state: StoredCampaign;
+  scenario: Scenario;
+  provinceId: string;
+}) {
+  if (!isBirthright15Campaign(state)) return null;
+  return <>{state.courtActions15?.state.palaces.filter(p => p.provinceId === provinceId).map(p => (
+    <span key={p.id}>
+      Palace · {palaceStatus15(p)} · {scenario.realms.find(r => r.id === p.realmId)?.name ?? p.realmId}
+    </span>
+  ))}</>;
+}
 
 /** Fortification ownership is independent of province sovereignty and occupation. */
 export function ProvinceFortifications({ state, scenario, provinceId }: {
@@ -63,6 +78,7 @@ export function MapPanel({
   roadPreview,
   onItemRequest, busy,
   observeOnly = false,
+  coveredByCouncil = false,
   mapControls,
   hideTooltip,
   children,
@@ -87,6 +103,7 @@ export function MapPanel({
   busy?: boolean;
   onItemRequest?: (request: CourtRequest15) => Promise<boolean>;
   observeOnly?: boolean;
+  coveredByCouncil?: boolean;
   mapControls?: ReactNode;
   hideTooltip?: boolean;
   children?: ReactNode;
@@ -142,10 +159,20 @@ export function MapPanel({
   const armySelect = useRef(onArmy);
   armySelect.current = onArmy;
   select.current = onSelect;
+  // First-time Pixi setup can block several seconds of the advisor introductions.
+  // Start on first reveal and keep this renderer (including the camera) on later visits.
+  const [revealed, setRevealed] = useState(!coveredByCouncil);
   useEffect(() => {
-    if (!host.current) return;
+    if (!coveredByCouncil) setRevealed(true);
+  }, [coveredByCouncil]);
+  useEffect(() => {
+    if (!revealed || !host.current) return;
     setReady(false);
     setError('');
+    let anchor: Parameters<typeof placeStackMenu> | undefined;
+    const resizeRoster = new ResizeObserver(() => {
+      if (anchor && anchor[0].isConnected) placeStackMenu(...anchor);
+    });
     const map = new WorldMap(host.current, scenario, {
       inspectCharacter: (deploymentId) => inspect({ deploymentId }),
       inspectArmy: (armyId) => {
@@ -156,7 +183,13 @@ export function MapPanel({
         setArmyInspection({ armyId });
       },
       stackAnchor: (x, y, destinations) => {
-        if (roster.current && host.current) placeStackMenu(roster.current, host.current, x, y, destinations);
+        if (!roster.current || !host.current) return;
+        if (anchor?.[0] !== roster.current) {
+          resizeRoster.disconnect();
+          resizeRoster.observe(roster.current);
+        }
+        anchor = [roster.current, host.current, x, y, destinations];
+        placeStackMenu(...anchor);
       },
       selectArmy: (id) => {
         if (armySelect.current) armySelect.current(id);
@@ -183,10 +216,11 @@ export function MapPanel({
     renderer.current = map;
     void map.init();
     return () => {
+      resizeRoster.disconnect();
       map.destroy();
       renderer.current = null;
     };
-  }, [scenario, original]);
+  }, [scenario, original, revealed]);
   useEffect(() => {
     renderer.current?.update(state, {
       selected,
@@ -211,6 +245,7 @@ export function MapPanel({
     showUnits,
     showHoldings,
     animateMarches,
+    revealed,
     ready,
     presentation,
     realmTint,
@@ -287,6 +322,7 @@ export function MapPanel({
             {scenario.realms.find((r) => r.id === hoverState?.owner)?.name}
           </span>
           <ProvinceFortifications state={state} scenario={scenario} provinceId={hoverDef.id} />
+          <ProvincePalaces15 state={state} scenario={scenario} provinceId={hoverDef.id} />
           <span>{hoverTroops === 1 ? '1 unit' : `${hoverTroops} units`}
             {!!hoverForces.length && ` · ${hoverForces.join(' · ')}`}
           </span>
@@ -368,11 +404,12 @@ export function MapPanel({
         <CharacterInventory
           key={inventory.id}
           model={inventory}
+          development={<CharacterDevelopment state={state} scenario={scenario} id={inventory.id} realm={viewerRealm} overlays={characterOverlays} busy={busy} send={onItemRequest} book/>}
           pack={original}
           busy={busy}
           onItemOperation={onItemRequest && isBirthright15Campaign(state) ? (instanceId,operation) => onItemRequest({
             kind:'strategic-item', instanceId, operation,
-            authorization:playerAuthorization15(state,scenario,viewerRealm,inventory.id),
+            authorization:playerAuthorization15(state,scenario,inventory.id,viewerRealm),
           }) : undefined}
           onStatus={() => setInventoryOpen(false)}
           onClose={() => setStatusTarget(null)}
@@ -382,6 +419,7 @@ export function MapPanel({
           <CharacterStatus
             key={status.id}
             model={status}
+            development={status.own&&status.progression?<CharacterDevelopment state={state} scenario={scenario} id={status.id} realm={viewerRealm} overlays={characterOverlays} busy={busy} send={onItemRequest}/>:undefined}
             pack={original}
             onClose={() => setStatusTarget(null)}
             onInventory={() => {

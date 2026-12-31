@@ -5,12 +5,16 @@ import type { CharacterOverlays35 } from './character-sheets';
 import type { CourtRequest15, DevelopmentOrder15 } from './court-actions-state15';
 import type { RegencyAuthorization15 } from './regency-state15';
 import type { MilitaryAction15 } from './warfare-state15';
-import { actionOpportunitySummary15, previewDevelopmentOrder15 } from './court-actions15';
+import { actionOpportunitySummary15, actionThreshold15, previewDevelopmentOrder15 } from './court-actions15';
 import { courtEventCount15 } from './journal-sharing15';
+import { STACK_CAPACITY, stackSize, strategicStacks } from './army-stacks';
+import { hasStrategicItem15 } from './strategic-items15';
+import { engagedAttacker15, pendingAttackersAt15 } from './military-ordering15';
 import { militaryActionQuote15 } from './warfare15';
 import { militaryDue15 } from './military-payment15';
+import { charterBetween, militaryDestinations15 } from './maritime';
 import { recruitmentProblem, movementCost } from './military';
-import { allied, mayEnter, mayInvade, investitureGarrison, hostileFortLevel } from './warfare';
+import { allied, defendsAlly15, fieldOpponents15, mayEnter, mayInvade, investitureGarrison, hostileFortLevel } from './warfare';
 import { provinceController } from './domains';
 import { armyPower, relation } from './selectors';
 import { autoResolve } from './combat';
@@ -26,8 +30,14 @@ import { npcPayrollExempt } from './economy';
 import { realmSpellSupport15, SUMMONING_TYPES15 } from './trade-magic15';
 import { holdingContact15 } from './holding-status15';
 import { diplomaticAssetProblem15 } from './diplomacy15';
+import { campaignStrategy15, warAllowed15, type Strategy15 } from './npc-strategy15';
+import { provinceProjects15, restorationBid15, strategicProjects15 } from './npc-development15';
+import { peace15 } from './npc-negotiations15';
+import { courtQuote15 } from './court-actions-state15';
+import { survivingLieutenant15 } from './intelligence15';
+import { recruitCandidateProblem15 } from './lieutenants15';
 import {
-  MONSTER_COMPLETION15, monsterRecruitmentProblem15, monsterProvider15,
+  MONSTER_COMPLETION15, militaryUpkeepGB15, monsterRecruitmentProblem15, monsterProvider15,
 } from './monster-units15';
 
 const SOURCE_REALM_SPELLS = [
@@ -111,6 +121,10 @@ export function npcCashForecast15(
   return row;
 }
 
+export function needsDeputy15(s: State, sc: Scenario, b: CharacterOverlays35, actor: string, ruler: string) {
+  return s.courtActions15!.state.intelligence?.deaths.some(d => d.realmId === actor) &&
+    s.provinces.some(p => p.owner === actor) && !survivingLieutenant15(s, sc, actor, ruler, 2, b);
+}
 export function npcAuthorization15(
   s: State,
   sc: Scenario,
@@ -186,7 +200,7 @@ function realmProbe15<T extends boolean | number>(probe: (id: string) => T) {
   };
 }
 
-function militaryContext15(s: State, sc: Scenario, actor: string) {
+function militaryContext15(s: State, sc: Scenario, actor: string, strategy?: Strategy15) {
   const cp = s.courtActions15!.state;
   const { free, allowFree } = freeOrders15(s, actor);
   const provinces = new Map(s.provinces.map((p) => [p.id, p]));
@@ -209,16 +223,28 @@ function militaryContext15(s: State, sc: Scenario, actor: string) {
   // Invasion is directional. The reverse query belongs to hostility only.
   const hostile = realmProbe15((id) => !isAlly(id) && (canInvade(id) || mayInvade(s, id, actor)));
   const edges = frozenLookup(sc.provinces, directions15) ?? directions15(sc.provinces);
-  const adjacent = (id: string) => edges.get(id) ?? [];
+  const destinations = new Map<string, readonly string[]>();
+  const adjacent = (id: string) => {
+    if (!strategy || !sc.maritimeRoutes?.length) return edges.get(id) ?? [];
+    if (!destinations.has(id))
+      destinations.set(id, militaryDestinations15(sc, findById(sc.provinces, id)!).sort(compareIds));
+    return destinations.get(id)!;
+  };
   const powerAt = (id: string, friendly: boolean) =>
     (at.get(id) ?? [])
       .filter((a) => (friendly ? a.realmId === actor : hostile(a.realmId)))
       .reduce((n, a) => n + armyPower(a, sc), 0);
+  // Auto can send only one lead stack against all our local defenders.
+  // Enemy reserves matter in a prolonged campaign, not as one giant attack.
+  const reinforcements = (id: string) =>
+    adjacent(id).reduce((n, near) => strategy
+      ? Math.max(n, ...(at.get(near) ?? []).filter(a => hostile(a.realmId)).map(a => armyPower(a, sc)))
+      : Math.max(n, powerAt(near, false)), 0);
   const pressure = new Map<string, number>();
   for (const p of [...own, ...occupied])
     pressure.set(
       p.id,
-      powerAt(p.id, false) + adjacent(p.id).reduce((n, id) => Math.max(n, powerAt(id, false)), 0),
+      powerAt(p.id, false) + reinforcements(p.id),
     );
   const reports = seasonRows15(cp.military?.reports ?? [], s.turn, (r) => r.season).filter(
     (r) => r.realmId === actor && r.season === s.turn,
@@ -226,6 +252,7 @@ function militaryContext15(s: State, sc: Scenario, actor: string) {
   const musterCount = free.filter(
     (e) => e.request.kind === 'military' && ['muster', 'native-muster'].includes(e.request.action.kind),
   ).length;
+  const disbanded = free.some(e => e.request.kind === 'military' && e.request.action.kind === 'disband');
   const moves = free.filter(
     (e) => e.request.kind === 'military' && ['march', 'withdraw'].includes(e.request.action.kind),
   );
@@ -250,8 +277,10 @@ function militaryContext15(s: State, sc: Scenario, actor: string) {
       debts.set(a, native(a) ? a.units.reduce((n, u) => n + militaryDue15(s, sc, actor, u.id), 0n) : null);
     return debts.get(a) ?? null;
   };
+  const oppositionAt = (id: string) => (at.get(id) ?? []).filter(e =>
+    !isAlly(e.realmId) || defendsAlly15(s, provinces.get(id)!, actor, e.realmId));
   const safeAttack = armyProbe15((a: Army, id: string) => {
-    const defenders = (at.get(id) ?? []).filter((e) => !isAlly(e.realmId));
+    const defenders = oppositionAt(id);
     const result = autoResolve.resolve({
       attacker: a,
       defenders,
@@ -259,24 +288,63 @@ function militaryContext15(s: State, sc: Scenario, actor: string) {
       state: s,
       scenario: sc,
     });
-    return result.attackPower > result.defensePower * NPC_POLICY15.attackMargin;
+    if (!strategy) return result.attackPower > result.defensePower * NPC_POLICY15.attackMargin;
+    const dest = provinces.get(id)!;
+    if (dest.owner === actor && !defenders.length) return true;
+    // An empty province can still be untenable. Apply the same visible threat
+    // test as the withdrawal below before paying for an immediate round trip.
+    if (!defenders.length && canInvade(dest.owner) && !isAlly(dest.owner) &&
+        wouldAbandon15(reinforcements(id), armyPower(a, sc) + powerAt(id, true))) return false;
+    // Public adjacent stacks are a contingency, never extra friendly power.
+    // Paid intelligence can reduce the uncertainty for reported troops.
+    const fresh = cp.intelligence?.missions.some(m => m.realmId === actor && m.season === s.turn &&
+      m.success && m.units.some(u => u.provinceId === id));
+    const support = adjacent(id).reduce((max, near) => Math.max(max,
+      ...(at.get(near) ?? []).filter(e => e.realmId === dest.owner && !isAlly(e.realmId))
+        .map(e => armyPower(e,sc))),0);
+    const leader = (a.characterIds ?? []).length ? 0.03 : 0;
+    const response = s.difficulty === 'easy' ? 0 : s.difficulty === 'hard' ? 0.32 : 0.18;
+    const exposed = defenders.length > 1 || !!charterBetween(sc, a.provinceId, id);
+    // Extra uncertainty for divided fronts and landings. Never count a later
+    // arrival as part of this Auto battle or sacrifice an inferior first wave.
+    const margin = Math.max(1.25, strategy.p.margin - leader) + (exposed ? 0.06 : 0);
+    return result.attackPower > result.defensePower * margin &&
+      result.attackPower + powerAt(id, true) > result.defensePower +
+      support * response * (fresh ? 0.8 : 1);
   });
 
   // Bounded directed BFS: move only toward a concrete threatened province/front, never patrol aimlessly.
   const route = armyProbe15((a: Army, goal: string) => {
+    // A second stack cannot join a full assault group. Repeatedly emptying
+    // the interior to supply a safe staging point also triggers fresh musters.
+    // Check the final goal even on a multi-step approach. Leave urgent
+    // defense, liberation, siege support and direct retreats available.
+    const target = provinces.get(goal)!;
+    if (strategy && target.owner === actor && provinceController(target) === actor &&
+        powerAt(goal, true) >= (pressure.get(goal) ?? 0) &&
+        !adjacent(goal).some(id => powerAt(id, false) > powerAt(goal, true))) {
+      const stationed = (at.get(goal) ?? []).reduce(
+        (n, army) => n + (army.realmId === actor ? army.units.length : 0), 0);
+      if (stationed >= STACK_CAPACITY && !(strategy.stage?.id === goal && strategy.objective &&
+          stationed < investitureGarrison(s, strategy.objective))) return null;
+    }
     const queue = [{ id: a.provinceId, first: '', depth: 0 }],
       seen = new Set([a.provinceId]);
     for (let i = 0; i < queue.length && i < NPC_POLICY15.pathNodes; i++) {
       const here = queue[i]!;
       if (here.depth >= NPC_POLICY15.pathDepth) continue;
       for (const id of adjacent(here.id)) {
+        // A charter is its own paid move, never an intermediate land edge.
+        if (charterBetween(sc, here.id, id) && (here.depth || id !== goal)) continue;
         if (seen.has(id) || movementCost(s, sc, { ...a, provinceId: here.id }, id) === null)
           continue;
-        seen.add(id);
         const p = provinces.get(id)!;
+        if (strategy && s.effects.some(e => e.kind === 'warding' && e.realmId !== actor &&
+            e.expiresTurn > s.turn && (e.provinceId === id || e.provinceId === here.id))) continue;
+        seen.add(id);
         if (
           !mayEnter(s, actor, p) ||
-          ((at.get(id) ?? []).some((e) => !isAlly(e.realmId)) &&
+          (oppositionAt(id).length &&
             (id !== goal || !safeAttack(a, id)))
         )
           continue;
@@ -291,24 +359,44 @@ function militaryContext15(s: State, sc: Scenario, actor: string) {
   return {
     allowFree, provinces, at, armies, own, occupied, funds, isAlly, canInvade, reaction, hostile,
     adjacent, powerAt, pressure,
-    musterCount, moved, visited, native, due, safeAttack, route,
+    musterCount, disbanded, moved, visited, native, due, safeAttack, route, oppositionAt,
   };
+}
+
+const wouldAbandon15 = (threat: number, strength: number) => threat > strength * 1.75;
+
+/** Separate ongoing solvency from money provisioned for a real operation.
+ * The march may use its war chest. Purchases cannot. All values are 1/120 GB. */
+export function campaignBudget15(row: EconomicForecast15, strategy: Strategy15) {
+  const { p, wars, stage, goal, recovering } = strategy;
+  const net = row.income.ordinary - row.expenses.payable;
+  const shortfall = net < 0n ? -net : 0n;
+  const fixed = row.expenses.court + row.expenses.forts + row.expenses.commitments +
+    row.expenses.infrastructure + row.expenses.transfers;
+  const survival = goldFromGB(BigInt(p.caution >= 6 ? 2 : 1)) + shortfall * BigInt(p.reserves + Number(recovering)) +
+    (fixed + row.expenses.militaryPayable) / BigInt(recovering ? 3 : 6);
+  // Hold a crossing, two seasons of occupation and the non-priest ceremony.
+  const active = wars.filter(id => !strategy.prolonged.has(id) || id === strategy.memory.rival);
+  const campaign = goldFromGB(BigInt(active.length * 2 + (stage ? 10 : goal === 'consolidate' ? 6 : 0)));
+  return { survival, campaign, net };
 }
 
 /** The selector varies only RNG and intent. Reuse its read-only inputs for all
  * candidate attempts, then discard both caches before the next command. */
-export function strategicDecision15(s: State, sc: Scenario, b: CharacterOverlays35) {
+export function strategicDecision15(s: State, sc: Scenario, b: CharacterOverlays35, advanced = false) {
   const actor = s.domainTurn!.order[s.domainTurn!.cursor]!;
   let world: ReturnType<typeof militaryContext15> | undefined;
+  const strategy = advanced ? campaignStrategy15(s, sc, b, actor) : undefined;
   return {
+    strategy,
     budget: npcDecisionForecast15(s, sc, b),
-    military: () => (world ??= militaryContext15(s, sc, actor)),
+    military: () => (world ??= militaryContext15(s, sc, actor, strategy)),
   };
 }
 
 /** Authored 1.5 choice; never edits recovered selector tables or consumes event RNG. */
 export function planMonsterAcquisition15(
-  s: State, sc: Scenario, onlyIcon?: number, delegatePlayer = false,
+  s: State, sc: Scenario, onlyIcon?: number, delegatePlayer = false, reserve = 0n,
 ): CourtRequest15 | null {
   const actor = s.domainTurn?.order[s.domainTurn.cursor];
   if (!actor || (!delegatePlayer && playerControls(s, sc, actor)) || !monsterProvider15(s, sc, actor)) return null;
@@ -323,12 +411,12 @@ export function planMonsterAcquisition15(
   for (const rule of MONSTER_COMPLETION15.units.filter((u) => onlyIcon === undefined || u.icon === onlyIcon))
     for (const p of [...s.provinces].sort((a, b) => compareIds(a.id, b.id))) {
       const unitType = `pc-unit-${rule.icon}`;
-      if (monsterRecruitmentProblem15(s, sc, actor, p.id, unitType)) continue;
+      if (p.owner !== actor || monsterRecruitmentProblem15(s, sc, actor, p.id, unitType)) continue;
       const action = { kind: 'muster' as const, provinceId: p.id, unitType };
       try {
         const quote = militaryActionQuote15(s, sc, actor, action);
         // Retain two seasons of actual paid support plus a modest operating reserve.
-        if (quote.funded && regencyResources15(s, actor).goldAvailable - quote.gold >= goldFromLegacyGB(2 + rule.upkeepGB * 2))
+        if (quote.funded && regencyResources15(s, actor).goldAvailable - quote.gold >= reserve + goldFromLegacyGB(2 + rule.upkeepGB * 2))
           return { kind: 'military', authorization, action };
       } catch { /* Same invalid-candidate behavior as ordinary NPC military planning. */ }
     }
@@ -357,6 +445,7 @@ export function planStrategicNPC15(
     if (responder && (delegatePlayer || !playerControls(s, sc, responder)))
       return {
         kind: 'npc-response',
+        ...(sc.originalStrategicAI ? { strategyVersion: 3 as const } : {}),
         orderId: pending.id,
         authorization: npcAuthorization15(s, sc, responder),
         ...(delegatePlayer && playerControls(s, sc, responder) ? { delegatedPlayer: true as const } : {}),
@@ -373,7 +462,9 @@ export function planStrategicNPC15(
   if (cp.awaitingMaintenance || (!delegatePlayer && playerControls(s, sc, actor)))
     throw Error('The player or Maintenance owns this checkpoint');
   const authorization = npcAuthorization15(s, sc, actor);
-  const end: CourtRequest15 = { kind: 'end-slot', authorization };
+  const decision = typeof sharedEconomy === 'object' ? sharedEconomy : undefined;
+  const strategy = decision?.strategy;
+  const end: CourtRequest15 = { kind: 'end-slot', authorization, ...(strategy ? { strategyVersion: 3 as const } : {}) };
   // Explicit gaps in the 1.5 command catalogue: no numeric legacy API is used as a shortcut.
   if (sourceAction !== undefined && [0, 35, 36, 81].includes(sourceAction)) return end;
   if (
@@ -387,54 +478,70 @@ export function planStrategicNPC15(
     sourceAction !== undefined &&
     sourceAction >= 23 &&
     sourceAction <= 26 &&
-    s.turn <= { easy: 4, medium: 3, hard: 2 }[s.difficulty] &&
-    !cp.orders.some(
-      (o) =>
-        o.status === 'completed' &&
-        o.order.kind === 'declare-war' &&
-        o.authorization.realmId === s.playerRealm,
-    ) &&
-    !s.history.some(
-      (h) =>
-        h.actor === s.playerRealm && h.command.type === 'ProposeTreaty' && h.command.kind === 'war',
-    )
+    !warAllowed15(s)
   )
     return end;
   const availability = actionOpportunitySummary15(s, sc, b, actor, authorization.characterId);
   if (!availability.actor.eligible) return end;
   if (sourceAction === 61) return planMonsterAcquisition15(s, sc, 25, delegatePlayer) ?? end;
-  if (sourceAction === undefined) {
+  if (sourceAction === undefined && !strategy) {
     const monster = planMonsterAcquisition15(s, sc, undefined, delegatePlayer);
     if (monster) return monster;
   }
-  const decision = typeof sharedEconomy === 'object' ? sharedEconomy : undefined;
   const {
     allowFree, provinces, at, armies, own, occupied, funds, isAlly, canInvade, reaction, hostile,
     adjacent, powerAt, pressure,
-    musterCount, moved, visited, native, due, safeAttack, route,
+    musterCount, disbanded, moved, visited, native, due, safeAttack, route, oppositionAt,
   } = decision ? decision.military() : militaryContext15(s, sc, actor);
   let economic: EconomicForecast15 | undefined;
   const economy = () =>
     (economic ??= decision ? decision.budget(actor)
       : typeof sharedEconomy === 'function' ? sharedEconomy()
       : npcOperatingForecast15(s, sc, b, actor));
+  const stationed = (id: string) => (at.get(id) ?? []).reduce(
+    (n, a) => n + (a.realmId === actor ? a.units.length : 0), 0);
+  const inContact = (id: string) => (at.get(id) ?? []).some(a =>
+    fieldOpponents15(s, provinces.get(id)!, actor, a.realmId));
+  const garrison = (t: State['provinces'][number]) =>
+    Math.max(investitureGarrison(s, t), hostileFortLevel(s, t, actor));
+  const objective = strategy?.objective;
+  const staging = strategy?.stage;
+  const assaultNeed = !staging || !objective ? 0 : Math.max(
+    garrison(objective), 3,
+    Math.min(STACK_CAPACITY, Math.ceil((oppositionAt(objective.id)
+      .reduce((n,a) => n + armyPower(a,sc),0) *
+        (strategy?.p.margin ?? 1.25) + 10) / 10)),
+  );
+  const localJob = (id: string) => {
+    const t = provinces.get(id)!;
+    if (t.occupiedBy === actor && t.owner !== actor) return garrison(t);
+    if (t.owner !== actor) return 0;
+    const frontier = adjacent(id).some(e => !isAlly(provinces.get(e)!.owner));
+    const guard = id === strategy?.capital ? 2 : frontier ? 1 : 0;
+    return Math.max(guard, Math.ceil((pressure.get(id) ?? 0) / 11));
+  };
+  const canSpare = (a: Army) => {
+    if (!strategy) return (pressure.get(a.provinceId) ?? 0) === 0;
+    return !engagedAttacker15(s, a.id) && a.retreatedTurn !== s.turn &&
+      a.charteredTurn !== s.turn && stationed(a.provinceId) - a.units.length >=
+        localJob(a.provinceId) + (a.provinceId === staging?.id ? assaultNeed : 0);
+  };
+  const detached = (id: string) => cp.military?.reports.some(r =>
+    r.realmId === actor && r.kind === 'split' && r.season === s.turn && r.from === id);
   const operatingReserve = () => {
     const row = economy();
-    return row.expenses.payable > row.income.ordinary
+    const gap = row.expenses.payable > row.income.ordinary
       ? row.expenses.payable - row.income.ordinary
       : 0n;
+    if (!strategy) return gap;
+    const { survival, campaign } = campaignBudget15(row, strategy);
+    return survival + campaign;
   };
   let sourceMarchGoal: string | undefined;
   const military = (action: MilitaryAction15, reserve = 0n): CourtRequest15 | null => {
     if (!allowFree) return null;
     if (sourceAction !== undefined) {
       const moving = sourceAction >= 1 && sourceAction <= 11;
-      if (
-        action.kind === 'muster' &&
-        sc.units.find((u) => u.id === action.unitType)?.pc?.icon !== sourceAction - 36
-      )
-        return null;
-      if (action.kind === 'muster' && (sourceAction < 37 || sourceAction > 60)) return null;
       if (action.kind === 'native-muster' && action.nativeAction !== sourceAction) return null;
       if (action.kind !== 'native-muster' && (sourceAction === 62 || sourceAction === 63))
         return null;
@@ -470,7 +577,25 @@ export function planStrategicNPC15(
       return null;
     } // Ineligible candidates are expected; accepted commands still fully validate.
   };
-  const order = (o: DevelopmentOrder15, reserve = 0n): CourtRequest15 | null => {
+  const order = (proposal: DevelopmentOrder15, reserve = 0n, envoy?: string): CourtRequest15 | null => {
+    if (strategy && proposal.kind === 'restore-holding') {
+      const bid = restorationBid15(s, strategy, proposal.targetHoldingId, proposal.bid, funds.availableForNewObligations);
+      if (bid === null) return null;
+      proposal = { ...proposal, bid };
+    }
+    const o = proposal;
+    if (strategy) {
+      if (o.kind === 'rule-holding' && cp.orders.some(prior =>
+        prior.authorization.realmId === actor && prior.quote.seasonIndex === s.turn &&
+        prior.order.kind === 'rule-holding' && prior.order.holdingId === o.holdingId &&
+        prior.status === 'completed' && !prior.results[0]?.success)) return null;
+      if (o.kind === 'declare-war' && (!warAllowed15(s) || strategy.goal !== 'prepare' ||
+          strategy.objective?.owner !== o.targetRealmId || strategy.recovering)) return null;
+      if (o.kind === 'diplomacy' && strategy.recovering &&
+          (o.treaty === 'vassal' || o.demandGold || o.demandTribute)) return null;
+      if (o.kind === 'fortify' && ((economy().result?.netOperating ?? 0n) < 120n || funds.goldAvailable < reserve + 720n))
+        return null;
+    }
     if (sourceAction !== undefined) {
       const holdingType = ['law', 'guild', 'temple', 'source'];
       const matches =
@@ -507,17 +632,38 @@ export function planStrategicNPC15(
         return null;
     }
     try {
-      const q = previewDevelopmentOrder15(s, sc, b, authorization, o);
+      // The ordinary quote checks a deputy's appointment and personal opportunity.
+      const signer = envoy && o.kind === 'diplomacy' ? { ...authorization, characterId: envoy } : authorization;
+      let q = previewDevelopmentOrder15(s, sc, b, signer, o);
+      // At home, cash can replace discretionary RP one for one. Buy only
+      // the improvement still useful before opposition, never the base fee.
+      if (strategy && o.kind === 'agitate' && o.targets.length === 1 &&
+          funds.goldAvailable - reserve >= goldFromGB(20n)) {
+        const target = o.targets[0]!;
+        const site = provinces.get(target.provinceId);
+        if (target.direction === 'raise' && site?.owner === actor && site.loyalty <= 1) {
+          const need = actionThreshold15(o, q, q.targets[0]!) + target.bid - 1n;
+          const spare = (funds.goldAvailable - reserve - q.gold) / 120n;
+          const goldBid = goldFromGB(need <= 0n ? 0n : need < spare ? need : spare);
+          if (target.bid || goldBid) {
+            proposal = { ...o, targets: [{ ...target, bid: rp(0n), goldBid }] };
+            q = previewDevelopmentOrder15(s, sc, b, signer, proposal);
+          }
+        }
+      }
+      if (strategy && q.rp > 0n && o.kind !== 'investiture' && o.kind !== 'cast-realm' &&
+          funds.availableForNewObligations - q.rp < strategy.reserveRP) return null;
       if (
-        q.standard ? !availability.standardAvailable || !availability.personalAvailable : !allowFree
+        q.standard ? !availability.standardAvailable ||
+          (signer === authorization && !availability.personalAvailable) : !allowFree
       )
         return null;
       return q.funded && funds.goldAvailable - q.gold >= reserve
         ? {
             kind: 'reserve',
-            authorization,
+            authorization: signer,
             orderId: `npc-v1-${s.turn}-${courtEventCount15(s)}`,
-            order: o,
+            order: proposal,
           }
         : null;
     } catch {
@@ -530,6 +676,17 @@ export function planStrategicNPC15(
   };
   const executeMarch = (a: Army, destination: string, withdraw = false, goal = destination) => {
     sourceMarchGoal = goal;
+    if (strategy && !withdraw) {
+      if (a.charteredTurn === s.turn) return null;
+      if (visited(a, destination)) return null;
+      if (a.provinceId === strategy.capital && (pressure.get(a.provinceId) ?? 0) > 0 &&
+          powerAt(a.provinceId, true) - armyPower(a, sc) < pressure.get(a.provinceId)!) return null;
+      const target = provinces.get(destination)!;
+      if (!isAlly(provinceController(target)) && !safeAttack(a, destination)) return null;
+      if (target.owner !== actor && !isAlly(provinceController(target)) &&
+          (strategy.goal !== 'invade' || strategy.objective?.id !== destination ||
+            a.units.length < Math.min(assaultNeed, STACK_CAPACITY - (a.characterIds?.length ?? 0)))) return null;
+    }
     if (!allowFree || moved(a) >= NPC_POLICY15.marchesPerArmy || !ready(a)) return null;
     // Check the real march now on a read-only funded projection; no invented funding is executed.
     const cost = due(a)!;
@@ -542,6 +699,7 @@ export function planStrategicNPC15(
           state: {
             ...cp,
             military: {
+              ...cp.military,
               reports: cp.military?.reports ?? [],
               funding: [
                 ...(cp.military?.funding ?? []),
@@ -569,13 +727,41 @@ export function planStrategicNPC15(
       const dest = provinces.get(destination)!;
       const occupation =
         dest.owner !== actor && !isAlly(provinceController(dest)) ? 240n : 0n;
-      if (funds.goldAvailable < cost + q.gold + occupation + (withdraw ? 0n : operatingReserve()))
+      const buffer = strategy ? campaignBudget15(economy(), strategy).survival : operatingReserve();
+      if (funds.goldAvailable < cost + q.gold + occupation + (withdraw ? 0n : buffer))
         return null;
       return cost ? military({ kind: 'fund', armyId: a.id }) : military(action);
     } catch {
       return null;
     }
   };
+  if (strategy && sourceAction === undefined) {
+    // A treaty can expire under a visiting stack. Leave vacant ground by a
+    // quoted withdrawal. Opposing troops still present face the battle sweep.
+    for (const a of armies) {
+      const p = provinces.get(a.provinceId)!;
+      if (mayEnter(s, actor, p) || inContact(p.id) || engagedAttacker15(s, a.id) ||
+          a.retreatedTurn === s.turn || a.charteredTurn === s.turn) continue;
+      const exits = adjacent(p.id).map(id => provinces.get(id)!)
+        .filter(t => isAlly(provinceController(t)) && !inContact(t.id))
+        .sort((a, b) => Number(provinceController(b) === actor) - Number(provinceController(a) === actor) ||
+          compareIds(a.id, b.id));
+      for (const exit of exits) {
+        const request = executeMarch(a, exit.id, true);
+        if (request) return request;
+      }
+    }
+    // Withdraw before spending scarce money on an indefensible siege.
+    for (const a of armies) {
+      if (!occupied.some(p => p.id === a.provinceId) ||
+          (!wouldAbandon15(pressure.get(a.provinceId) ?? 0, powerAt(a.provinceId, true)) &&
+           funds.goldAvailable >= (due(a) ?? 0n) + 120n)) continue;
+      for (const id of adjacent(a.provinceId).filter(id => provinces.get(id)?.owner === actor && !powerAt(id, false))) {
+        const request = executeMarch(a, id, true);
+        if (request) return request;
+      }
+    }
+  }
   // Keep occupation real, paid and stationary. Existing seasonal resolver owns siege damage.
   for (const p of occupied.slice(0, NPC_POLICY15.candidates)) {
     const local = armies.filter((a) => a.provinceId === p.id);
@@ -596,7 +782,11 @@ export function planStrategicNPC15(
       funds.goldAvailable >= 120n
     )
       return { kind: 'fund-occupation', provinceId: p.id, authorization };
-    const title = order({ kind: 'investiture', provinceId: p.id, bid: rp(0n) });
+    // The provincial RP fee never improves the ceremony roll. Only bid out
+    // of surplus after its fee and the next front's reserve are protected.
+    const spare = funds.availableForNewObligations - BigInt(p.level) - (strategy?.reserveRP ?? 0n);
+    const titleBid = strategy && spare >= 12n ? 9n : spare > 1n && strategy ? spare / 2n : 0n;
+    const title = order({ kind: 'investiture', provinceId: p.id, bid: rp(titleBid) });
     if (title) return title;
     for (const a of local) {
       if (phase.round === 3) {
@@ -611,13 +801,31 @@ export function planStrategicNPC15(
       }
     }
   }
+  // A deployment is a real one-member strategic stack. Joining it uses a
+  // member slot and a normal order. Keep the final company slot for the siege.
+  if (strategy && allowFree && sourceAction === undefined && (staging || strategy.goal === 'defend')) {
+    const here = staging?.id ?? objective?.id;
+    const lead = armies.find(a => a.provinceId === here && !a.characterIds?.length &&
+      a.units.length >= 2 && stackSize(a) < STACK_CAPACITY && assaultNeed < STACK_CAPACITY);
+    if (lead && s.characters?.some(c => c.realmId === actor && c.provinceId === here && c.regentId)) {
+      const officer = strategicStacks(s).find(a => a.realmId === actor && !a.units.length &&
+        a.provinceId === here && !!a.characterIds?.length && stackSize(a) + stackSize(lead) <= STACK_CAPACITY &&
+        a.characterIds.every(id => s.characters?.some(c => c.id === id && c.regentId)));
+      if (officer) {
+        const q = military({kind:'join', armyId:lead.id, otherArmyId:officer.id});
+        if (q) return q;
+      }
+    }
+  }
   // Consolidate actual stacks; never manufacture units or reset retreat restrictions.
   for (const a of armies)
     for (const other of at.get(a.provinceId) ?? []) {
       if (
         other.realmId === actor &&
         compareIds(a.id, other.id) < 0 &&
-        a.units.length + (a.characterIds?.length ?? 0) + other.units.length + (other.characterIds?.length ?? 0) <= 15
+        stackSize(a) + stackSize(other) <= STACK_CAPACITY &&
+        (!strategy || (!detached(a.provinceId) && a.retreatedTurn !== s.turn && other.retreatedTurn !== s.turn &&
+          a.charteredTurn !== s.turn && other.charteredTurn !== s.turn))
       ) {
         const request = military({ kind: 'join', armyId: a.id, otherArmyId: other.id });
         if (request) return request;
@@ -627,6 +835,7 @@ export function planStrategicNPC15(
     .filter((p) => (pressure.get(p.id) ?? 0) > powerAt(p.id, true))
     .sort(
       (a, b) =>
+        Number(b.id === strategy?.capital) - Number(a.id === strategy?.capital) ||
         pressure.get(b.id)! - powerAt(b.id, true) - (pressure.get(a.id)! - powerAt(a.id, true)) ||
         compareIds(a.id, b.id),
     );
@@ -636,7 +845,9 @@ export function planStrategicNPC15(
     const p = provinces.get(a.provinceId)!;
     if (
       p.owner !== actor &&
-      (pressure.get(p.id) ?? powerAt(p.id, false)) > armyPower(a, sc) * 1.75
+      (wouldAbandon15(pressure.get(p.id) ?? powerAt(p.id, false),
+          strategy ? powerAt(p.id, true) : armyPower(a, sc)) ||
+        (!p.occupiedBy && strategy?.prolonged.has(p.owner) && !visited(a, p.id)))
     ) {
       for (const id of adjacent(p.id).filter(
         (id) => provinces.get(id)?.owner === actor && !powerAt(id, false),
@@ -657,15 +868,15 @@ export function planStrategicNPC15(
     const name = sc.originalStrategicAI!.actions[sourceAction]!.name;
     const enemy = name.endsWith('_FOE');
     const goals = s.provinces
+      .filter(p => !strategy || (enemy ? p.id === strategy.objective?.id :
+        p.id === strategy.stage?.id || threatened.some(t => t.id === p.id)))
       .filter((p) =>
         enemy
           ? canInvade(p.owner) && (!sourceTarget || p.owner === sourceTarget)
           : p.owner === actor,
       )
       .filter((p) => {
-        const count = (at.get(p.id) ?? [])
-          .filter((a) => a.realmId === actor)
-          .reduce((n, a) => n + a.units.length, 0);
+        const count = stationed(p.id);
         return name.includes('ATTACK')
           ? (at.get(p.id) ?? []).some((a) => !isAlly(a.realmId))
           : name.includes('REINFORCE')
@@ -681,7 +892,7 @@ export function planStrategicNPC15(
         if (
           a.provinceId === goal.id ||
           occupied.some((p) => p.id === a.provinceId) ||
-          (pressure.get(a.provinceId) ?? 0) >= armyPower(a, sc) ||
+          (strategy ? !canSpare(a) : (pressure.get(a.provinceId) ?? 0) >= armyPower(a, sc)) ||
           (!enemy && powerAt(goal.id, true) >= armyPower(a, sc)) ||
           !safeAttack(a, goal.id)
         )
@@ -693,44 +904,87 @@ export function planStrategicNPC15(
         }
       }
   }
-  const reinforcement = [
-    ...threatened,
-    ...occupied.filter(
-      (p) =>
-        (at.get(p.id) ?? [])
-          .filter((a) => a.realmId === actor)
-          .reduce((n, a) => n + a.units.length, 0) <
-        Math.max(investitureGarrison(s, p), hostileFortLevel(s, p, actor)),
-    ),
-  ];
+  const understrengthGarrisons = occupied.filter((p) => stationed(p.id) < garrison(p));
+  const reinforcement = [...threatened, ...understrengthGarrisons];
+  // Keep converging on a single reachable staging point across decisions. A
+  // besieging stack still needs the actual paid garrison, even at zero upkeep.
+  if (strategy && sourceAction === undefined && strategy.stage && strategy.objective) {
+    const need = assaultNeed;
+    const mustered = (at.get(strategy.stage.id) ?? []).filter(a => a.realmId === actor);
+    if (stationed(strategy.stage.id) < need || (stationed(strategy.stage.id) < STACK_CAPACITY &&
+        !mustered.some(a => a.units.length >= need && safeAttack(a, strategy.objective!.id))))
+      reinforcement.push(strategy.stage);
+  }
+  if (strategy && sourceAction === undefined && !reinforcement.length && strategy.p.loyalty >= 5 &&
+      s.difficulty !== 'easy' && strategy.wars.length) {
+    // Defend a reachable partner against a mutual enemy. Passage alone is
+    // insufficient. Neither their armies nor their actions are ours to spend.
+    const help = s.provinces.find(p => {
+      if (p.owner === actor || powerAt(p.id, true)) return false;
+      const t = relation(s, actor, p.owner);
+      return (t?.kind === 'alliance' || t?.kind === 'vassal') &&
+        adjacent(p.id).some(id => strategy.wars.some(enemy => mayInvade(s, enemy, p.owner) &&
+          (at.get(id) ?? []).some(a => a.realmId === enemy)));
+    });
+    if (help) reinforcement.push(help);
+  }
   for (const target of reinforcement.slice(0, 4))
     for (const a of armies) {
       if (
         a.provinceId === target.id ||
         occupied.some((p) => p.id === a.provinceId) ||
-        (pressure.get(a.provinceId) ?? 0) > 0
+        !canSpare(a) || (strategy && stationed(target.id) >= Math.max(
+          target.id === staging?.id ? assaultNeed : 0, localJob(target.id), target.owner !== actor ? 1 : 0))
       )
         continue;
       const id = route(a, target.id);
       if (id && !visited(a, id)) {
-        const request = executeMarch(a, id);
+        const request = executeMarch(a, id, false, target.id);
         if (request) return request;
       }
     }
+  // A border army can supply a detachment even when moving everyone
+  // would invite a counterattack. Keep officers with the local guard.
+  if (strategy && allowFree && sourceAction === undefined && funds.goldAvailable > operatingReserve()) {
+    for (const t of reinforcement.slice(0, 4)) {
+      const need = Math.max(localJob(t.id), t.id === staging?.id ? assaultNeed : 0) - stationed(t.id);
+      if (need <= 0) continue;
+      for (const a of armies) {
+        const from = a.provinceId;
+        if (from === t.id || from === staging?.id || provinces.get(from)?.owner !== actor ||
+            a.units.length < 3 || a.retreatedTurn === s.turn || a.charteredTurn === s.turn ||
+            moved(a) || detached(from) || engagedAttacker15(s,a.id)) continue;
+        const spare = Math.min(need, a.units.length - 1, stationed(from) - localJob(from));
+        if (spare < 1 || !route(a,t.id)) continue;
+        const units = [...a.units].sort((x,y) => y.strength - x.strength || compareIds(x.id,y.id));
+        const split = military({kind:'split',armyId:a.id,unitIds:units.slice(0,spare).map(u=>u.id)});
+        if (split) return split;
+      }
+    }
+  }
   // A declaration must have a reachable, favorable target, a grievance/hostile reaction,
   // and money for the subsequent march. Existing treaties and liege chains retain protection.
-  for (const a of armies) {
+  const spearheads = strategy ? armies.filter(a => objective && staging &&
+    adjacent(a.provinceId).includes(objective.id) && !engagedAttacker15(s, a.id))
+    .sort((a,b) => armyPower(b,sc) - armyPower(a,sc) || compareIds(a.id,b.id)) : armies;
+  for (const a of spearheads) {
     if (
       occupied.some((p) => p.id === a.provinceId) ||
-      (pressure.get(a.provinceId) ?? 0) > armyPower(a, sc) ||
+      (pressure.get(a.provinceId) ?? 0) > powerAt(a.provinceId, true) ||
       moved(a) >= NPC_POLICY15.marchesPerArmy
     )
       continue;
     for (const id of adjacent(a.provinceId)) {
       const p = provinces.get(id)!,
         target = provinceController(p);
+      if (strategy && strategy.objective?.id !== id) continue;
       if (target === actor || isAlly(target) || visited(a, id) || !safeAttack(a, id))
         continue;
+      if (strategy && (strategy.goal === 'recover' ||
+          a.units.length < Math.min(assaultNeed, STACK_CAPACITY - (a.characterIds?.length ?? 0)) ||
+          (assaultNeed > a.units.length && stationed(a.provinceId) < assaultNeed) ||
+          cp.military?.engagements?.some(e => e.status === 'pending' && e.provinceId === id && e.realmId === actor) ||
+          funds.availableForNewObligations < BigInt(p.level))) continue;
       if (canInvade(target)) {
         const request = executeMarch(a, id);
         if (request) return request;
@@ -740,11 +994,15 @@ export function planStrategicNPC15(
         const price = movementCost(s, sc, a, id),
           funding = due(a);
         if (
-          (hostile(target) ||
+          (strategy?.goal === 'prepare' || hostile(target) ||
             grievance ||
             reaction(target) <= (sourceAction !== undefined ? 39 : 25)) &&
           // Imperial City is excluded from opportunistic war in the inspected source.
           findById(sc.realms, target)?.original?.index !== 3 &&
+          a.charteredTurn !== s.turn &&
+          (!charterBetween(sc, a.provinceId, id) ||
+            (isAlly(provinceController(provinces.get(a.provinceId)!)) &&
+              [a.provinceId, id].every(pid => s.ports?.some(port => port.provinceId === pid && port.kind === 'seaport')))) &&
           price !== null &&
           funding !== null &&
           funds.goldAvailable >= funding + goldFromLegacyGB(price) + 240n + operatingReserve() &&
@@ -761,10 +1019,12 @@ export function planStrategicNPC15(
             (e) =>
               e.realmId !== target &&
               !isAlly(e.realmId) &&
+              !defendsAlly15(s, p, actor, e.realmId) &&
               !canInvade(e.realmId),
           )
         ) {
-          const request = order({ kind: 'declare-war', targetRealmId: target });
+          const request = order({ kind: 'declare-war', targetRealmId: target },
+            strategy ? funding + goldFromLegacyGB(price) + 240n + operatingReserve() : 0n);
           if (request) return request;
         }
       }
@@ -773,10 +1033,11 @@ export function planStrategicNPC15(
   // Approach existing war fronts from the interior without leaving required occupation garrisons.
   const fronts = own
     .filter((p) =>
-      adjacent(p.id).some((id) => canInvade(provinceController(provinces.get(id)!))),
+      adjacent(p.id).some((id) => (!strategy || strategy.objective?.id === id) &&
+        canInvade(provinceController(provinces.get(id)!))),
     )
     .slice(0, 4);
-  for (const a of armies) {
+  for (const a of strategy ? [] : armies) {
     if (
       occupied.some((p) => p.id === a.provinceId) ||
       fronts.some((p) => p.id === a.provinceId) ||
@@ -796,6 +1057,90 @@ export function planStrategicNPC15(
   const forecast = economy();
   const reserve = operatingReserve();
   const surplus = forecast.income.ordinary - forecast.expenses.payable;
+  const mission = (id: string) => {
+    const here = provinces.get(id)!;
+    if (here.occupiedBy === actor && here.owner !== actor) return garrison(here);
+    if (id === staging?.id && objective) {
+      const lead = (at.get(id) ?? []).some(a => a.realmId === actor &&
+        a.units.length >= Math.min(assaultNeed, STACK_CAPACITY - (a.characterIds?.length ?? 0)) &&
+        safeAttack(a, objective.id));
+      const need = lead ? assaultNeed : Math.min(STACK_CAPACITY, Math.max(assaultNeed, stationed(id) + 2));
+      return Math.max(assaultNeed, need, localJob(id));
+    }
+    return localJob(id);
+  };
+  // A displaced ruler has no home garrison to trim. Once a host permits a
+  // court, allow one release per round until its first level is sustainable.
+  const displaced = strategy?.p.displaced && !occupied.length;
+  const court = displaced && courtQuote15(s, actor);
+  const reopen = court && court.legalSeat && !court.paidLevel &&
+    surplus < goldFromGB(1n) && surplus + forecast.expenses.militaryPayable >= goldFromGB(1n);
+  if (strategy && allowFree && sourceAction === undefined &&
+      (reopen || (surplus < 0n && funds.goldAvailable < reserve)) &&
+      forecast.expenses.militaryPayable && !npcPayrollExempt(s, sc, actor) &&
+      !(reopen ? disbanded : cp.military?.reports.some(r =>
+        r.realmId === actor && r.kind === 'disband' && r.season === s.turn))) {
+    const excess = armies.filter(a => !inContact(a.provinceId) && !pendingAttackersAt15(s, a.provinceId).length &&
+      (displaced ? strategy.memory.units > 1 && canSpare(a) && !moved(a)
+        : provinces.get(a.provinceId)?.owner === actor && stationed(a.provinceId) > mission(a.provinceId)))
+      .flatMap(a => a.units.map(u => {
+        const profile = findById(sc.units, u.type);
+        const upkeep = profile ? militaryUpkeepGB15(profile, u) : 0;
+        return { a, u, power: (profile?.power ?? 0) + Number(!!u.blessed), upkeep };
+      }))
+      .filter(x => x.upkeep > 0)
+      .sort((a,b) => a.u.strength * a.power / a.upkeep -
+        b.u.strength * b.power / b.upkeep || compareIds(a.u.id,b.u.id))[0];
+    if (excess) {
+      const request = military({kind:'disband', armyId:excess.a.id, unitId:excess.u.id});
+      if (request) return request;
+    }
+  }
+  const project = (): CourtRequest15 | null => {
+    if (!strategy || sourceAction !== undefined || !availability.standardAvailable)
+      return null;
+    if (!availability.personalAvailable) {
+      if (!strategy.wars.length || cp.orders.some(o => o.authorization.realmId === actor &&
+          o.quote.seasonIndex === s.turn && o.order.kind === 'diplomacy')) return null;
+      return peace15(s, sc, strategy, funds.goldAvailable, reserve,
+        funds.availableForNewObligations - strategy.reserveRP, courtQuote15(s, actor).effectiveLevel,
+        surplus < 0n, order);
+    }
+    // Rebuild a landed court after losing its last eligible deputy, including
+    // when the deputy succeeded. Opening the roster is a real seeded command.
+    // Do not preview its draws or promote the recruit on appointment.
+    if (needsDeputy15(s, sc, b, actor, authorization.characterId) &&
+        funds.goldAvailable >= reserve + goldFromGB(1n)) {
+      const roster = cp.characterProgress?.rosters.find(r => r.realmId === actor && r.season === s.turn);
+      if (!roster && allowFree &&
+          (strategy.p.ruler.original?.identity as { alignment?: number } | undefined)?.alignment !== undefined &&
+          sc.regents?.some(c => !recruitCandidateProblem15(s, sc, b, actor, c.id)))
+        return { kind: 'recruit-roster', authorization };
+      if (roster?.characterIds.length) {
+        const seats = [...own].sort((a, b) =>
+          Number(b.id === strategy.capital) - Number(a.id === strategy.capital) ||
+          b.level - a.level || compareIds(a.id, b.id));
+        for (const seat of seats)
+          for (const characterId of roster.characterIds) {
+            const hire = order({ kind: 'recruit-lieutenant', characterId, provinceId: seat.id }, reserve);
+            if (hire) return hire;
+          }
+      }
+    }
+    return strategicProjects15(s, sc, strategy, authorization, order, reserve, allowFree, forecast);
+  };
+  // Give an old defensive war a chance to settle before raising an
+  // expedition that would require a fresh declaration in the other direction.
+  const seekPeace = objective && strategy?.prolonged.has(objective.owner) &&
+    !canInvade(objective.owner) && !strategy.homelands.has(objective.id) &&
+    !own.some(t => t.occupiedBy === objective.owner);
+  const canMuster = allowFree && musterCount < NPC_POLICY15.musters;
+  const mobilize = !seekPeace && staging && canMuster &&
+    (strategy?.goal === 'invade' || warAllowed15(s)) && stationed(staging.id) < mission(staging.id);
+  if (!mobilize) {
+    const request = project();
+    if (request) return request;
+  }
   if (sourceAction !== undefined) {
     const holdings = s.holdings
       .filter((h) => h.realmId === actor && !h.destroyed)
@@ -885,7 +1230,7 @@ export function planStrategicNPC15(
         if (request) return request;
       }
     }
-    if (sourceAction === 28 || sourceAction === 29) {
+    if (!strategy && (sourceAction === 28 || sourceAction === 29)) {
       const reach = new Set([
         ...own.map((p) => p.id),
         ...own.flatMap((p) => adjacent(p.id)),
@@ -1104,7 +1449,7 @@ export function planStrategicNPC15(
             }
         }
     }
-    if (sourceAction === 27 || sourceAction === 30) {
+    if (!strategy && (sourceAction === 27 || sourceAction === 30)) {
       const neighbors = [
         ...new Set(own.flatMap((p) => adjacent(p.id).map((id) => provinces.get(id)!.owner))),
       ].filter((id) => id !== actor && (!sourceTarget || id === sourceTarget));
@@ -1131,67 +1476,109 @@ export function planStrategicNPC15(
   // MAPAI.CPP ACTION_MUSTER_CSKL (62): FindProv's own-province/muster-cap/fewest-units choice,
   // ordinary free muster, UnitMusterCost 4 GB and zero native upkeep. ACTION_MUSTER_CSPD (63) has
   // no FindProv province case, so the native executor rerolls; the shared quote reports that.
-  if ((sourceAction === 62 || sourceAction === 63) && allowFree && musterCount < NPC_POLICY15.musters) {
-    const units = (id: string) =>
-      (at.get(id) ?? []).filter((a) => a.realmId === actor).reduce((n, a) => n + a.units.length, 0);
-    for (const p of [...own].sort((a, b) => units(a.id) - units(b.id) || compareIds(a.id, b.id))) {
+  if (canMuster && (sourceAction === 62 || sourceAction === 63)) {
+    for (const p of [...own].sort((a, b) => stationed(a.id) - stationed(b.id) || compareIds(a.id, b.id))) {
+      if (strategy && stationed(p.id) >= mission(p.id)) continue;
       const request = military(
         { kind: 'native-muster', provinceId: p.id, nativeAction: sourceAction },
-        operatingReserve(),
+        reserve,
       );
       if (request) return request;
     }
     return end;
   }
-  if (
-    allowFree &&
-    musterCount < NPC_POLICY15.musters
-  ) {
+  if (canMuster && (sourceAction === undefined || (sourceAction >= 37 && sourceAction <= 60))) {
+    const transit = staging && staging.owner !== actor ? own.filter(t => adjacent(t.id).includes(staging.id)) : [];
     const targets = [
       ...new Map(
         [
           ...threatened,
-          ...occupied.filter(
-            (p) =>
-              (at.get(p.id) ?? [])
-                .filter((a) => a.realmId === actor)
-                .reduce((n, a) => n + a.units.length, 0) <
-              Math.max(investitureGarrison(s, p), hostileFortLevel(s, p, actor)),
-          ),
+          ...(strategy?.stage ? [strategy.stage] : []),
+          ...transit,
+          ...understrengthGarrisons,
           ...fronts,
-          ...own.filter((p) => !powerAt(p.id, true)),
+          ...own.filter((p) => strategy ? stationed(p.id) < localJob(p.id) : !powerAt(p.id, true)),
         ].map((p) => [p.id, p]),
       ).values(),
     ].slice(0, NPC_POLICY15.candidates);
     // One modest peacetime garrison per province; active fronts recruit only to a real need.
     for (const p of targets) {
-      const count = (at.get(p.id) ?? [])
-        .filter((a) => a.realmId === actor)
-        .reduce((n, a) => n + a.units.length, 0);
-      const need =
-        p.occupiedBy === actor
-          ? investitureGarrison(s, p)
-          : (pressure.get(p.id) ?? 0) > powerAt(p.id, true) || fronts.some((f) => f.id === p.id)
-            ? 6
-            : 1;
+      const count = stationed(p.id);
+      const preparing = strategy?.stage?.id === p.id;
+      const target = strategy?.objective;
+      const front = fronts.some(f => f.id === p.id);
+      let need = front || (pressure.get(p.id) ?? 0) > powerAt(p.id, true) ? 6 : 1;
+      if (p.occupiedBy === actor) need = investitureGarrison(s, p);
+      if (strategy) need = mission(p.id);
+      if (staging && transit[0]?.id === p.id && stationed(staging.id) < assaultNeed)
+        need += assaultNeed - stationed(staging.id);
       if (count >= need) continue;
+      const opposition = target ? oppositionAt(target.id).flatMap(a => a.units) : [];
+      const mounted = opposition.some(u => findById(sc.units, u.type)?.mobility === 'mounted');
+      const light = opposition.some(u => [4,5].includes(findById(sc.units,u.type)?.pc?.icon ?? -1));
+      const terrain = findById(sc.provinces, target?.id ?? p.id)?.terrain;
+      const field = preparing || transit.includes(p) || (pressure.get(p.id) ?? 0) > 0;
+      const exempt = npcPayrollExempt(s, sc, actor);
+      const investing = field && funds.goldAvailable > reserve + 1200n && (surplus >= 240n || exempt);
+      const local = (at.get(p.id) ?? []).filter(a => a.realmId === actor);
+      const command = local.some(a => a.characterIds?.length);
+      const bonus = strategy?.p.spells.has('bless-army') && funds.availableForNewObligations > 10n;
+      const value = (unit: Scenario['units'][number]) => {
+        const racial = strategy?.p.style === 'rhuobhe' ? 'elf' : strategy?.p.style;
+        const matches = !!racial && unit.pc?.race === racial;
+        const card = unit.pc!;
+        const counter = (mounted && (card.bonus === 'pikemen' || card.bonus.includes('vs-cavalry'))) ||
+          (light && card.bonus.includes('pikes-irreg'));
+        if (!strategy) return (unit.power + (matches ? 2 : 0) + (counter ? 3 : 0)) / Math.max(1,unit.cost + unit.upkeep);
+        const rough = terrain !== 'coast' && terrain !== 'plains' && card.bonus === 'ignore-terrain';
+        const repeat = local.flatMap(a => a.units).filter(u => u.type === unit.id).length;
+        const power = unit.power + (counter ? 4 : 0) + (matches ? 2 : 0) + (rough ? 2 : 0) +
+          card.defense * (field ? 0.6 : 0.35) + card.move * (field ? 0.7 : 0.1) +
+          (command ? card.morale * 0.3 : 0) + (bonus ? card.missile * 0.4 : 0) -
+          Math.min(4, repeat) * (field ? 0.8 : 0.4);
+        const cost = unit.cost + (exempt ? 0 : unit.upkeep * strategy.p.horizon);
+        return power - cost * (investing ? 0.32 : field ? 0.9 : 1.15);
+      };
+      if (strategy && field && sourceAction === undefined && hasStrategicItem15(s, authorization.characterId, 111)) {
+        const q = military({kind:'chalice-muster',provinceId:p.id}, reserve);
+        if (q) return q;
+      }
+      const budget = strategy ? campaignBudget15(forecast, strategy).survival : reserve;
+      const batch = [];
+      let totalCost = 0n, totalUpkeep = 0n;
+      const slots = Math.min(need - count, p.level - (p.musteredTurn === s.turn ? p.musteredCount ?? 0 : 0),
+        strategy && sourceAction === undefined && field ? 3 : 1);
+      if (slots <= 0) continue;
       for (const unit of sc.units
-        .filter((u) => u.pc && u.recruitable)
+        .filter((u) => u.pc && u.recruitable && (sourceAction === undefined || u.pc.icon === sourceAction - 36))
         .sort(
           (a, b) =>
-            b.power / Math.max(1, b.cost + b.upkeep) - a.power / Math.max(1, a.cost + a.upkeep) ||
+            value(b) - value(a) ||
             compareIds(a.id, b.id),
         )) {
-        const upkeep = npcPayrollExempt(s, sc, actor) ? 0n : goldFromLegacyGB(unit.upkeep);
-        if (surplus < upkeep || recruitmentProblem(s, sc, actor, p.id, unit.id)) continue;
-        const request = military(
-          { kind: 'muster', provinceId: p.id, unitType: unit.id },
-          reserve + upkeep * 2n,
-        );
+        const upkeep = exempt ? 0n : goldFromLegacyGB(unit.upkeep), cost = goldFromLegacyGB(unit.cost);
+        if (surplus < totalUpkeep + upkeep || funds.goldAvailable < budget + totalCost + cost +
+            (totalUpkeep + upkeep) * 2n || recruitmentProblem(s, sc, actor, p.id, unit.id)) continue;
+        batch.push(unit.id);
+        totalCost += cost;
+        totalUpkeep += upkeep;
+        if (batch.length >= slots) break;
+      }
+      if (batch.length) {
+        const request = military({ kind: 'muster', provinceId: p.id, unitType: batch[0]!,
+          ...(batch.length > 1 ? { additionalUnitTypes: batch.slice(1) } : {}) },
+          budget + totalUpkeep * 2n);
         if (request) return request;
       }
     }
   }
+  if (mobilize) {
+    const request = project();
+    if (request) return request;
+  }
+  // The HD project scan already covered discretionary orders. A recovered
+  // Rule proposal still needs its own typed candidates before the next draw.
+  if (strategy && (sourceAction === undefined || sourceAction < 75 || sourceAction > 79)) return end;
   // Peace when unable to sustain the front; friendly neighbors may negotiate real passage.
   const neighbors = [
     ...new Set(own.flatMap((p) => adjacent(p.id).map((id) => provinces.get(id)!.owner))),
@@ -1199,7 +1586,7 @@ export function planStrategicNPC15(
     .filter((id) => id !== actor)
     .sort(compareIds)
     .slice(0, NPC_POLICY15.candidates);
-  for (const target of neighbors) {
+  for (const target of strategy ? [] : neighbors) {
     const t = relation(s, actor, target);
     if (t?.kind === 'vassal' || t?.lastProposalTurn === s.turn) continue;
     const peace = hostile(target) && (surplus < 0n || threatened.length > 0);
@@ -1220,8 +1607,10 @@ export function planStrategicNPC15(
       if (request) return request;
     }
   }
+  const requestedType = strategy && sourceAction !== undefined
+    ? ['law', 'guild', 'temple', 'source'][sourceAction - 76] : undefined;
   for (const h of s.holdings
-    .filter((h) => h.realmId === actor && !h.destroyed)
+    .filter((h) => h.realmId === actor && !h.destroyed && (!strategy || h.type === requestedType))
     .sort(
       (a, b) =>
         Number(!!b.contested || !!b.suppression15?.political) -
@@ -1237,7 +1626,9 @@ export function planStrategicNPC15(
     if (request) return request;
   }
   // Development is lower priority than retaining military and seasonal obligations.
-  for (const p of own.slice(0, 3)) {
+  if (strategy && sourceAction !== 75) return end;
+  const development = strategy ? provinceProjects15(s, sc, actor, own) : own;
+  for (const p of development.slice(0, 3)) {
     const request = order({ kind: 'rule-province', provinceId: p.id }, reserve + 240n);
     if (request) return request;
   }

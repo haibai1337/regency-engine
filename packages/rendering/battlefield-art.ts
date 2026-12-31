@@ -12,7 +12,7 @@ import { validateArcherTrial, archerTrialCell } from '../import-tools/battlefiel
 import {
   decodeAdventureScene,
   decodeCaveSpace,
-  decodePalaceScene,
+  decodeExpeditionScene, decodePalaceScene,
   decodeMalentorScene,
   type AdventurePack,
 } from '../import-tools/adventure';
@@ -391,6 +391,7 @@ function decodeOriginalSceneImages(
   return { images, sequences, decodedBytes };
 }
 
+import { levels, expeditions, isExpedition } from '../core/adventure-expeditions';
 export async function loadAdventureArt(
   signal: AbortSignal,
   encounter = false,
@@ -399,7 +400,7 @@ export async function loadAdventureArt(
 ) {
   const start = performance.now(),
     response = await fetch(
-      '/original/adventure/' + (selected === 'TUTOR' ? 'manifest.json' : selected === 'NOWEL_KW' ? 'rose-palace.json' : 'malentor.json'),
+      '/original/adventure/' + (isExpedition(selected) ? expeditions[selected].slug + '.json' : selected === 'TUTOR' ? 'manifest.json' : selected === 'NOWEL_KW' ? 'rose-palace.json' : 'malentor.json'),
       { signal },
     );
   if (!response.ok)
@@ -408,8 +409,8 @@ export async function loadAdventureArt(
   if (
     pack.version !== 1 ||
     pack.sceneId !== selected ||
-    pack.slice !== (selected === 'TUTOR' ? 'TUTOR-entrance-v1' : selected === 'NOWEL_KW' ? 'NOWEL_KW-v1' : 'DOOM_MW-entrance-v1') ||
-    Object.keys(pack.resources).length > (selected === 'TUTOR' ? 128 : 256)
+    pack.slice !== (isExpedition(selected) ? selected+'-v1' : selected === 'TUTOR' ? 'TUTOR-entrance-v1' : selected === 'NOWEL_KW' ? 'NOWEL_KW-v1' : 'DOOM_MW-entrance-v1') ||
+    Object.keys(pack.resources).length > (selected === 'TUTOR' ? 128 : levels[selected]?464:isExpedition(selected)?336:256)
   )
     throw Error('Unsupported Adventure pack');
   if (encounter && !pack.encounter) throw Error('Original encounter resources are unavailable.');
@@ -426,10 +427,11 @@ export async function loadAdventureArt(
     return b;
   };
   const decoding = performance.now(),
-    wad = decodeBattlefieldWad(source(`WADS/${selected}.WAD`));
+    wad = decodeBattlefieldWad(source(`WADS/${selected}.WAD`), selected);
   const scene =
       selected === 'TUTOR'
         ? decodeAdventureScene(source('SCENES/TUTOR.SCN'))
+        : isExpedition(selected) ? decodeExpeditionScene(source('SCENES/'+selected+'.SCN'), selected)
         : selected === 'NOWEL_KW' ? decodePalaceScene(source('SCENES/NOWEL_KW.SCN'))
         : decodeMalentorScene(source('SCENES/DOOM_MW.SCN')),
     bsp = decodeSceneBsp(wad, source(`WADS/${selected}.WAD`)),
@@ -451,8 +453,17 @@ export async function loadAdventureArt(
     new DataView(col.buffer, col.byteOffset, col.byteLength).getUint32(4, true) !== 0xb123
   )
     throw Error('Invalid original Adventure palette');
+  const level=levels[selected];
+  let other;
+  if(level && isExpedition(selected)) {
+    const raw=source('WADS/'+level.second+'.WAD');
+    decodeExpeditionScene(source('SCENES/'+level.second+'.SCN'),selected,true);
+    const wad=decodeBattlefieldWad(raw), bsp=decodeSceneBsp(wad,raw);
+    other={wad,bsp,cells:sceneCells(wad,bsp)};
+  }
   const decoded = decodeOriginalSceneImages(signal, resources, buffers, col.slice(8));
   return {
+    other,
     palette:col.slice(8),
     pack,
     wad,

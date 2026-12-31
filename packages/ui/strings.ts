@@ -192,6 +192,8 @@ export function logText(
       return `The defenses of ${province} are strengthened.`;
     case 'holding.improved':
       return 'A holding grows in influence.';
+    case 'war.expired':
+      return `The war between ${realm} and ${target} ends after ${d.seasons} seasons without hostilities.`;
     case 'treaty.accepted':
       return d.kind === 'war'
         ? `${realm} declares war on ${target}.`

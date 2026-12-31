@@ -479,23 +479,23 @@ export function declarePCWar(state: StoredCampaign, s: Scenario, actor: string, 
       r.controller === 'ai' &&
       s.realms.some((d) => d.id === r.id && d.domainType === 'territorial'),
   );
-  const attackers = [
-    actor,
-    ...eligible
-      .filter((r) => r.id !== target && r.id !== actor && full(r.id, actor) && !full(r.id, target))
-      .map((r) => r.id),
-  ];
-  const defenders =
-    state.realms.find((r) => r.id === target)?.controller === 'ai'
-      ? [
-          target,
-          ...eligible
-            .filter(
-              (r) => r.id !== actor && r.id !== target && full(r.id, target) && !full(r.id, actor),
-            )
-            .map((r) => r.id),
-        ]
-      : [];
+  const modern = state.domainRules?.id === 'birthright-1.5';
+  const partners = (host: string, opponent: string) =>
+    eligible
+      .filter(({ id }) => id !== host && id !== opponent && full(id, host) && !full(id, opponent))
+      .map(({ id }) => id);
+  const aiTarget = state.realms.find((r) => r.id === target)?.controller === 'ai';
+  const attackers = partners(actor, target);
+  const defenders = aiTarget || modern ? partners(target, actor) : [];
+  // Read all guarantees before declarations change treaties. In 1.5 a direct
+  // ally answers an intervening enemy too, but these replies call no new allies.
+  const replies: [string, string][] = [];
+  if (modern) {
+    for (const from of attackers)
+      for (const ally of partners(target, from)) replies.push([ally, from]);
+    for (const from of defenders)
+      for (const ally of partners(actor, from)) replies.push([ally, from]);
+  }
   const declare = (from: string, to: string) => {
     state.warDeclarations ??= [];
     if (state.warDeclarations.some((w) => w.actor === from && w.target === to)) return;
@@ -529,8 +529,11 @@ export function declarePCWar(state: StoredCampaign, s: Scenario, actor: string, 
       data: { target: to, kind: 'war' },
     });
   };
-  for (const from of [...new Set(attackers)]) declare(from, target);
-  for (const from of [...new Set(defenders)]) declare(from, actor);
+  declare(actor, target);
+  for (const from of attackers) declare(from, target);
+  if (aiTarget) declare(target, actor);
+  for (const from of defenders) declare(from, actor);
+  for (const [from, to] of replies) declare(from, to);
 }
 export function empirePoints(state: StoredCampaign, s: Scenario, realm: string) {
   const relations = relationsFor<StoredCampaign['treaties'][number]>(state.treaties, realm);

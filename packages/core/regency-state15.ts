@@ -71,6 +71,7 @@ export const regencyOperation15Codec = z.discriminatedUnion('kind', [
   z.strictObject({ kind:z.literal('editor-score'), characterId:id, score:rp }),
   z.strictObject({ kind: z.literal('campaign-resources'), boundaryId: id, resources: z.array(campaignResource15Codec) }),
   // Increment 6: a MONSTERS special controller pays its real march fee from its own Treasury.
+  z.strictObject({kind:z.literal('adventure-gold'),realmId:id,reference:id,gold:gb}),
   z.strictObject({ kind: z.literal('controller-fee'), realmId: id, reference: id, gold: gb }),
   z.strictObject({
     kind: z.literal('fealty-transfer'),
@@ -170,6 +171,7 @@ const receipt = z.strictObject({
     'alchemy',
     'settlement-cash',
     'campaign-event',
+    'adventure-gold',
     'controller-fee',
   ]),
   obligationId: id.nullable(),

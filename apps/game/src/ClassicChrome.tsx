@@ -130,6 +130,7 @@ export function ClassicMainMenu({
 }
 interface Props {
   observeOnly?: boolean;
+  autoplayButton?: React.ReactNode;
   endingSeason: boolean;
   pack: OriginalAssets;
   state: Campaign;
@@ -206,6 +207,7 @@ export function ClassicCampaign({
   mainMenu,
   homeRealm,
   observeOnly,
+  autoplayButton,
   endingSeason,
 }: Props) {
   const [inspecting, setInspecting] = useState(false);
@@ -342,6 +344,7 @@ export function ClassicCampaign({
   });
   const primary = !maintenanceMode && phase === 'actions';
   const showWindow = !!receipt || inspecting;
+  const showCouncil = councilOpen && !receipt;
   return (
     <div
       className={
@@ -497,6 +500,7 @@ export function ClassicCampaign({
           overlay={overlay}
           observeOnly={observeOnly}
           blocked={showWindow || councilOpen || !!mode || (!!reason && !maintenanceMode)}
+          coveredByCouncil={showCouncil}
           picking={picking}
           onSelect={select}
           onInspect={(id) => {
@@ -586,6 +590,7 @@ export function ClassicCampaign({
                 : 'Realm management')}
         </div>
         <nav aria-label="Game controls">
+          {autoplayButton}
           <button onClick={save} aria-label="Save game" disabled={observeOnly}>
             Save
           </button>
@@ -647,7 +652,7 @@ export function ClassicCampaign({
           <button onClick={mainMenu}>Main menu</button>
         </div>
       )}
-      {councilOpen && !receipt && (
+      {showCouncil && (
         <CouncilScreen
           pack={pack}
           state={state}

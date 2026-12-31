@@ -18,7 +18,7 @@ import {
   type strategicChoices15,
   type StrategicDraft15,
 } from './strategic-action-ui15';
-import { provinceName15, realmName15, assetName15 } from './sierra-navigation15';
+import { provinceName15, realmName15, assetName15, otherResponders15 } from './sierra-navigation15';
 
 export function StrategicActionFields15({
   state: s,
@@ -238,7 +238,7 @@ export function StrategicQuoteDetails15({
                 ? 'intelligence check'
                 : 'loyalty check'}{' '}
             · {actionChance(threshold, percent)} before responses. Eligible responders:{' '}
-            {t.responders.map((r) => realmName15(sc, r)).join(', ') || 'none'}. {percent ? 'Each opposing RP reduces the chance by up to 5 percentage points.' : 'Each opposing RP raises the required result by one.'}
+            {otherResponders15(t, q.realmId).map((r) => realmName15(sc, r)).join(', ') || 'none'}. {percent ? 'Each opposing RP reduces the chance by up to 5 percentage points.' : 'Each opposing RP raises the required result by one.'}
           </p>
         );
       })}

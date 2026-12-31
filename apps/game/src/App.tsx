@@ -1,4 +1,6 @@
+import { byVersion } from '../../../packages/core/adventure-expeditions';
 import { PercentageOdds } from './action-chance';
+import { SeawardLetter, seawardReturn } from './SeawardLetters';
 import { AdventureSites15, lastExpedition15 } from './AdventureSites15';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { adventureParticipant, adventureReferenceParticipant, validateAdventureParticipant, type AdventureParticipant } from '../../../packages/core/adventure-participant';
@@ -63,6 +65,7 @@ import {
   defaultSettings,
   downloadCampaign,
   readCampaign,
+  EmptyCampaignSlot,
   loadSettings,
   persistSettings,
   pendingCampaignWrites,
@@ -70,7 +73,7 @@ import {
   type Settings,
 } from './storage';
 type Dialog = 'new' | 'load' | 'settings' | 'help' | 'menu' | 'editor' | null;
-type AdventureStart = { party?:boolean; name: string; load: (scenario: Scenario) => Promise<string> };
+type AdventureStart = { soloCourt?:boolean; party?:boolean; name: string; load: (scenario: Scenario) => Promise<string> };
 export function App({ adventure = false, onCloseAdventure, adventureStart }: {
   adventureStart?: AdventureStart;
   adventure?: boolean;
@@ -78,6 +81,7 @@ export function App({ adventure = false, onCloseAdventure, adventureStart }: {
 } = {}) {
   const [original, setOriginal] = useState<OriginalAssets | null>(null);
   const [scenario, setScenario] = useState<Scenario | null>(null);
+  const [legacyScenario, setLegacyScenario] = useState<Scenario | null>(null);
   const [overlays15, setOverlays15] = useState<CharacterOverlays35 | null>(null);
   const [overlayError15, setOverlayError15] = useState('');
   const [assetError, setAssetError] = useState('');
@@ -94,10 +98,12 @@ export function App({ adventure = false, onCloseAdventure, adventureStart }: {
       .catch((error) => {
         if (active) setAssetError(String(error.message ?? error));
       });
-    void loadAnuireReference()
+    // Isolated adventure rehearsals use their own fixed reference world.
+    void loadAnuireReference(adventureStart || adventure ? 'reference' : 'standard')
       .then((data) => {
         if (active) {
           setScenario(data.scenario);
+          setLegacyScenario(data.legacyScenario);
           setOverlays15(data.overlays);
           setOverlayError15(data.overlayError);
         }
@@ -115,6 +121,7 @@ export function App({ adventure = false, onCloseAdventure, adventureStart }: {
     return (
       <Game
         adventureStart={adventureStart}
+        legacyScenario={legacyScenario ?? scenario}
         original={original}
         scenario={scenario}
         overlays15={overlays15}
@@ -199,22 +206,27 @@ function ReferenceAdventure({ scenario, overlays, onClose }: {
 function Game({
   adventureStart,
   original,
-  scenario,
+  scenario: standard,
+  legacyScenario,
   overlays15,
   overlayError15,
 }: {
   adventureStart?: AdventureStart;
   original: OriginalAssets;
   scenario: Scenario;
+  legacyScenario: Scenario;
   overlays15: CharacterOverlays35 | null;
   overlayError15: string;
 }) {
   const [state, setState] = useState<StoredCampaign | null>(null);
+  const [seaPost, setSeaPost] = useState<ReturnType<typeof seawardReturn>>();
   const [visitOpen, setVisitOpen] = useState(false);
   const visitClose = useRef<(() => Promise<void>) | undefined>(undefined);
   const [adventureSnapshot, setAdventureSnapshot] = useState<AdventureParticipant>();
   const [adventureHealthReason, setAdventureHealthReason] = useState<string>();
   const [domain15, setDomain15] = useState(!!overlays15);
+  const setupScenario = domain15 ? standard : legacyScenario;
+  const scenario = state ? isBirthright15Campaign(state) ? standard : legacyScenario : setupScenario;
   const [management15, setManagement15] = useState<'basic' | 'advanced' | 'expert'>('basic');
   const [busy15, setBusy15] = useState(false);
   const [endingSeason, setEndingSeason] = useState(false);
@@ -230,6 +242,7 @@ function Game({
   const saving = useRef(0);
   const [autosaveError, setAutosaveError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [loadRules, setLoadRules] = useState('auto');
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (!saving.current && !endingSeason) return;
@@ -240,7 +253,7 @@ function Game({
     return () => window.removeEventListener('beforeunload', warn);
   }, [endingSeason]);
   useEffect(() => {
-    const client = new PlayerClient15(scenario, overlays15);
+    const client = new PlayerClient15(standard, overlays15, legacyScenario);
     client15.current = client;
     void client.ready.catch((e) => {
       if (client15.current === client) notice(String(e.message), true);
@@ -249,7 +262,7 @@ function Game({
       client15.current = null;
       client.destroy();
     };
-  }, [scenario, overlays15]);
+  }, [standard, overlays15, legacyScenario]);
   const active15 = !!state && isBirthright15Campaign(state);
   const hdControls = state ? active15 : domain15;
   useEffect(() => {
@@ -258,6 +271,9 @@ function Game({
   }, [active15]);
   const [councilOpen, setCouncilOpen] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
+  useEffect(() => {
+    if (dialog === 'load') setLoadRules(state ? (scenario === legacyScenario ? 'legacy' : '1.5') : 'auto');
+  }, [dialog, scenario, legacyScenario, !!state]);
   const [selected, setSelected] = useState(scenario.provinces[0]!.id);
   const [panel, setPanel] = useState<Panel>('province');
   const [overlay, setOverlay] = useState<MapOverlay>('political');
@@ -283,12 +299,12 @@ function Game({
     scenario.realms.find((r) => realmSelectable(scenario, r.id))!.id,
   );
   const [regentId, setRegentId] = useState(
-    scenario.realms.find((r) => r.id === realmId)!.regent.id,
+    standard.realms.find((r) => r.id === realmId)!.regent.id,
   );
   function chooseRealm(id: string) {
     if (id === realmId) return;
     setRealmId(id);
-    setRegentId(scenario.realms.find((r) => r.id === id)!.regent.id);
+    setRegentId(setupScenario.realms.find((r) => r.id === id)!.regent.id);
   }
   const [seed, setSeed] = useState('1997');
   const [victoryTarget, setVictoryTarget] = useState<300 | 400 | 500>(400);
@@ -303,6 +319,7 @@ function Game({
   const [diplomacyDefaults, setDiplomacyDefaults] = useState(false);
   const [allowProvinceBids, setAllowProvinceBids] = useState(false);
   const [incorporationDefault, setIncorporationDefault] = useState(false);
+  const [expireIdleWars, setExpireIdleWars] = useState(false);
   const selectionMode = state && dialog !== 'new'
     ? (state.selectionMode ?? scenario.selection?.mode ?? 'CLASSIC')
     : selectionDefaults;
@@ -314,9 +331,9 @@ function Game({
     }
   }, [state?.selectionMode, state?.unrestrictedDiplomacy]);
   useEffect(() => {
-    if (!realmSelectable(scenario, realmId, selectionMode))
-      chooseRealm(scenario.realms.find((r) => realmSelectable(scenario, r.id, selectionMode))!.id);
-  }, [selectionMode, realmId, scenario]);
+    if (!realmSelectable(setupScenario, realmId, selectionMode))
+      chooseRealm(setupScenario.realms.find((r) => realmSelectable(setupScenario, r.id, selectionMode))!.id);
+  }, [selectionMode, realmId, setupScenario]);
   const file = useRef<HTMLInputElement>(null);
   const actingRealm = state
     ? isBirthright15Campaign(state)
@@ -480,10 +497,12 @@ function Game({
             ['battle-complete', 'battle-auto'].includes(command.request.kind)));
       if (durableAdventure || durableBattle) await persist(result.state!);
       accept(result.state!, !durableAdventure && autosaveDue(state, result.state!, scenario, command.type));
+      if(command.type==='AdventureRun15'&&command.request.kind==='return'&&state.adventureRun15?.pending?.version===30)
+        setSeaPost(seawardReturn(result.state!.adventureRun15));
       if (command.type === 'AdventureRun15') notice(command.request.kind === 'return'
         ? lastExpedition15(result.state!.adventureRun15) ?? 'Expedition saved.'
         : command.request.kind === 'cancel' ? 'Reservation cancelled. No action spent.'
-        : command.request.kind === 'enter' ? `Adventure entry saved. ${result.state!.adventureRun15?.pending?.initialization ? 'Initial HP recorded.' : 'Recorded HP preserved.'}`
+        : command.request.kind === 'enter' ? 'Adventure entry saved. All members start at full HP.'
         : 'Adventure progress saved to the manual campaign slot.');
       if (command.type === 'AdventureHealth15') notice(command.request.kind === 'commit'
         ? 'Adventure HP applied once and saved. No rewards or death changes.'
@@ -599,6 +618,7 @@ function Game({
               eventOptions: eventDefaults,
               unrestrictedDiplomacy,
               allowLandedVassalIncorporation: incorporationDefault,
+              expireIdleWars: ruleset === 'ENHANCED' && expireIdleWars,
               allowProvinceBids,
             },
           })
@@ -606,7 +626,7 @@ function Game({
       const next =
         exact?.state ??
         createCampaign(
-          scenario,
+          legacyScenario,
           realmId,
           value,
           ruleset,
@@ -651,12 +671,21 @@ function Game({
         if (source.size > MAX_CAMPAIGN_BYTES) throw Error('Campaign file exceeds the supported size.');
         next = await decode(await source.text());
       } else {
+        let world = loadRules === 'legacy' ? legacyScenario : standard;
         try {
-          next = await decode(await readCampaign(scenario, source.automatic));
+          let text: string;
+          try {
+            text = await readCampaign(world, source.automatic);
+          } catch (error) {
+            if (!(error instanceof EmptyCampaignSlot) || loadRules !== 'auto' || world === legacyScenario) throw error;
+            world = legacyScenario;
+            text = await readCampaign(world, source.automatic);
+          }
+          next = await decode(text);
         } catch (error) {
           // Both generations must pass the same scenario, overlay and replay checks.
           try {
-            next = await decode(await readCampaign(scenario, source.automatic, true));
+            next = await decode(await readCampaign(world, source.automatic, true));
           } catch {
             throw error;
           }
@@ -673,7 +702,7 @@ function Game({
       // consume the next one before the player can inspect the loaded state.
       const manual = source instanceof File || (typeof source !== 'string' && !source.automatic);
       setHaltOther15(manual && isBirthright15Campaign(next) &&
-        next.seasonFlow?.phase === 'actions' && canAdvanceOther15(next, scenario));
+        next.seasonFlow?.phase === 'actions' && canAdvanceOther15(next, standard));
       setCouncilOpen(next.seasonFlow?.phase === 'council');
       setSelected(domainFocus(next));
       setDialog(null);
@@ -740,6 +769,17 @@ function Game({
     {testError ? <p role="alert">{testError}</p> : <p role="status">Checking the campaign and replaying the expedition…</p>}
     <a className="adv-tests-back" href="/adventures">‹ Adventures</a>
   </main>;
+  const autoplayControls = state && !councilOpen && !toolkitOpen &&
+    !(isBirthright15Campaign(state) && (state.courtActions15?.state.military?.tactical?.pending || state.adventureRun15?.pending || state.adventureHealth15?.pending)) && (
+      <AutoplayControls state={state} scenario={scenario} pack={original}
+        status={autoplay} speed={autoplaySpeed} busy={busy15}
+        change={changeAutoplay} onSpeed={setAutoplaySpeed}
+        halted={isBirthright15Campaign(state) ? haltOther15 : (state.seasonFlow?.phase==='actions' && !state.pendingDomainAction && !!state.domainTurn &&
+          !playerControls(state, scenario, state.domainTurn.order[state.domainTurn.cursor] ?? state.playerRealm))}
+        onContinue={() => { setHaltOther15(false); if (!isBirthright15Campaign(state)) setResumeLegacy(true); }}
+        save={save} />
+    );
+  const autoplayButton = autoplay === 'off' && autoplayControls;
   return (
     <PercentageOdds.Provider value={settings.percentageOdds ?? false}>
     <HDControls15.Provider value={hdControls}>
@@ -750,10 +790,11 @@ function Game({
       className={`app ${state ? 'campaign-active' : ''} ${autoplay !== 'off' ? 'autoplay-enabled' : ''} ${settings.largeText ? 'large-text' : ''}`}
       data-original-assets="ready"
     >
-      {adventureStart?.party&&state&&isBirthright15Campaign(state)&&overlays15&&!state.adventureRun15?.pending&&!state.adventureRun15?.receipts.length&&
+      {(adventureStart?.party||adventureStart?.soloCourt)&&state&&isBirthright15Campaign(state)&&overlays15&&!state.adventureRun15?.pending&&!state.adventureRun15?.receipts.length&&
         <main className="adv-staging"><div><a href="/adventures">‹ All adventures</a>
-        <AdventureSites15 state={state} scenario={scenario} overlays={overlays15} busy={busy15} issue={issue15} onOpen={()=>setVisitOpen(true)} quick={adventureStart.name}/>
+        <AdventureSites15 state={state} scenario={scenario} overlays={overlays15} busy={busy15} issue={issue15} onOpen={()=>setVisitOpen(true)} quick={adventureStart.name} solo={adventureStart.soloCourt}/>
         </div></main>}
+      {seaPost&&<SeawardLetter post={seaPost} close={()=>setSeaPost(undefined)}/>}
       {adventureStart && !visitOpen && <a className="adv-tests-back" href="/adventures">‹ Adventures</a>}
       {!state ? (
         <ClassicMainMenu
@@ -778,6 +819,7 @@ function Game({
           settings={settings}
           busy={busy15 || autoplay !== 'off'}
           autoplayActive={autoplay !== 'off'}
+          autoplayButton={autoplayButton}
           haltAI={haltOther15}
           issue={issue15}
           onAdventureVisit={() => setVisitOpen(true)}
@@ -819,6 +861,7 @@ function Game({
           overlay={overlay}
           settings={settings}
           observeOnly={autoplay !== 'off' || busy15}
+          autoplayButton={autoplayButton}
           endingSeason={endingSeason}
           onSelect={setSelected}
           onPanel={setPanel}
@@ -851,15 +894,7 @@ function Game({
       ) : (
         <p role="alert">Exact overlay content is required to display this campaign.</p>
       )}
-      {state && !councilOpen && !toolkitOpen &&
-        !(isBirthright15Campaign(state) && (state.courtActions15?.state.military?.tactical?.pending || state.adventureRun15?.pending || state.adventureHealth15?.pending)) &&
-        <AutoplayControls state={state} scenario={scenario} pack={original}
-        status={autoplay} speed={autoplaySpeed} busy={busy15}
-        change={changeAutoplay} onSpeed={setAutoplaySpeed}
-        halted={isBirthright15Campaign(state) ? haltOther15 : (state.seasonFlow?.phase==='actions' && !state.pendingDomainAction && !!state.domainTurn &&
-          !playerControls(state, scenario, state.domainTurn.order[state.domainTurn.cursor] ?? state.playerRealm))}
-        onContinue={() => { setHaltOther15(false); if (!isBirthright15Campaign(state)) setResumeLegacy(true); }}
-        save={save} />}
+      {autoplay !== 'off' && autoplayControls}
       {toolkitOpen && state && <DMToolkit state={state} scenario={scenario} pack={original}
         busy={busy15} onClose={() => setToolkitOpen(false)} change={async (realmId, mode) => {
           const ok = isBirthright15Campaign(state) ? await issue15({ type: 'SetRealmControl', realmId, mode }) :
@@ -897,11 +932,11 @@ function Game({
         </Suspense></div></Modal>}
       </>}
       {state && isBirthright15Campaign(state) && state.adventureRun15?.pending && <>
-        {visitOpen ? <Modal title={state.adventureRun15.pending.version === 4 ? 'Ruidewash tutorial expedition' : state.adventureRun15.pending.version === 5 ? 'Rose Palace expedition' : 'Malentor campaign entrance visit'} className="adv-review-modal"
+        {visitOpen ? <Modal title={byVersion(state.adventureRun15.pending.version)?.title ?? (state.adventureRun15.pending.version === 4 ? 'Ruidewash tutorial expedition' : state.adventureRun15.pending.version === 5 ? 'Rose Palace expedition' : 'Malentor campaign entrance visit')} className="adv-review-modal"
           style={{width:'100vw',maxWidth:'none',height:'100dvh',maxHeight:'none',margin:0,inset:0,border:0}}
           onClose={() => { if (!busy15) { if (visitClose.current) void visitClose.current(); else setVisitOpen(false); } }}>
           <div className="adv-campaign-overlay"><Suspense fallback={<><p>Opening saved Adventure...</p><button disabled={busy15} onClick={() => setVisitOpen(false)}>Close viewer</button></>}>
-            <AdventureReview scene={state.adventureRun15.pending.version === 4 ? 'TUTOR' : state.adventureRun15.pending.version === 5 ? 'NOWEL_KW' : 'DOOM_MW'} onClose={() => setVisitOpen(false)} visit={{
+            <AdventureReview scene={byVersion(state.adventureRun15.pending.version)?.pack ?? (state.adventureRun15.pending.version === 4 ? 'TUTOR' : state.adventureRun15.pending.version === 5 ? 'NOWEL_KW' : 'DOOM_MW')} onClose={() => setVisitOpen(false)} visit={{
               pending: state.adventureRun15.pending, busy: busy15,
               registerClose: fn => { visitClose.current = fn; },
               enter: () => issue15({ type: 'AdventureRun15', request: { kind: 'enter', id: state.adventureRun15!.pending!.id } }),
@@ -911,7 +946,7 @@ function Game({
             }} />
           </Suspense></div>
         </Modal> : <section aria-label="Saved Adventure visit" className="adv-pending-visit">
-          <p>{state.adventureRun15.pending.version === 4 ? 'Ruidewash tutorial' : state.adventureRun15.pending.version === 5 ? 'Rose Palace' : 'Malentor entrance'}: {state.adventureRun15.pending.stage === 'prepared' ? 'Reserved. Entry has not spent the action.' : 'Saved. Resume at the last saved position; entry has already spent its action.'}</p>
+          <p>{byVersion(state.adventureRun15.pending.version)?.title ?? (state.adventureRun15.pending.version === 4 ? 'Ruidewash tutorial' : state.adventureRun15.pending.version === 5 ? 'Rose Palace' : 'Malentor entrance')}: {state.adventureRun15.pending.stage === 'prepared' ? 'Reserved. Entry has not spent the action.' : 'Saved. Resume at the last saved position; entry has already spent its action.'}</p>
           <button disabled={busy15} onClick={() => setVisitOpen(true)}>Resume Adventure</button>
           <button disabled={busy15} onClick={() => void issue15({ type: 'AdventureRun15', request: { kind: state.adventureRun15!.pending!.stage === 'prepared' ? 'cancel' : 'return', id: state.adventureRun15!.pending!.id } })}>
             {state.adventureRun15.pending.stage === 'prepared' ? 'Cancel reservation' : 'End saved visit and return'}
@@ -945,7 +980,7 @@ function Game({
         !dialog &&
         !councilOpen && autoplay === 'off' && (
           <GorgonScene
-            key={state.pendingGorgonScenes[0]}
+            key={`gorgon-${campaignSession}-${state.pendingGorgonScenes[0]}`}
             stage={state.pendingGorgonScenes[0]}
             pack={original}
             consequence={isBirthright15Campaign(state)
@@ -1005,7 +1040,7 @@ function Game({
           {autoplay !== 'off' && <button onClick={() => changeAutoplay('off')}>Take Control</button>}
           {dialog === 'new' && (
             <NewGamePanel
-              scenario={scenario}
+              scenario={setupScenario}
               pack={original}
               realmId={realmId}
               onRealm={chooseRealm}
@@ -1032,6 +1067,8 @@ function Game({
               onProvinceBids={setAllowProvinceBids}
               allowIncorporation={incorporationDefault}
               onIncorporation={setIncorporationDefault}
+              expireIdleWars={expireIdleWars}
+              onExpireIdleWars={setExpireIdleWars}
               eventOptions={eventDefaults}
               difficulty={difficulty}
               onCampaignChange={(options, level) => { setEventDefaults(options); setDifficulty(level); }}
@@ -1042,6 +1079,14 @@ function Game({
               <p>{window.regency ? 'Campaigns are saved in your local Regency Engine folder.' :
                 'Campaigns are stored in this browser on this device.'}</p>
               {busy15 && <p role="status">Checking saved campaign data…</p>}
+              {standard !== legacyScenario && <label>Saved campaign rules{' '}
+                <select disabled={busy15} value={loadRules}
+                  onChange={event => { setLoadRules(event.target.value); setLoadError(''); }}>
+                  <option value="auto">Birthright 1.5 first, then Legacy</option>
+                  <option value="1.5">Birthright 1.5</option>
+                  <option value="legacy">Legacy</option>
+                </select>
+              </label>}
               {loadError && <p role="alert">{loadError}</p>}
               {state && (
                 <button className="menu-action" disabled={busy15} onClick={exportFile}>
@@ -1088,6 +1133,13 @@ function Game({
               unrestrictedDiplomacy={unrestrictedDiplomacy}
               allowIncorporation={state?.allowLandedVassalIncorporation ?? incorporationDefault}
               incorporationAvailable={!state || isBirthright15Campaign(state)}
+              expireIdleWars={state
+                ? (active15 && state.ruleset === 'ENHANCED' ? state.expireIdleWarsFrom !== undefined : undefined)
+                : (domain15 && ruleset === 'ENHANCED' ? expireIdleWars : undefined)}
+              onExpireIdleWars={(enabled) => {
+                if (active15) void issue15({ type: 'SetCampaignOptions', expireIdleWars: enabled });
+                else if (!state) setExpireIdleWars(enabled);
+              }}
               onIncorporation={(allowed) => {
                 if (state && isBirthright15Campaign(state))
                   void issue15({

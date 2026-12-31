@@ -98,6 +98,8 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
       .then(() => {
         if (view.current !== v) return;
         if (!field || offer.replay.tick || offer.replay.inputs.length) v.restoreCombat(offer.replay);
+        // Keep Original playable while the approved terrain loads or if it fails.
+        if (!p.originalMap && environmentArtworkApproved(scene)) void v.setEnvironment('varied');
         return showBattle(v);
       })
       .catch((e) => setError(String(e)));
@@ -195,7 +197,10 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
               <button
                 disabled={disabled || !info || map?.loading}
                 aria-pressed={!!map?.approved}
-                onClick={() => void view.current?.setEnvironment(map?.approved ? 'original' : 'varied')}
+                onClick={() => {
+                  p.selectOriginalMap(!!map?.approved);
+                  void view.current?.setEnvironment(map?.approved ? 'original' : 'varied');
+                }}
               >
                 {map?.loading ? 'Loading map…' : map?.approved ? 'Original map' : 'Varied HQ map'}
               </button>

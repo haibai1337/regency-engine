@@ -4,11 +4,12 @@
  * seasonal order has taken its slot, before the next action round or Maintenance. */
 import type { Army, Birthright15Campaign as State, Scenario } from './schema';
 import type { CharacterOverlays35 } from './character-sheets';
+import type { MilitaryVersion15 } from './court-actions-state15';
 import type { Engagement15 } from './warfare-state15';
-import { marchDefenders, resolveMarch, refreshOccupations, allied } from './warfare';
+import { allied, fieldOpponents15, mayEnter, marchDefenders, resolveMarch, refreshOccupations, tacticalParticipants15 } from './warfare';
 import { autoResolve } from './combat';
 import { stackSize, STACK_CAPACITY, syncStackCharacters } from './army-stacks';
-import { fortLevel } from './domains';
+import { provinceController } from './domains';
 import { compareIds } from './order';
 import { goldUnits } from './quantities';
 import { campaignBattleOffer15 } from './tactical-campaign15';
@@ -41,13 +42,16 @@ export function arriveMilitary15(
   opts: { from: string | null; reference: string; origin: Engagement15['origin'] },
 ): 'engaged' | 'moved' {
   const dest = s.provinces.find((p) => p.id === destination)!;
-  if (marchDefenders(s, sc, actor, dest, army.id).length && army.units.length) {
+  if (marchDefenders(s, sc, actor, dest, army.id, opts.origin).length && army.units.length) {
+    // Raising troops can reinforce an arrival that already has a battle and a retreat origin.
+    if (opts.origin === 'summon' && engagedAttacker15(s, army.id)) return 'engaged';
     army.provinceId = dest.id;
     army.moved = true;
     const m = militaryState(s);
     m.engagements ??= [];
     m.engagements.push({
-      id: `${opts.reference}-encounter`,
+      // One cast can fill several stacks, all linked to the same order.
+      id: opts.origin === 'summon' ? `summon-${s.nextId++}-encounter` : `${opts.reference}-encounter`,
       armyId: army.id,
       realmId: actor,
       provinceId: dest.id,
@@ -66,32 +70,109 @@ export function arriveMilitary15(
     });
     return 'engaged';
   }
-  resolveMarch(s, sc, actor, army, dest, autoResolve);
+  resolveMarch(s, sc, actor, army, dest, autoResolve, opts.origin === 'summon' ? opts : undefined);
   return 'moved';
+}
+
+/** Capture who actually fought before any retreat, elimination or change of control.
+ * The strategic resolver uses the arriving stack. The v8 field can include allied stacks. */
+export function battleSides15(
+  s: State, sc: Scenario, e: Engagement15, method: 'auto' | 'tactical', combined: boolean,
+) {
+  const province = s.provinces.find(p => p.id === e.provinceId)!;
+  const { attackers, defenders } = combined ? tacticalParticipants15(s, sc, e) : {
+    attackers: [{ realmId: e.realmId }],
+    defenders: marchDefenders(s, sc, e.realmId, province, e.armyId, e.origin),
+  };
+  if (!defenders.length || !attackers.length) return;
+  return {
+    method,
+    attackers: [...new Set(attackers.map(a => a.realmId))],
+    defenders: [...new Set(defenders.map(a => a.realmId))],
+  };
+}
+
+export function encounterEntries15(s: State, at: number, version: MilitaryVersion15) {
+  return s.log.slice(at).map(({ code, data, realmId }) => ({
+    code,
+    data: version >= 2 && realmId && (code === 'army.retreated' || code === 'army.trapped')
+      ? { ...data, realmId }
+      : data,
+  }));
+}
+
+/** Resolve arrivals first, then inspect the troops still present. A broken pact,
+ * change of controller or peace settlement need not involve any movement.
+ * Yield one encounter at a time so casualties, retreats and tactical pauses
+ * cannot leave a second queued battle against a departed army. */
+function* roundEngagements15(s: State, reference: string, version: MilitaryVersion15) {
+  yield* pendingEngagements15(s);
+  if (version < 3 || !s.courtActions15!.state.politics) return;
+  const sites = new Map<string, Army[]>();
+  for (const army of s.armies) {
+    if (!army.units.length) continue;
+    const list = sites.get(army.provinceId);
+    if (list) list.push(army);
+    else sites.set(army.provinceId, [army]);
+  }
+  for (const p of s.provinces) {
+    const local = sites.get(p.id);
+    if (!local || local.length < 2) continue;
+    // The local garrison defends. Resolve visiting stacks singly in stable order.
+    const controller = provinceController(p);
+    const rank = (a: Army) => a.realmId === controller ? 2 : Number(allied(s, a.realmId, controller));
+    local.sort((a, b) => rank(a) - rank(b) || compareIds(a.id, b.id));
+    const present = (a: Army) => a.provinceId === p.id && a.units.length > 0;
+    for (const a of local) {
+      if (!present(a) || !local.some(b => present(b) && fieldOpponents15(s, p, a.realmId, b.realmId))) continue;
+      const e: Engagement15 = {
+        id: `stationary-${s.nextId++}-encounter`, reference, origin: 'stationary', from: null,
+        realmId: a.realmId, armyId: a.id, provinceId: p.id, season: s.turn,
+        round: s.domainTurn!.round, status: 'pending',
+      };
+      (militaryState(s).engagements ??= []).push(e);
+      s.log.push({ code: 'army.engaged', turn: s.turn, realmId: a.realmId, data: { province: p.id } });
+      yield e;
+    }
+  }
 }
 
 /** The authoritative end-of-round sweep. Records resolve in creation (scheduler) order; each is
  * resolved once. A stack that left, merged away or was destroyed voids its own record. */
-export function resolveEngagements15(s: State, sc: Scenario, reference: string, overlays?: CharacterOverlays35) {
-  const m = s.courtActions15?.state.military;
-  if (!m?.engagements?.some((e) => e.status === 'pending')) return;
+export function resolveEngagements15(
+  s: State, sc: Scenario, reference: string, overlays?: CharacterOverlays35, militaryVersion: MilitaryVersion15 = 3,
+) {
   const politics = s.courtActions15!.state.politics;
-  for (const e of m.engagements.filter((e) => e.status === 'pending')) {
+  let processed = false;
+  for (const e of roundEngagements15(s, reference, militaryVersion)) {
+    processed = true;
+    const m = militaryState(s);
     const army = s.armies.find((a) => a.id === e.armyId);
     const p = s.provinces.find((p) => p.id === e.provinceId)!;
     if (
       !army ||
       army.provinceId !== e.provinceId ||
       !army.units.length ||
-      army.realmId !== e.realmId
+      army.realmId !== e.realmId ||
+      // Peace after a march can revoke invasion rights. Leave the armies
+      // on the field for the stationary check before settling control.
+      (militaryVersion >= 3 && (e.origin === 'march' || e.origin === 'transport') &&
+        !mayEnter(s, e.realmId, p))
     ) {
+      e.status = 'void';
+      continue;
+    }
+    // Another arrival may already have cleared the province. Settle control
+    // without offering a second battle or reporting an empty encounter.
+    if (e.origin === 'summon' && !marchDefenders(s, sc, e.realmId, p, army.id, e.origin).length) {
+      resolveMarch(s, sc, e.realmId, army, p, autoResolve, e);
       e.status = 'void';
       continue;
     }
     const at = s.log.length;
     if (m.tactical?.enabled) {
       if (m.tactical.pending) return true;
-      const offer = campaignBattleOffer15(s, sc, e, overlays);
+      const offer = campaignBattleOffer15(s, sc, e, overlays, militaryVersion === 1 ? 1 : 2);
       if (!('reason' in offer)) {
         m.tactical.pending = offer;
         m.tactical.roundEnd = reference;
@@ -104,9 +185,10 @@ export function resolveEngagements15(s: State, sc: Scenario, reference: string, 
         data: { province: e.provinceId, reason: offer.reason! },
       });
     }
-    resolveMarch(s, sc, e.realmId, army, p, autoResolve, { from: e.from });
+    const battle = militaryVersion >= 2 ? battleSides15(s, sc, e, 'auto', false) : undefined;
+    resolveMarch(s, sc, e.realmId, army, p, autoResolve, e);
     e.status = 'resolved';
-    const entries = s.log.slice(at);
+    const entries = encounterEntries15(s, at, militaryVersion);
     if (entries.some((l) => l.code.startsWith('battle.')) && politics) {
       for (const prep of politics.preparations)
         if (prep.provinceId === e.provinceId) prep.interrupted = true;
@@ -122,39 +204,16 @@ export function resolveEngagements15(s: State, sc: Scenario, reference: string, 
       from: e.from,
       to: e.provinceId,
       gold: goldUnits(0n),
-      entries: entries.map((l) => ({ code: l.code, data: l.data })),
+      ...(battle && { battle }),
+      entries,
     });
-    void reference;
   }
-  syncStackCharacters(s);
-  refreshOccupations(s, sc);
-  if (s.fortifications) for (const p of s.provinces) p.fort = fortLevel(s, p);
+  const settleField = militaryVersion >= 3 && !!politics;
+  if (!processed && !settleField) return;
+  if (processed) syncStackCharacters(s);
+  refreshOccupations(s, sc, processed, settleField);
 }
 
-/** Province where `actor` may lawfully place newly created troops without a new encounter. */
-export function unitPlacementProblem15(
-  s: State,
-  sc: Scenario,
-  actor: string,
-  provinceId: string,
-  mayEnter: (p: State['provinces'][number]) => boolean,
-) {
-  const p = s.provinces.find((p) => p.id === provinceId);
-  if (!p) return 'Choose a real province.';
-  if (!mayEnter(p)) return 'Troops may appear only where this domain may lawfully stand.';
-  if (
-    s.armies.some(
-      (a) =>
-        a.units.length &&
-        a.provinceId === p.id &&
-        a.realmId !== actor &&
-        !allied(s, actor, a.realmId),
-    )
-  )
-    return 'Newly raised troops cannot appear among non-allied forces.';
-  void sc;
-  return null;
-}
 /** Append real units to an existing own stack with capacity, else a new stack. No muster quota. */
 export function placeNewUnits15(
   s: State,

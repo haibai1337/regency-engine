@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Herald } from '../../../packages/ui/Herald';
 import { Icon } from '../../../packages/ui/Icon';
 import { CharacterPortrait } from './CharacterPortrait';
+import { prepareOpeningCourt } from './council-art';
 import type { OriginalAssets } from './original-assets';
 import './new-game.css';
 import { campaignEventStrings, campaignEventLabels, campaignEventGroups } from '../../../packages/ui/strings';
@@ -43,6 +44,8 @@ export function NewGamePanel({
   onProvinceBids,
   allowIncorporation = false,
   onIncorporation,
+  expireIdleWars,
+  onExpireIdleWars,
   eventOptions,
   difficulty,
   onCampaignChange,
@@ -74,13 +77,16 @@ export function NewGamePanel({
   onProvinceBids: (enabled: boolean) => void;
   allowIncorporation?: boolean;
   onIncorporation?: (v: boolean) => void;
+  expireIdleWars: boolean;
+  onExpireIdleWars: (enabled: boolean) => void;
   eventOptions?: CampaignEventOptions;
   difficulty?: CampaignDifficulty;
   onCampaignChange?: (options: CampaignEventOptions, difficulty: CampaignDifficulty) => void;
 }) {
-  const realms = scenario.realms.filter((realm) =>
-    realmSelectable(scenario, realm.id, selectionMode),
-  );
+  // Sort the filtered copy only. Scenario order is part of campaign identity.
+  const realms = scenario.realms
+    .filter((realm) => realmSelectable(scenario, realm.id, selectionMode))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
   const selected = realms.find((realm) => realm.id === realmId) ?? realms[0]!;
   const candidates = realmRegentCandidates(scenario, selected.id);
   const regent = candidates.find((candidate) => candidate.id === regentId) ?? selected.regent;
@@ -125,6 +131,11 @@ export function NewGamePanel({
             </>}
             {domain15 && <label><input type="checkbox" checked={allowIncorporation} onChange={event => onIncorporation?.(event.target.checked)} />
               Allow landed vassal incorporation</label>}
+            {domain15 && ruleset === 'ENHANCED' && <label>
+              <input type="checkbox" checked={expireIdleWars} onChange={event => onExpireIdleWars(event.target.checked)} />
+              End wars after 8 idle seasons
+              <small>Battles, invasions, occupations and sieges restart the count.</small>
+            </label>}
             {domain15 && <label><input type="checkbox" checked={allowProvinceBids}
               onChange={event => onProvinceBids(event.target.checked)} />
               Allow RP bids for Rule Province
@@ -190,7 +201,7 @@ export function NewGamePanel({
               </div>
             </dl>
 
-            {!lieutenant && <p>No second candidate</p>}
+            {!lieutenant && <p>{selected.capital ? selected.motto : 'No second candidate'}</p>}
           </section>
           <section className="campaign-setup" aria-labelledby="campaign-heading">
             <h3 id="campaign-heading">Your campaign</h3>
@@ -231,7 +242,8 @@ export function NewGamePanel({
                 value={ruleset}
                 onChange={(event) => onRuleset(event.target.value as RulesetId)}
               >
-                <option value="ENHANCED">Enhanced · persistent wars</option>
+                <option value="ENHANCED">{domain15 && expireIdleWars
+                  ? 'Enhanced · 8 idle seasons' : 'Enhanced · persistent wars'}</option>
                 <option value="CLASSIC">Classic · seasonal wars</option>
               </select>
             </label>
@@ -254,7 +266,7 @@ export function NewGamePanel({
 
             <label>Faction access
               <select aria-label="Faction access" value={selectionMode} onChange={event=>onAccess(event.target.value as SelectionMode)}>
-                <option value="CLASSIC">CLASSIC · original domains</option>
+                <option value="CLASSIC">CLASSIC · {domain15 && scenario.maritimeRoutes ? 'standard domains' : 'original domains'}</option>
                 <option value="UNRESTRICTED">UNRESTRICTED · all landed</option>
               </select>
             </label>
@@ -276,7 +288,10 @@ export function NewGamePanel({
           <strong>{selected.name}</strong>
           <small>{validSeed ? regent.name : 'Check the seed in Advanced options'}</small>
         </span>
-        <button type="button" onClick={onStart} disabled={busy || !validSeed}>
+        <button type="button" onClick={() => {
+          prepareOpeningCourt(Number(selected.original?.index));
+          onStart();
+        }} disabled={busy || !validSeed}>
           Begin your reign <Icon name="arrow" />
         </button>
       </footer>

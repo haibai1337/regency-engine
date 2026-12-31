@@ -139,8 +139,9 @@ export function CharacterStatus({
   model,
   pack,
   onClose,
-  onInventory,
+  onInventory,development,
 }: {
+  development?:React.ReactNode;
   model: CharacterStatusModel;
   pack: OriginalAssets;
   onClose: () => void;
@@ -303,7 +304,7 @@ export function CharacterStatus({
                   <SierraText art={art} text={String(label)} color={173} x={20} y={Number(y)} />
                   <SierraText
                     art={art}
-                    text="—"
+                    text={label==='Gold:'&&model.purse!==undefined?String(model.purse):'—'}
                     x={label === 'Gold:' ? 120 : 20}
                     y={Number(y) + (label === 'Gold:' ? 0 : 12)}
                     align={label === 'Gold:' ? 'right' : 'left'}
@@ -362,7 +363,7 @@ export function CharacterStatus({
         </div>
         <div className="status-caption">
           <CharacterPortrait pack={pack} character={model} className="status-portrait" />
-          <span>Sierra source values · — unverified live state</span>
+          {development??<span>Sierra source values</span>}
           {model.converted && (
             <button aria-pressed={profile} onClick={() => setProfile(!profile)}>
               Birthright 1.5
@@ -401,12 +402,12 @@ export function CharacterStatus({
                 {model.progression.earnedXP} · total {model.progression.totalXP ?? 'unknown'}
               </span>
               <span>
-                Reviewed level {model.progression.effectiveLevel} · 3.5 progression XP{' '}
-                {model.progression.progressionXP ?? 'requires exceptional-profile review'}.
+                Level {model.progression.effectiveLevel} · 3.5 progression XP{' '}
+                {model.progression.progressionXP ?? 'special profile'}{model.progression.nextThreshold?' / '+model.progression.nextThreshold:''}
               </span>
               <small>
                 {model.progression.pendingLevels
-                  ? `${model.progression.pendingLevels} advancement(s) pending. Class, skills and other choices require review. Current rights remain at the reviewed level.`
+                  ? `${model.progression.pendingLevels} level(s) available. Choose your class, skills and feats.`
                   : 'No unallocated advancement. Original and reviewed character records are preserved.'}
               </small>
             </div>

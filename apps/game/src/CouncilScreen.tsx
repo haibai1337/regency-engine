@@ -12,9 +12,14 @@ import {
 import { loyaltyNames, season } from '../../../packages/ui/strings';
 import type { OriginalAssets } from './original-assets';
 import { CharacterPortrait } from './CharacterPortrait';
+import { CouncilArtwork, usePaintedCourt } from './CouncilArtwork';
+import { courtForFaction, type Introduction } from './council-art';
+import { strategicMaterials } from './StrategicArt';
 import { assetFileUrl, assetUrl } from './original-assets';
 import { originalAudio } from './audio';
 import {
+  advisorBriefing,
+  councilRealm,
   councilRecording,
   loadCouncilRecovery,
   recoveredCouncilReport,
@@ -565,15 +570,18 @@ export function CouncilScreen({
 }) {
   const variant = variantForFaction(factionIndex);
   const art = advisorArtwork[variant];
+  const artwork = usePaintedCourt(courtForFaction(factionIndex));
+  const scene = artwork?.scene;
   const [snapshot] = useState(() => state);
-  const ruler = rulingRegent(scenario, snapshot.playerRealm, snapshot);
+  const realm = councilRealm(scenario, snapshot.playerRealm, factionIndex);
+  const ruler = rulingRegent(scenario, realm?.id ?? snapshot.playerRealm, snapshot);
   const [recovery, setRecovery] = useState<RecoveredCouncil>();
   const [recoveryError, setRecoveryError] = useState('');
-  const [speaker, setSpeaker] = useState<number | null>(null);
+  const [speaker, setSpeaker] = useState<Introduction | null>(null);
   const voiceStop = useRef<(() => void) | undefined>(undefined);
   const background = assetUrl(pack, art.background);
   const buttonArtwork = assetUrl(pack, 'UI/SCRLBTN0.PCX');
-  const doneButton = isBirthright15Campaign(state) ? undefined : assetUrl(pack, 'UI/SCRLBTN5.PCX');
+  const doneButton = scene || isBirthright15Campaign(state) ? undefined : assetUrl(pack, 'UI/SCRLBTN5.PCX');
   const reportParchment = assetUrl(pack, 'UI/REPORT1.PCX');
   const loyaltyParchment = assetUrl(pack, 'UI/REPORT2.PCX');
   const stage = useRef<HTMLDivElement>(null);
@@ -581,23 +589,32 @@ export function CouncilScreen({
   const lastReportButton = useRef<ReportId | null>(null);
   const [view, setView] = useState<CouncilView>({ kind: 'hub' });
   onDoneRef.current = onDone;
+  const scrolls = advisors.map((advisor) => ({
+    ...advisor,
+    origin: advisorBriefing(realm, recovery, advisor.id)?.kind,
+  }));
+  const origin = view.kind === 'report' ? scrolls.find((s) => s.id === view.id)?.origin : undefined;
+  const courtName = realm?.name ?? realmName(scenario, snapshot.playerRealm);
+  const hasHD = scrolls.some((s) => s.origin === 'hd');
+  const hasOriginal = scrolls.some((s) => s.origin === 'original');
+  const notice = hasHD
+    ? hasOriginal ? 'Original Sierra and HD-authored briefings' : 'HD-authored briefings'
+    : hasOriginal ? 'Original Sierra realm briefings' : 'No original realm briefing';
   const report = (() => {
     if (view.kind !== 'report') return;
     if (isBirthright15Campaign(snapshot))
       return recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
     const current = contentForReport(view.id, snapshot, scenario);
     if (!view.id.startsWith('advisor-')) return current;
-    // Keep the original briefing and voice. The ledger underneath reflects the
-    // controlled Legacy domain, including reports reopened after collecting tax.
+    // Keep the opening separate from the live Legacy ledger, including manual visits.
     const briefing = recoveredCouncilReport(view.id, snapshot, scenario, recovery, factionIndex);
-    return {
-      ...briefing,
-      source: briefing.paragraphs?.length
-        ? 'Royal briefing · Current figures below'
-        : current.source,
-      unavailable: recovery ? undefined : briefing.unavailable,
-      sections: current.sections,
-    };
+    if (recovery && !origin) {
+      briefing.source = current.source;
+      briefing.unavailable = undefined;
+    } else if (origin === 'original' && !briefing.unavailable) {
+      briefing.source = 'Original Sierra briefing · Current figures below';
+    }
+    return { ...briefing, sections: current.sections };
   })();
   const loyaltyView = view.kind === 'report' && view.id === 'loyalty';
 
@@ -623,7 +640,7 @@ export function CouncilScreen({
   }, [pack]);
 
   useEffect(() => {
-    if (!recovery || view.kind !== 'hub' || introductionsFinished) return;
+    if (!artwork || !recovery || view.kind !== 'hub' || introductionsFinished) return;
     let cancelled = false,
       next = 0,
       active = false;
@@ -650,7 +667,7 @@ export function CouncilScreen({
       if (stop) {
         active = true;
         voiceStop.current = stop;
-        setSpeaker(index);
+        setSpeaker({ index, recording: id, elapsedMs: stop.elapsedMs });
       } else next = index; // Wait for an audio preference change or user gesture.
     };
     advance();
@@ -661,7 +678,7 @@ export function CouncilScreen({
       voiceStop.current?.();
       voiceStop.current = undefined;
     };
-  }, [pack, recovery, variant, view]);
+  }, [artwork, pack, recovery, variant, view]);
 
   useEffect(() => {
     if (!recovery || view.kind !== 'report' || report?.unavailable) return;
@@ -729,27 +746,38 @@ export function CouncilScreen({
   return (
     <section
       className="original-council-overlay"
+      data-court={scene?.court ?? variant}
+      data-art={scene ? 'enhanced' : 'original'}
       role="dialog"
       aria-modal="true"
       aria-label={view.kind === 'hub' ? 'Council of advisors' : report?.title}
       style={
         {
+          ...(scene && strategicMaterials(pack)),
           '--original-button': buttonArtwork ? `url("${buttonArtwork}")` : undefined,
         } as CSSProperties
       }
     >
       {ruler && (
         <aside className="council-ruler">
-          <CharacterPortrait pack={pack} state={snapshot} character={ruler} />
+          {scene ? (
+            <div className="council-portrait-frame" style={{ backgroundImage: `url("${scene.frame.src}")` }}>
+              <CharacterPortrait pack={pack} state={snapshot} character={ruler} />
+            </div>
+          ) : <CharacterPortrait pack={pack} state={snapshot} character={ruler} />}
           <strong>{ruler.name}</strong>
-          <span>{realmName(scenario, snapshot.playerRealm)}</span>
+          <span>{courtName}</span>
         </aside>
       )}
       <div className="original-council-stage" ref={stage} data-testid="original-council">
-        {background && (
+        {scene && (
+          <CouncilArtwork scene={scene} roles={advisors} speaker={speaker}
+            paused={view.kind !== 'hub'} flameMs={pack.assets['UI/ELFTORCH.FLC']?.frameMs ?? 71} />
+        )}
+        {!scene && background && (
           <img className="original-council-background" src={background} alt="" aria-hidden="true" />
         )}
-        {art.figures.map(([id, label, x, y], index) => (
+        {!scene && art.figures.map(([id, label, x, y], index) => (
           <FrameAnimation
             key={id}
             pack={pack}
@@ -757,11 +785,11 @@ export function CouncilScreen({
             label={label}
             x={x}
             y={y}
-            speaking={view.kind === 'hub' && speaker === index}
-            quiet={speaker !== null && speaker !== index}
+            speaking={view.kind === 'hub' && speaker?.index === index}
+            quiet={speaker !== null && speaker.index !== index}
           />
         ))}
-        {art.torches?.map(([x, y], i) => (
+        {!scene && art.torches?.map(([x, y], i) => (
           <FrameAnimation
             key={`torch-${i}`}
             pack={pack}
@@ -778,14 +806,16 @@ export function CouncilScreen({
           style={{ display: view.kind === 'hub' ? undefined : 'none' }}
         >
           <nav className="original-council-buttons" aria-label="Advisor reports">
-            {advisors.map(({ label, id }, index) => (
+            {scrolls.map(({ label, id, origin }, index) => (
               <button
                 className="original-council-button advisor-button"
                 key={id}
                 data-report-id={id}
                 style={buttonPosition(index)}
                 onClick={() => openReport(id)}
-                title={`Open the original ${label.toLowerCase()} realm briefing.`}
+                title={origin === 'hd' ? `${label} · HD-authored opening briefing`
+                  : origin === 'original' ? `${label} · Original Sierra realm briefing`
+                  : `Open the ${label.toLowerCase()} report.`}
               >
                 {label}
               </button>
@@ -837,9 +867,11 @@ export function CouncilScreen({
             Done
           </button>
           <p className="original-council-disclaimer">
-            {recoveryError || (isBirthright15Campaign(snapshot)
-              ? 'Original Sierra realm briefings · seasonal reports use the campaign record'
-              : realmName(scenario, snapshot.playerRealm) + ' · ' + season(snapshot.turn))}
+            {scene?.extension && <span>HD extension · </span>}
+            {recoveryError || (recovery
+              ? `${courtName} · ${notice} · ${isBirthright15Campaign(snapshot)
+                ? 'Seasonal reports use the campaign record' : season(snapshot.turn)}`
+              : 'Loading Council reports…')}
           </p>
         </div>
         {report && (
@@ -872,7 +904,7 @@ export function CouncilScreen({
                     <p className="council-report-unavailable">{report.unavailable}</p>
                   )}
                   {report.paragraphs?.map((text, index) => (
-                    <p className="council-original-text" key={index}>
+                    <p className={origin === 'hd' ? 'council-hd-text' : 'council-original-text'} key={index}>
                       {text}
                     </p>
                   ))}

@@ -414,7 +414,8 @@ export function refreshPoliticalMilitary15(s: State, sc: Scenario, b: CharacterO
       m.active = false;
     }
   }
-  for (const h of s.holdings) if (h.suppression15) h.suppression15.military = 0;
+  for (const h of s.holdings)
+    if (h.suppression15 && h.suppression15.military !== 0) h.suppression15.military = 0;
   for (const m of p.military.filter((m) => m.active)) {
     let left = m.levels;
     for (const id of [...m.recordIds].sort(compareIds)) {
@@ -687,6 +688,12 @@ function recordSuppression(s: State, q: PoliticalQuote15, id: string) {
     h.suppression15.political = id;
   }
 }
+export function contestDestroysHolding15(s: State, sc: Scenario, q: PoliticalQuote15) {
+  if (q.kind !== 'contest') return false;
+  const level = q.recordIds.reduce((n, id) => n + s.holdings.find(h => h.id === id)!.level, 0);
+  return q.stage === 'destroy' ||
+    (level === 0 && q.recordIds.every(id => !sc.initial.holdings.some(h => h.id === id)));
+}
 export function resolvePolitics15(
   s: State,
   sc: Scenario,
@@ -778,10 +785,7 @@ export function resolvePolitics15(
     }
   }
   if (o.kind === 'contest') {
-    const level = q.recordIds.reduce((n, id) => n + s.holdings.find((h) => h.id === id)!.level, 0),
-      newborn =
-        level === 0 && q.recordIds.every((id) => !sc.initial.holdings.some((h) => h.id === id));
-    if (q.stage === 'destroy' || newborn) {
+    if (contestDestroysHolding15(s, sc, q)) {
       for (const hid of q.recordIds) {
         const h = s.holdings.find((h) => h.id === hid)!;
         h.destroyed = true;

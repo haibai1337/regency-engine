@@ -8,7 +8,7 @@ import { domainRulesOf } from './domain-rules';
 import { rulingRegent } from './regents';
 import { rulerDeceased15, characterSucceeded15, characterHired15 } from './character-lifecycle15';
 import { canonicalOverlayEqual } from './overlay-fingerprint';
-import { appendFrozen, freezeData, isFrozenAppend, isImmutableData, sameData } from './immutable-data';
+import { appendFrozen, freezeData, frozenLookup, isFrozenAppend, isImmutableData, sameData } from './immutable-data';
 import { encodeRegencyProjection15, forkCampaign15 } from './journal-sharing15';
 import { activeHoldingLevel15 } from './holding-status15';
 import {
@@ -928,6 +928,14 @@ function replay(
         }
         break;
       }
+      case 'adventure-gold': {
+        if(op.gold<=0n||p.receipts.some(r=>r.kind==='adventure-gold'&&r.obligationId===op.reference))
+          throw Error('Invalid or duplicate expedition cash-in.');
+        const a=account(p,op.realmId);
+        a.gold=gb(a.gold+op.gold);
+        record('adventure-gold',op.realmId,null,{obligationId:op.reference,goldCredit:op.gold});
+        break;
+      }
       case 'controller-fee': {
         if (p.receipts.some((r) => r.kind === 'controller-fee' && r.obligationId === op.reference))
           throw Error('Controller movement fee already paid');
@@ -1591,6 +1599,7 @@ function resourceChecksFor15(data: RegencyState15, parent?: RegencyState15): Res
     const e = data.events[i]!, op = e.operation;
     switch (op.kind) {
       case 'campaign-resources':
+      case 'adventure-gold':
       case 'controller-fee':
       case 'payroll-settlement':
       case 'alchemy':
@@ -1613,6 +1622,18 @@ function resourceChecksFor15(data: RegencyState15, parent?: RegencyState15): Res
   }
   resourceChecks15.set(data, checks);
   return checks;
+}
+function approvedHandlers15(bundle: CharacterOverlays35) {
+  const result = new Map<string, NonNullable<CharacterOverlays35['handlers']>['records']>();
+  for (const h of bundle.handlers!.records) {
+    if (h.review !== 'evidence-checked') continue;
+    const sheet = bundle.characters!.records.find(s => s.id === h.characterId);
+    if (!sheet || !casting35(sheet).approved) continue;
+    const entries = result.get(h.characterId) ?? [];
+    entries.push(h);
+    result.set(h.characterId, entries);
+  }
+  return result;
 }
 export function validateRegencyState15(
   state: Birthright15Campaign,
@@ -1637,7 +1658,7 @@ export function validateRegencyState15(
     if (!courtById) {
       courtById = new Map();
       for (const x of state.courtActions15?.events ?? []) {
-        if (x.request.kind !== 'campaign-events' && x.request.kind !== 'controller-military' &&
+        if (x.request.kind !== 'resolve' && x.request.kind !== 'campaign-events' && x.request.kind !== 'controller-military' &&
             x.request.kind !== 'maintenance-collect') continue;
         const list = courtById.get(x.id);
         if (list) list.push(x);
@@ -1661,6 +1682,13 @@ export function validateRegencyState15(
             !canonicalOverlayEqual(z.encode(regencyOperation15Codec, op), z.encode(regencyOperation15Codec, { kind: 'campaign-resources', boundaryId: boundary.eventId, resources: boundary.resources }))))
         throw Error('Campaign resource change requires its exact original-event journal');
       remember(e, boundary);
+    } else if(e.operation.kind==='adventure-gold'){
+      const op=e.operation;
+      const court=courtEvents(op.reference).find(c=>c.request.kind==='resolve'&&c.request.expedition);
+      if(!court||court.request.kind!=='resolve'||court.seasonIndex!==e.seasonIndex||
+        court.request.authorization.realmId!==op.realmId||e.id!=='inc5-'+court.request.orderId+'-gold'||
+        op.gold*50n!==BigInt(court.request.expedition!.shares.reduce((n,a)=>n+a.banked,0))*3n)
+        throw Error('Expedition cash requires its exact Court return.');
     } else if (e.operation.kind === 'controller-fee') {
       const op = e.operation;
       const court = op.reference.endsWith('-march')
@@ -1798,7 +1826,16 @@ export function validateRegencyState15(
     // Within one call the state is fixed: an actor's sheet approval and current eligibility at
     // one editor revision are derived once, however many journal events they authorized.
     const qualified = new Map<string, boolean>();
+    const approved = frozenLookup(bundle, approvedHandlers15);
     const reviewedAuthorization = (a: RegencyAuthorization15, season: number, revision?:number) => {
+      // An in-date reviewed handler is an independent authorization below.
+      // An approved opening stays approved through any edit (casting35) or reset.
+      // Still reject invalid historical pointers, including out-of-range revisions.
+      const rev = revision ?? 0;
+      if (Number.isSafeInteger(rev) && rev >= 0 && rev <= (state.characterEditor?.revisions.length ?? 0) &&
+          approved?.get(a.characterId)?.some(h => h.realmId === a.realmId &&
+            h.validFromTurn <= season && (h.validThroughTurn === null || h.validThroughTurn >= season)))
+        return;
       const key = `${revision ?? 0}:${a.realmId.length}:${a.realmId}${a.characterId}`;
       let eligible = qualified.get(key);
       if (eligible === undefined) {
@@ -1992,6 +2029,7 @@ function validateFealtyTransfer15(
 export type RegencyRequest15 =
   | {kind:'editor-score';characterId:string;score:RegencyPoints}
   | Extract<RegencyOperation15, { kind: 'campaign-resources' }>
+  | Extract<RegencyOperation15, { kind: 'adventure-gold' }>
   | Extract<RegencyOperation15, { kind: 'controller-fee' }>
   | Extract<RegencyOperation15, { kind: 'payroll-settlement' }>
   | Extract<RegencyOperation15, { kind: 'fealty-transfer' }>

@@ -1,7 +1,7 @@
 import { BinaryReader } from './binary.ts';
 
 /** Neutral, bounded classic WAD data. No Doom actor/special interpretation or game rules. */
-export function decodeBattlefieldWad(bytes: Uint8Array) {
+export function decodeBattlefieldWad(bytes: Uint8Array, scene?: string) {
   const r = new BinaryReader(bytes);
   const name = (at: number, length = 8) =>
     new TextDecoder('windows-1252').decode(r.slice(at, length)).replace(/\0.*$/s, '');
@@ -94,7 +94,15 @@ export function decodeBattlefieldWad(bytes: Uint8Array) {
     )
   )
     throw Error('Linedef references absent vertex/side');
-  if (sectors.some((s) => s.floor > s.ceiling)) throw Error('Inverted sector height');
+  // Retail closed spans. Preserve signed heights, including the negative openings.
+  const inverted = sectors.filter(s => s.floor > s.ceiling);
+  const expectedSpans = scene === 'HAES_KW' && bytes.length === 406369
+    ? [[16,321692,112,96],[20,321796,80,64],[25,321926,96,80]]
+    : scene === 'LOFTO_MW' && bytes.length === 360232 ? [[305,284038,0,-64]]
+    : scene === 'BORD_KG' && bytes.length === 274159 ? [[84,195052,-166,-191]] : [];
+  if (inverted.length !== expectedSpans.length || inverted.some((s,i) =>
+    s.special || s.tag || [s.id,s.offset,s.floor,s.ceiling].some((v,j) => v !== expectedSpans[i]![j])))
+    throw Error('Inverted sector height');
   const textures = [
     ...new Set([
       ...sides.flatMap((s) => [s.upper, s.lower, s.middle]),

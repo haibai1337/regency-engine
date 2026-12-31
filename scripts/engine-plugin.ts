@@ -8,7 +8,7 @@ const gameplay = new Set(['anuire-characters15', 'monster-units15', 'pc-units'])
 const presentation = new Set([
   'art-selections', 'battlefield-roster-hashes', 'battlefield-environments-hd',
   'battlefield-environment-hq', 'battlefield-environments-hq', 'landmark-selections',
-  'character-inquiry-voices', 'character-portraits', 'strategic-colors', 'strategic-movement',
+  'character-inquiry-voices', 'character-portraits', 'council-art', 'council-briefings-hd', 'strategic-colors', 'strategic-movement',
   'strategic-movement-hd', 'named-movement-hd', 'strategic-art-identities', 'strategic-figures',
   'chimaera-figure', 'regent-figures', 'strategic-monsters', 'exterior-scenery',
 ]);

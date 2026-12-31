@@ -1,4 +1,4 @@
-/** CD RULES sections 177/145 amounts, qualified ACTNMENU callers; no automatic sheet edits. */
+/** CD RULES sections 177/145 amounts, qualified ACTNMENU callers. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import { character35, type CharacterOverlays35 } from './character-sheets';
 import type { CourtProjection15 } from './court-actions-state15';
@@ -37,9 +37,11 @@ export function characterExperience15(
     sheet.reconstruction?.levels.length ??
     sheet.exceptionalProfile?.monsterSheet?.racialHD.length ??
     null;
+  // Advancing changes the effective sheet. It must never raise the opening XP floor.
+  const opening = character35(b.characters!, characterId).reconstruction?.levels.length;
   const progressionXP =
-    reviewedLevel && !sheet.exceptionalProfile
-      ? experienceThreshold35(reviewedLevel) + earnedXP
+    opening && reviewedLevel && !sheet.exceptionalProfile
+      ? experienceThreshold35(opening) + earnedXP
       : null;
   let eligibleLevel = reviewedLevel;
   if (progressionXP !== null && eligibleLevel)
@@ -49,8 +51,9 @@ export function characterExperience15(
     originalXP,
     earnedXP,
     totalXP: originalXP === null ? null : originalXP + earnedXP,
-    reviewedLevel,
+    reviewedLevel: opening ?? reviewedLevel,
     effectiveLevel: reviewedLevel,
+    nextThreshold: progressionXP !== null && reviewedLevel && reviewedLevel < 20 ? experienceThreshold35(reviewedLevel + 1) : null,
     progressionXP,
     eligibleLevel,
     pendingLevels: eligibleLevel && reviewedLevel ? Math.max(0, eligibleLevel - reviewedLevel) : 0,
@@ -180,11 +183,15 @@ export function recordCharacterExperience15(
   if (p.awards.some((a) => a.orderId === award.orderId && a.targetIndex === award.targetIndex))
     throw Error('Duplicate domain XP award');
   p.awards.push(award);
-  const progress = characterExperience15(s, b, award.characterId);
-  p.pending = p.pending.filter((pending) => pending.characterId !== award.characterId);
+  refreshAdvancement15(s, b, award.characterId);
+}
+export function refreshAdvancement15(s: State, b: CharacterOverlays35, characterId: string) {
+  const p = progressProjection15(s);
+  const progress = characterExperience15(s, b, characterId);
+  p.pending = p.pending.filter((pending) => pending.characterId !== characterId);
   if (progress.pendingLevels)
     p.pending.push({
-      characterId: award.characterId,
+      characterId,
       reviewedLevel: progress.reviewedLevel!,
       eligibleLevel: progress.eligibleLevel!,
       earnedXP: progress.earnedXP,

@@ -1,6 +1,7 @@
 import scenery from './exterior-scenery.json';
 import { insideRing } from '../core/geometry';
-import { shorelineDistance, type BaseTerrainModel } from './base-terrain';
+import { terrainCoverage } from './terrain-transitions';
+import { noise, type BaseTerrainModel } from './base-terrain';
 import type { TerrainAnchor, TerrainAspects } from './terrain-placement';
 
 export interface LandscapeBounds {
@@ -21,119 +22,207 @@ export function landscapeBoundsFor(
   height: number,
 ): LandscapeBounds {
   return width === 1920 && height === 2234 && provinces.some((p) => p.id === 'anuire-province-070')
-    ? anuireLandscapeBounds
+    ? provinces.some((p) => p.id === 'mieres-seaward')
+      ? { ...anuireLandscapeBounds, height: anuireLandscapeBounds.height + 256 }
+      : anuireLandscapeBounds
     : { x: 0, y: 0, width, height };
 }
 type Point = [number, number];
-/** Scenery only. Manually interpreted from the five user-supplied World Anvil
- * Anuire v1.12 screenshots, 2026-10-28. Approximate registration to Sierra's
- * frame, not surveyed coordinates. NEVER used inside the recovered raster.
- * The AI assembled reference is explicitly excluded as coastline evidence.
- * Keep the Dauren Arm and Gulf of Coeranys open; small islands are separate rings.
- */
+/** Registered to LGMAP, in world units. The long closing segments run behind
+ * the native frame or beyond the camera. See docs/systems/MAP.md for sources. */
 export const exteriorCoasts = scenery.exteriorCoasts as { id: string; ring: Point[] }[];
-const woods = scenery.woods as Point[][];
-const ranges = scenery.ranges as Point[][];
-const marshes = scenery.marshes as Point[][];
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-// Round manual control-point corners once. This is only supplementary scenery;
-// no smoothing/retracing is applied to the recovered Sierra coast or geometry.
-const coastalRings = exteriorCoasts.map(({ ring }) => {
-  for (let pass = 0; pass < 2; pass++) {
-    const next: Point[] = [];
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i]!,
-        b = ring[(i + 1) % ring.length]!;
-      next.push(
-        [a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25],
-        [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75],
-      );
-    }
-    ring = next;
+
+// A single light corner cut keeps the narrow necks and skerries. Never round
+// the Sierra rings. River endpoints stay pinned at mouths and junctions.
+function round(points: Point[], closed: boolean) {
+  const result: Point[] = closed ? [] : [points[0]!];
+  for (let i = 0; i < points.length - (closed ? 0 : 1); i++) {
+    const [x, y] = points[i]!,
+      [u, v] = points[(i + 1) % points.length]!;
+    result.push([x + (u - x) * 0.18, y + (v - y) * 0.18], [u + (x - u) * 0.18, v + (y - v) * 0.18]);
   }
-  return ring;
-});
-function segmentDistance(x: number, y: number, a: Point, b: Point) {
+  if (!closed) result.push(points[points.length - 1]!);
+  return result;
+}
+function bounded(points: Point[]) {
+  const xs = points.map((p) => p[0]),
+    ys = points.map((p) => p[1]);
+  return {
+    points,
+    left: Math.min(...xs),
+    right: Math.max(...xs),
+    top: Math.min(...ys),
+    bottom: Math.max(...ys),
+  };
+}
+type Shape = ReturnType<typeof bounded>;
+const coasts = exteriorCoasts.map((c) => bounded(round(c.ring, true)));
+const lakes = scenery.lakes.map((c) => bounded(round(c.ring as Point[], true)));
+const rivers = scenery.rivers.map((c) => ({
+  ...bounded(round(c.line as Point[], false)),
+  radius: c.radius,
+}));
+const woods = (scenery.woods as Point[][]).map(bounded);
+const ranges = (scenery.ranges as Point[][]).map(bounded);
+const hills = (scenery.hills as Point[][]).map(bounded);
+const marshes = (scenery.marshes as Point[][]).map(bounded);
+
+function near(x: number, y: number, s: Shape, padding = 0) {
+  return (
+    x >= s.left - padding &&
+    x <= s.right + padding &&
+    y >= s.top - padding &&
+    y <= s.bottom + padding
+  );
+}
+function segmentSquared(x: number, y: number, a: Point, b: Point) {
   const dx = b[0] - a[0],
     dy = b[1] - a[1],
     t = clamp(((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1));
-  return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+  return (x - a[0] - t * dx) ** 2 + (y - a[1] - t * dy) ** 2;
 }
-function lineDistance(x: number, y: number, line: Point[]) {
-  let d = Infinity;
+function distanceTo(x: number, y: number, s: Shape, closed = true) {
+  const line = s.points;
+  let d = closed ? segmentSquared(x, y, line[line.length - 1]!, line[0]!) : Infinity;
   for (let i = 1; i < line.length; i++)
-    d = Math.min(d, segmentDistance(x, y, line[i - 1]!, line[i]!));
-  return d;
+    d = Math.min(d, segmentSquared(x, y, line[i - 1]!, line[i]!));
+  return Math.sqrt(d);
 }
-export function exteriorShoreDistance(x: number, y: number) {
-  let result = -Infinity;
-  for (const ring of coastalRings) {
-    const d = Math.min(
-      lineDistance(x, y, ring),
-      segmentDistance(x, y, ring[ring.length - 1]!, ring[0]!),
-    );
-    result = Math.max(result, insideRing(x, y, ring) ? d : -d);
-  }
-  return result;
-}
-export function exteriorTerrainAt(x: number, y: number, shoreline?: number) {
-  const distance = shoreline ?? exteriorShoreDistance(x, y),
-    dry = clamp(distance / 24);
-  const edge = Math.max(
-    ...woods.map((r) =>
-      insideRing(x, y, r)
-        ? Math.min(lineDistance(x, y, r), segmentDistance(x, y, r[r.length - 1]!, r[0]!))
-        : 0,
-    ),
-  );
-  const forest =
-    clamp((edge - 8 - Math.sin(x * 0.035) * 12 - Math.cos(y * 0.026) * 10) / 55) * dry * 0.82;
-  const ridge = Math.max(...ranges.map((r) => clamp(1 - lineDistance(x, y, r) / 75))) * dry;
-  const marshEdge = Math.max(
-    ...marshes.map((r) =>
-      insideRing(x, y, r)
-        ? Math.min(lineDistance(x, y, r), segmentDistance(x, y, r[r.length - 1]!, r[0]!))
-        : 0,
-    ),
-  );
-  const marsh = clamp(marshEdge / 48) * dry * 0.85;
-  const arid = 0.12 + 0.58 * clamp((x - 2280) / 240) * clamp((y - 1360) / 240);
-  return { distance, forest, ridge, marsh, arid };
+function interiorDepth(x: number, y: number, shapes: Shape[]) {
+  let depth = 0;
+  for (const s of shapes)
+    if (near(x, y, s) && insideRing(x, y, s.points)) depth = Math.max(depth, distanceTo(x, y, s));
+  return depth;
 }
 
-/** Coarse supplementary fields share the existing painter and materials. Native
- * full-resolution coast distance and terrain are retained, not reprojected.
- * A short collar continues the *native* boundary before joining the manual
- * supplementary coast. This avoids a straight rectangular frame in the sea.
- */
-export function extendAnuireLandscape(native: BaseTerrainModel) {
-  const bounds = anuireLandscapeBounds,
-    step = 8;
+// Object footprints need uncapped clearances from the same shapes used
+// by the page painter, including the banks of every river.
+export function exteriorShoreDistance(x: number, y: number) {
+  let land = -Infinity;
+  for (const s of coasts) {
+    if (!near(x, y, s, Math.max(0, -land))) continue;
+    const d = distanceTo(x, y, s);
+    land = Math.max(land, insideRing(x, y, s.points) ? d : -d);
+  }
+  if (land <= 0) return land;
+  for (const s of lakes) {
+    if (!near(x, y, s, land)) continue;
+    const d = distanceTo(x, y, s);
+    land = Math.min(land, insideRing(x, y, s.points) ? -d : d);
+  }
+  for (const r of rivers)
+    if (near(x, y, r, land + r.radius))
+      land = Math.min(land, distanceTo(x, y, r, false) - r.radius);
+  return land;
+}
+
+export function exteriorTerrainAt(x: number, y: number, shoreline?: number) {
+  const distance = shoreline ?? exteriorShoreDistance(x, y),
+    dry = clamp(distance / 18);
+  if (!dry) return { distance, forest: 0, ridge: 0, hill: 0, marsh: 0, arid: 0 };
+  const edge = interiorDepth(x, y, woods),
+    variation = noise(x / 49, y / 63) - 0.5;
+  let ridge = 0;
+  for (const s of ranges) {
+    const radius = 52 + variation * 20;
+    if (near(x, y, s, radius)) ridge = Math.max(ridge, 1 - distanceTo(x, y, s, false) / radius);
+  }
+  ridge *= dry;
+  const hill = clamp(interiorDepth(x, y, hills) / 37) * dry;
+  const marsh = clamp(interiorDepth(x, y, marshes) / 30) * dry * (1 - ridge);
+  const forest = clamp((edge - 3 - variation * 22) / 32) * dry * 0.92 * (1 - marsh);
+  const arid =
+    (0.08 +
+      0.7 * clamp((x - 1900) / 290) * clamp((y - 1120 + variation * 80) / 280) +
+      0.18 * clamp((y - 1690) / 320) * clamp((200 - x) / 200)) *
+    (1 - marsh) *
+    (1 - forest);
+  return { distance, forest, ridge, hill, marsh, arid };
+}
+
+const shoreStep = 2;
+function exteriorWater(native: BaseTerrainModel, bounds: LandscapeBounds) {
+  const columns = Math.ceil(bounds.width / shoreStep) + 1,
+    rows = Math.ceil(bounds.height / shoreStep) + 1;
+  // terrainCoverage samples pixel centres. Register these samples exactly on
+  // world grid nodes, including the last node at each camera limit.
+  const grid = (x: number, y: number): Point => [
+    (x - bounds.x) / shoreStep,
+    (y - bounds.y) / shoreStep,
+  ];
+  const project = (s: Shape) => ({
+    rings: [
+      s.points.map(([x, y]): Point => {
+        const [gx, gy] = grid(x, y);
+        return [gx + 0.5, gy + 0.5];
+      }),
+    ],
+  });
+  const land = terrainCoverage(coasts.map(project), columns, rows);
+  const inland = terrainCoverage(lakes.map(project), columns, rows);
+  for (let i = 0; i < land.length; i++) if (inland[i]) land[i] = 0;
+  // A binary distance transform visibly terraces oblique banks at high
+  // zoom. Keep the fractional distance to each segment, bounded beyond the
+  // 24-unit shallows and 18-unit material falloff. Sample only nearby nodes.
+  const limit = 32;
+  const distance = new Float32Array(land.length).fill(limit);
+  function trace(points: Point[], closed: boolean, radius = 0) {
+    const padding = limit + radius;
+    for (let i = closed ? 0 : 1; i < points.length; i++) {
+      const a = points[i ? i - 1 : points.length - 1]!,
+        b = points[i]!;
+      const [left, top] = grid(Math.min(a[0], b[0]) - padding, Math.min(a[1], b[1]) - padding);
+      const [right, bottom] = grid(Math.max(a[0], b[0]) + padding, Math.max(a[1], b[1]) + padding);
+      for (let y = Math.max(0, Math.ceil(top)); y <= Math.min(rows - 1, bottom); y++)
+        for (let x = Math.max(0, Math.ceil(left)); x <= Math.min(columns - 1, right); x++) {
+          const k = y * columns + x;
+          const d =
+            Math.sqrt(segmentSquared(bounds.x + x * shoreStep, bounds.y + y * shoreStep, a, b)) -
+            radius;
+          if (d < distance[k]!) distance[k] = d;
+        }
+    }
+  }
+  for (const s of [...coasts, ...lakes]) trace(s.points, true);
+  for (let i = 0; i < distance.length; i++) if (!land[i]) distance[i]! *= -1;
+  // Union each channel with water. An estuary cannot create a dry lip where
+  // the centreline crosses the coastline or enters a lake.
+  for (const river of rivers) trace(river.points, false, river.radius);
+  // Lock the join to the actual edge. Beyond the short collar even narrow
+  // straits use their own sign, independent of distant native shoals.
+  const collar = 12;
+  for (let gy = 0; gy < rows; gy++) {
+    const y = bounds.y + gy * shoreStep,
+      ny = clamp(y, 0, native.height);
+    if (Math.abs(y - ny) > collar) continue;
+    for (let gx = 0; gx < columns; gx++) {
+      const x = bounds.x + gx * shoreStep;
+      if (
+        x < -collar ||
+        x > native.width + collar ||
+        (x > 0 && x < native.width && y > 0 && y < native.height)
+      )
+        continue;
+      const nx = clamp(x, 0, native.width),
+        t = clamp(Math.hypot(x - nx, y - ny) / collar);
+      const k = gy * columns + gx;
+      const nd =
+        native.distance[
+          Math.min(ny, native.height - 1) * native.width + Math.min(nx, native.width - 1)
+        ]!;
+      distance[k] = nd + (distance[k]! - nd) * t * t * (3 - 2 * t);
+    }
+  }
+  return { distance, columns, rows };
+}
+
+export function extendAnuireLandscape(native: BaseTerrainModel, bounds = anuireLandscapeBounds) {
+  const step = 8;
   const columns = Math.ceil(bounds.width / step) + 1,
     rows = Math.ceil(bounds.height / step) + 1;
-  // Scan-convert the reviewed rings once, then reuse the existing linear-time
-  // shore distance transform. Avoid hundreds of analytic segment distances at
-  // every grid node; those are needed only for the sparse object anchors.
-  const coast = new Uint8Array(columns * rows).fill(2);
-  for (const ring of coastalRings)
-    for (let gy = 0; gy < rows; gy++) {
-      const y = bounds.y + gy * step,
-        hits: number[] = [];
-      for (let i = 0; i < ring.length; i++) {
-        const a = ring[i]!,
-          b = ring[(i + 1) % ring.length]!;
-        if (a[1] > y !== b[1] > y) hits.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
-      }
-      hits.sort((a, b) => a - b);
-      for (let h = 0; h + 1 < hits.length; h += 2) {
-        const start = Math.max(0, Math.ceil((hits[h]! - bounds.x) / step)),
-          end = Math.min(columns, Math.ceil((hits[h + 1]! - bounds.x) / step));
-        coast.fill(0, gy * columns + start, gy * columns + end);
-      }
-    }
-  const coastDistance = shorelineDistance(coast, columns, rows);
+  const shore = exteriorWater(native, bounds);
   const fields = new Float32Array(columns * rows * 11),
-    distance = new Float32Array(columns * rows),
     land = new Float32Array(columns * rows * 4),
     transitions = new Float32Array(columns * rows * 8);
   for (let gy = 0; gy < rows; gy++)
@@ -145,7 +234,11 @@ export function extendAnuireLandscape(native: BaseTerrainModel) {
       // This model is sampled only outside the recovered raster. Keep its
       // boundary nodes, but avoid classifying the unused native interior.
       if (x >= step && x <= native.width - step && y >= step && y <= native.height - step) continue;
-      const t = exteriorTerrainAt(x, y, coastDistance[k]! * step),
+      const t = exteriorTerrainAt(
+          x,
+          y,
+          shore.distance[(gy * shore.columns + gx) * (step / shoreStep)]!,
+        ),
         nx = clamp(x, 0, native.width),
         ny = clamp(y, 0, native.height),
         outside = Math.hypot(x - nx, y - ny),
@@ -161,18 +254,10 @@ export function extendAnuireLandscape(native: BaseTerrainModel) {
         b = iy * native.columns + Math.min(ix + 1, native.columns - 1),
         c = Math.min(iy + 1, native.rows - 1) * native.columns + ix,
         d =
-          Math.min(iy + 1, native.rows - 1) * native.columns + Math.min(ix + 1, native.columns - 1),
-        nd =
-          native.distance[
-            Math.min(native.height - 1, Math.floor(ny)) * native.width +
-              Math.min(native.width - 1, Math.floor(nx))
-          ]!;
+          Math.min(iy + 1, native.rows - 1) * native.columns + Math.min(ix + 1, native.columns - 1);
       const sample = (field: Float32Array, channels: number, channel: number) =>
         (field[a * channels + channel]! * (1 - u) + field[b * channels + channel]! * u) * (1 - v) +
         (field[c * channels + channel]! * (1 - u) + field[d * channels + channel]! * u) * v;
-      const wave =
-        (Math.sin(x * 0.023 + Math.cos(y * 0.017)) + Math.cos(y * 0.031 - x * 0.009)) * 0.12;
-      distance[k] = nd * (1 - mix) + clamp(t.distance, -64, 64) * mix;
       // Match the actual boundary sample, including shade and material weights.
       // The former eight-unit inset/nearest node produced a visible rectangle.
       for (let channel = 0; channel < 11; channel++)
@@ -183,20 +268,24 @@ export function extendAnuireLandscape(native: BaseTerrainModel) {
       fields[i + 1] = ridge;
       fields[i + 2]! += t.arid * mix;
       fields[i + 3]! += t.marsh * mix;
-      fields[i + 5]! += Number(distance[k]! < 0) * mix;
-      fields[i + 6]! += (0.5 + wave) * mix;
-      fields[i + 7]! += (0.5 + wave * 0.7) * mix;
-      const relief = [ridge * 0.55, ridge * 0.85, t.arid, wave * ridge];
+      fields[i + 5]! += Number(t.distance < 0) * mix;
+      fields[i + 4]! += t.hill * mix;
+      // Use the same world-space frequencies and NW lighting as native ground.
+      fields[i + 6]! += (noise(x / 48, y / 48) * 0.7 + noise(x / 19, y / 19) * 0.3) * mix;
+      fields[i + 7]! += noise(x / 77 + 13, y / 77 + 37) * mix;
+      const relief = [t.hill, t.ridge, t.arid, 0];
       for (let c = 0; c < 4; c++)
         land[k * 4 + c] =
           (native.landscape ? sample(native.landscape.fields, 4, c) : relief[c]!) * (1 - mix) +
           relief[c]! * mix;
       const mountain = ridge * 0.7,
         wood = clamp((forest - 0.2) / 0.6) * (1 - mountain),
-        wet = t.marsh * (1 - mountain - wood),
-        total = mountain + wood + wet;
+        hill = t.hill * (1 - mountain - wood),
+        wet = t.marsh * (1 - mountain - wood - hill),
+        total = mountain + wood + hill + wet;
       transitions[k * 8] = 1 - total;
       transitions[k * 8 + 1] = wood;
+      transitions[k * 8 + 2] = hill;
       transitions[k * 8 + 3] = mountain;
       transitions[k * 8 + 4] = wet;
       transitions[k * 8 + 5] = t.marsh * 0.8;
@@ -207,16 +296,35 @@ export function extendAnuireLandscape(native: BaseTerrainModel) {
             sample(native.transitions.fields, 8, c) * (1 - materialMix) +
             transitions[k * 8 + c]! * materialMix;
     }
+  if (native.landscape) {
+    const heightAt = (k: number) => land[k * 4 + 1]! + land[k * 4]! * 0.35;
+    for (let y = 1; y < rows - 1; y++)
+      for (let x = 1; x < columns - 1; x++) {
+        const k = y * columns + x;
+        const outside = Math.max(
+          -bounds.x - x * step,
+          -bounds.y - y * step,
+          bounds.x + x * step - native.width,
+          bounds.y + y * step - native.height,
+        );
+        if (outside <= 0) continue;
+        const slope =
+          heightAt(k + 1) - heightAt(k - 1) + heightAt(k + columns) - heightAt(k - columns);
+        land[k * 4 + 3]! += clamp(slope * 1.4, -1, 1) * clamp(outside / 80);
+      }
+  }
   native.exterior = {
     width: bounds.width,
     height: bounds.height,
     columns,
     rows,
     fields,
-    distance,
+    distance: shore.distance,
+    distanceColumns: shore.columns,
+    distanceRows: shore.rows,
     origin: [bounds.x, bounds.y],
     step,
-    distanceStep: step,
+    distanceStep: shoreStep,
     materials: native.materials,
     landscape: native.landscape
       ? {
@@ -231,32 +339,42 @@ export function extendAnuireLandscape(native: BaseTerrainModel) {
   };
 }
 
-export function exteriorTerrainAnchors(aspects: TerrainAspects): TerrainAnchor[] {
-  const anchors: TerrainAnchor[] = [],
-    b = anuireLandscapeBounds;
+export function exteriorTerrainAnchors(
+  aspects: TerrainAspects,
+  b = anuireLandscapeBounds,
+): TerrainAnchor[] {
+  const anchors: TerrainAnchor[] = [];
   for (let y = b.y + 40; y < b.y + b.height - 40; y += 48)
     for (let x = b.x + 40; x < b.x + b.width - 40; x += 48) {
       let hash = Math.imul(x + 117, 374761393) ^ Math.imul(y + 93, 668265263);
       hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
       hash = (hash ^ (hash >>> 16)) >>> 0;
       const ax = x + (hash % 29) - 14,
-        ay = y + ((hash >>> 8) % 29) - 14,
-        t = exteriorTerrainAt(ax, ay);
-      if (ax >= 0 && ax < 1920 && ay >= 0 && ay < 2234) continue;
-      if (t.distance < 55 || (t.forest < 0.4 && t.ridge < 0.6) || hash % 13 === 0) continue;
-      const ridge = t.ridge > 0.6,
-        variant = (hash % 4) + (ridge ? 4 : 0);
-      // Fill the unsupported empty canopy collar, but retain the existing
-      // mountain buffer so no new peaks intrude into Sierra's native ridges.
-      if (ridge && ax > -64 && ax < 1984 && ay > -64 && ay < 2298) continue;
+        ay = y + ((hash >>> 8) % 29) - 14;
+      const outside = Math.max(-ax, ax - 1920, -ay, ay - 2234);
+      if (outside < 25 || hash % 13 === 0) continue;
+      const t = exteriorTerrainAt(ax, ay);
+      const ridge = t.ridge > 0.48;
+      if (!ridge && t.forest < 0.36) continue;
+      const variant = ridge ? 4 + (hash % 4) : hash % 12;
+      const aspect = (ridge ? aspects.ridge : aspects.forest)[variant] ?? 0.85;
+      const heightScale = ridge ? 0.65 : 0.8;
+      // Bound the entire sprite against the shore (including rivers) and
+      // Sierra. Allow for the final shore grid and the native collar.
+      const radius = Math.hypot(0.5, (ridge ? 0.52 : 0.64) * aspect * heightScale);
+      const width = Math.min(
+        ridge ? 78 : 70 + (hash % 26),
+        Math.min(t.distance - 3, outside - 12) / radius,
+      );
+      if (width < (ridge ? 62 : 28)) continue;
       anchors.push({
         x: ax,
         y: ay,
         kind: ridge ? 'ridge' : 'forest',
-        width: ridge ? 78 : 70 + (hash % 26),
-        heightScale: ridge ? 0.65 : 0.8,
+        width,
+        heightScale,
         variant,
-        aspect: (ridge ? aspects.ridge : aspects.forest)[variant],
+        aspect,
         policy: scenery.policy,
         region: 'supplementary-landscape',
       });

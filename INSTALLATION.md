@@ -2,30 +2,30 @@
 
 You need Windows 10 or 11 (64-bit x64), a writable folder and a legally obtained copy of *Birthright: The Gorgon's Alliance* for PC. No development tools or separate runtime installation are needed.
 
-**Upgrading from Beta 1?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` folder somewhere safe, including any `.previous` files. Use a fresh application folder and start a new campaign. Save compatibility between betas is not guaranteed. The builds share a Windows profile and can replace each other's slots.
+**Upgrading from Beta 2 or earlier?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` folder somewhere safe, including any `.previous` files. Use a fresh application folder, **reimport BIRTHV10** to install the 24 additional expeditions and start a new campaign. Keep your earlier installation and backup until you have checked the new game. Save compatibility between betas is not guaranteed. The builds share a Windows profile and can replace each other's slots.
 
-1. Download [RegencyEngine-0.9-b2.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2.zip) from the [Beta 2 release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b2).
-2. Extract **all** files. Keep the `RegencyEngine-0.9-b2` folder together.
+1. Download [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) from the [Final Beta release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3).
+2. Extract **all** files. Keep the `RegencyEngine-0.9-b3` folder together.
 3. Run `RegencyEngine.exe` from the extracted folder.
-4. If the main menu opens, your local import is ready. Skip to step 6. Otherwise click **Select Original Game Files** and select your BIN, CUE or ISO.
+4. An older import may trigger a repair message. If the menu opens on an earlier installation, choose **Repair game files**. Click **Select Original Game Files** and select your BIN, CUE or ISO.
 5. Click **Import & Continue** and wait for the local import to finish.
 6. Start playing. Choose **Birthright 1.5** for tactical battles and adventures.
 
-The extracted application takes about 916 MB. Allow at least 650 MB more on the drive holding your Windows profile for the import, plus room for saves and cache. Budget about 1.6 GB of free space before extraction, in addition to the download and your disc image.
+The extracted application takes about 1 GB. Allow at least 1 GB more on the drive holding your Windows profile for the import, plus room for saves and cache. Budget at least 2 GB of free space before extraction, in addition to the download and your disc image.
 
 ## Which image can I use?
 
-Beta 2 recognizes the BIRTHV10 layout. Use a raw MODE1/2352 BIN, a CUE for one data track beside its BIN, or a matching ISO with 2048-byte sectors. The ISO check used a conversion of the tested disc. Other editions and multi-track images are unverified. The launcher checks selected original files locally. Once the import succeeds, you can play offline without the image.
+Final Beta recognizes the BIRTHV10 layout. Use a raw MODE1/2352 BIN, a CUE for one data track beside its BIN, or a matching ISO with 2048-byte sectors. The ISO check used a conversion of the tested disc. Other editions and multi-track images are unverified. The launcher checks selected original files locally. Once the import succeeds, you can play offline without the image.
 
 ## Windows and file integrity
 
 This beta is unsigned. Windows may show an unknown publisher or SmartScreen warning. Check the source of the download before running it. To verify the ZIP, open PowerShell in the download folder and run
 
 ```powershell
-Get-FileHash .\RegencyEngine-0.9-b2.zip -Algorithm SHA256
+Get-FileHash .\RegencyEngine-0.9-b3.zip -Algorithm SHA256
 ```
 
-Compare every digit with [RegencyEngine-0.9-b2.zip.sha256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2.zip.sha256). If it differs, discard the download.
+Compare every digit with [RegencyEngine-0.9-b3.zip.sha256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256). If it differs, discard the download.
 
 ## Playing and repairing
 

@@ -86,12 +86,14 @@ scope.onmessage = ({ data }) => {
         data.water,
         data.provinces,
         materials,
-        data.anchors,
+        // Supplementary sprites have their own ground fields. Feeding them
+        // into native ridge linking could cast skirts inside the bitmap.
+        data.expanded ? data.anchors.filter(a => a.region !== 'supplementary-landscape') : data.anchors,
         data.pilot,
         data.landscape,
         data.scenery,
       );
-      if (data.expanded) extendAnuireLandscape(model);
+      if (data.expanded) extendAnuireLandscape(model, landscapeBoundsFor(data.provinces, model.width, model.height));
     }
     if (!model) throw Error('Terrain worker has not received its source masks');
     const page =

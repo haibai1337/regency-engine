@@ -1,5 +1,7 @@
 # Project Mission & Disclaimer
 
+Regency Engine 0.9-b3 — Final Beta requires a player-supplied BIRTHV10 image. The source archive, Windows runtime and HD presentation have separate licensing terms. See the accompanying third-party notices.
+
 Birthright HD is a personal passion project and a tribute to the wonderful world of Birthright.
 
 My sole motivation is to preserve, celebrate and promote the Birthright universe, introduce it to new generations of players and keep its existing community alive.

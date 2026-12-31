@@ -1,4 +1,5 @@
 import type { CharacterPack } from '../import-tools/character-animation-types';
+import { avatarRecordOwner } from '../world-data/mieres-models';
 import { decodeFlc } from '../import-tools/flc.ts';
 import { indexedRgba, spriteMarker, spriteView } from '../import-tools/sprite-pixels.ts';
 import type { SceneImage } from './battlefield-art';
@@ -7,10 +8,14 @@ export type CharacterAction = 'S' | 'M' | 'W' | 'C' | 'A' | 'D' | 'F' | 'X' | 'Z
 type Clip = { frames: number; frameMs: number };
 type Family = CharacterPack['families'][string];
 
-export function characterFamily(pack: CharacterPack, person: { id: string; avatarId: number }) {
-  const identity = pack.people[person.id];
+export function characterIdentity(pack: CharacterPack, person: { id: string; avatarId: number }) {
+  const identity = pack.people[avatarRecordOwner(person.id, person.avatarId)];
   if (!identity || identity.avatarId !== person.avatarId) throw Error('Unmatched officer ' + person.id);
-  return identity.family;
+  return identity;
+}
+
+export function characterFamily(pack: CharacterPack, person: { id: string; avatarId: number }) {
+  return characterIdentity(pack, person).family;
 }
 
 // Both scene hosts convert their world axes to a camera bearing before sampling.

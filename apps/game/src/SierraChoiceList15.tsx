@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
-export type SierraChoice15 = { id: string; label: string; detail?: string; reason?: string | null; emblem?: ReactNode; className?: string };
+export type SierraChoice15 = { id: string; label: string; detail?: string; reason?: string | null; emblem?: ReactNode; className?: string; pressed?: boolean };
 
 /** Source little-button lists with an HD search and bounded pages. Reasons remain readable. */
 export function SierraChoiceList15({ label, choices, value, onChange, pageSize = 4, empty }: {
@@ -22,7 +22,7 @@ export function SierraChoiceList15({ label, choices, value, onChange, pageSize =
     </label>}
     <div className="sierra-choice-rows">
       {filtered.slice(current * pageSize, (current + 1) * pageSize).map((c) => <div key={c.id} className={c.className}>
-        <button type="button" aria-pressed={value === c.id} disabled={!!c.reason} title={c.reason ?? c.detail}
+        <button type="button" aria-pressed={c.pressed ?? value === c.id} disabled={!!c.reason} title={c.reason ?? c.detail}
           onClick={() => onChange(c.id)}>
           {c.emblem}<span><strong>{c.label}</strong>{c.detail && <small>{c.detail}</small>}</span>
         </button>

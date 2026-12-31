@@ -416,6 +416,8 @@ export const DEITIES35: Record<string, { alignment: string; domains: string[] }>
   Sera: { alignment: 'CN', domains: ['Chaos', 'Luck', 'Trade', 'Travel'] },
   Erik: { alignment: 'TN', domains: ['Animal', 'Earth', 'Plant', 'Wilderness'] },
   Belinik: { alignment: 'CE', domains: ['Chaos', 'Evil', 'Strength', 'Terror', 'War'] },
+  Eloele: { alignment: 'CN', domains: ['Chaos', 'Luck', 'Trickery'] },
+  Nesirie: { alignment: 'NG', domains: ['Good', 'Protection', 'Water'] },
   Moradin: { alignment: 'LG', domains: ['Earth', 'Good', 'Law', 'Protection'] },
 };
 export const RACES35 = [

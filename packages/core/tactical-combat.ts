@@ -49,6 +49,8 @@ export const TERRAIN_COMBAT_CONTRACT = 'battlefield-combat-v5';
 export const CHARACTER_COMBAT_CONTRACT = 'battlefield-combat-v6';
 export const AI_COMBAT_CONTRACT = 'battlefield-combat-v7';
 export const FIELD_CAMPAIGN_CONTRACT = 'battlefield-campaign-v8';
+// Multiple strategic stacks share the same five deployment lanes and a deeper reserve.
+export const CAMPAIGN_UNITS_PER_SIDE = 30;
 export const VICTORY_HOLD_TICKS = 50; // HD one action round; native UI-frame duration is unverified.
 export const CARD_SHA256 = '0e95a12f7d68566c2ebed1e5e34dfd0fe3a802e4fd4f96e4d1bb7f17f4715a5d';
 export const ACTION_TICKS = 50; // HD 2.5 s at the shared 20 Hz clock; retail time is unverified.
@@ -165,7 +167,7 @@ const encounterV7Schema = encounterV6Schema.extend({
 const encounterV8Schema = encounterV7Schema.extend({
   version: z.literal(8),
   fortLevel: z.number().int().nonnegative(),
-  attachments: encounterV6Schema.shape.attachments.max(30).optional(),
+  attachments: encounterV6Schema.shape.attachments.max(2 * CAMPAIGN_UNITS_PER_SIDE).optional(),
   units: z
     .array(
       encounterV2Schema.shape.units.element
@@ -184,10 +186,10 @@ const encounterV8Schema = encounterV7Schema.extend({
         ),
     )
     .min(2)
-    .max(30)
+    .max(2 * CAMPAIGN_UNITS_PER_SIDE)
     .refine((units) =>
       (['home', 'away'] as const).every(
-        (side) => units.filter((u) => u.side === side).length <= 15,
+        (side) => units.filter((u) => u.side === side).length <= CAMPAIGN_UNITS_PER_SIDE,
       ),
     ),
 });

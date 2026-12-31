@@ -77,18 +77,27 @@ export function joinMalentorMaps(tower: AdventureSpace, cave: AdventureSpace) {
     b.things[177]?.type !== 130 || b.lines[5]?.tag !== 512 || a.lines[212]?.special !== 11 ||
     a.lines[212].tag !== 512 || a.vertices.some(v => v.x < -4000) || b.vertices.some(v => v.x > -9000))
     throw Error('Unexpected Malentor scene layout.');
+  return joinAdventureMaps(tower,cave,0);
+}
+
+/** Keep source offsets and local order. Separate overlapping XY domains by a
+ * reversible translation. No scaling, new geometry or mutable scene copies. */
+export function joinAdventureMaps(tower:AdventureSpace,cave:AdventureSpace,dx:number) {
+  const a=tower.wad, b=cave.wad;
+  const base={sector:a.sectors.length,line:a.lines.length,thing:a.things.length};
+  const shifted = <T extends {x:number}>(v:T) => dx ? {...v,x:v.x+dx} : v;
   const wad = {
     ...a, caveDirectory: { offset: b.directoryOffset, lumps: b.lumps },
-    vertices: [...a.vertices, ...b.vertices.map(v => ({...v, id: v.id + a.vertices.length}))],
-    sectors: [...a.sectors, ...b.sectors.map(s => ({...s, id: s.id + CAVE.sector}))],
-    sides: [...a.sides, ...b.sides.map(s => ({...s, id: s.id + a.sides.length, sector: s.sector + CAVE.sector}))],
-    lines: [...a.lines, ...b.lines.map(l => ({...l, id: l.id + CAVE.line,
+    vertices: [...a.vertices, ...b.vertices.map(v => ({...shifted(v), id: v.id + a.vertices.length}))],
+    sectors: [...a.sectors, ...b.sectors.map(s => ({...s, id: s.id + base.sector}))],
+    sides: [...a.sides, ...b.sides.map(s => ({...s, id: s.id + a.sides.length, sector: s.sector + base.sector}))],
+    lines: [...a.lines, ...b.lines.map(l => ({...l, id: l.id + base.line,
       start: l.start + a.vertices.length, end: l.end + a.vertices.length,
       front: l.front + a.sides.length, back: l.back === 65535 ? 65535 : l.back + a.sides.length}))],
-    things: [...a.things, ...b.things.map(t => ({...t, id: t.id + CAVE.thing}))],
+    things: [...a.things, ...b.things.map(t => ({...shifted(t), id: t.id + base.thing}))],
     textures: [...new Set([...a.textures, ...b.textures])],
   };
-  const cells = [...tower.cells, ...cave.cells.map(c => ({ ...c, id: c.id + tower.cells.length, sector: c.sector + CAVE.sector }))];
+  const cells = [...tower.cells, ...cave.cells.map(c => ({ ...c, id: c.id + tower.cells.length, sector: c.sector + base.sector, points:c.points.map(shifted) }))];
   return { wad, cells };
 }
 
@@ -138,10 +147,25 @@ export function palaceGeometry(wad: BattlefieldWad) {
     throw Error('Unexpected Rose Palace garden boundary.');
   return { ...wad, lines: [...wad.lines, { ...adjacent, id: wad.lines.length, offset: -1, start: 680, end: 737 }] };
 }
+import { levels, expeditions, type Expedition } from '../core/adventure-expeditions.ts';
+export function decodeExpeditionScene(bytes: Uint8Array, key: Expedition, secondary=false) {
+  const scene = decodeBattlefieldScene(bytes);
+  const questType = expeditions[key].quest.type;
+  const pair=levels[key], target=secondary?key:pair?.second, ids=pair?.exits[secondary?1:0];
+  const expected=ids ? [ids.length,...ids.flatMap(id=>[id,target])].join(' ').toUpperCase() : '';
+  const exits=scene.sections.filter(s=>s.name==='Exit');
+  if (exits.length !== (ids ? 1 : 0) || (exits[0]?.lines.join(' ').trim().replace(/\s+/g,' ').toUpperCase() ?? '')!==expected ||
+      scene.wad.toUpperCase() !== (secondary?pair?.second:key) + '.WAD' || scene.palette.toUpperCase() !== 'NOVA_D' ||
+      scene.sections.find(s => s.name === 'QuestThingType')?.lines.join(' ') !== String(questType) ||
+      scene.sections.some(s => ['OpeningDialog','DialogTriplines'].includes(s.name)))
+    throw Error('Unexpected expedition scene ' + key);
+  return {...scene, questType, dialogs: [] as { special:number;rawString:number;stringId:number }[], opening:0,
+    unsupported:['Original music and ambient cues are retained as scene references.']};
+}
 export interface AdventurePack {
   version: 1;
-  sceneId: 'TUTOR' | 'DOOM_MW' | 'NOWEL_KW';
-  slice: 'TUTOR-entrance-v1' | 'DOOM_MW-entrance-v1' | 'NOWEL_KW-v1';
+  sceneId: 'TUTOR' | 'DOOM_MW' | 'NOWEL_KW' | Expedition;
+  slice: 'TUTOR-entrance-v1' | 'DOOM_MW-entrance-v1' | 'NOWEL_KW-v1' | `${Expedition}-v1`;
   fingerprint: string;
   resources: Record<string, BattlefieldResource>;
   scenery: Record<number, string>;

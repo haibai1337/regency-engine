@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9-b3 · Final Beta
+
+- Birthright 1.5 adds Mieres and troop charters across the straits. Its 214 provinces include Seaward. Legacy Classic and Enhanced retain the 206-province Anuire map.
+- Twenty-four more reconstructed adventures join Ruidewash, Malentor’s Tower and Rose Palace. The voyage to Seaward has its own letter and objective. Expeditions support parties of up to four, local maps, saved progress and a single settlement on return.
+- Characters can advance, transfer equipment, prepare personal spells and use shortcuts. Strategic changes cover NPC diplomacy, military planning, allied defence, troop movement, upkeep and reports.
+- Council and Maintenance transitions, diplomatic responses, palace upgrades, Contest targets, ley-line previews, Investiture under siege and map feedback have been revised.
+- Multiple armies can contribute to one tactical encounter, up to 30 units on each side. Automatic resolution remains available.
+- The portable build uses a matching HD.pack and the same Electron 45.8.2 runtime. Council now features five painted halls with animated advisers.
+
+Back up the full saves directory. Extract to a new folder, reimport BIRTHV10 and start a new campaign. Beta saves can be incompatible.
+
 ## 0.9-b2 · Beta 2
 
 ### Managing a realm

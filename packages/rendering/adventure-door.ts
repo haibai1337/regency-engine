@@ -1,3 +1,4 @@
+import {leafSector} from '../core/adventure-malentor';
 import * as THREE from 'three';
 import type { AdventureArt } from './battlefield-art';
 
@@ -66,6 +67,34 @@ export function towerLiftWalls(art: AdventureArt, sectors: number[], texture: (i
     });
   }
   return {group,update:(floors:Record<number,number>)=>updates.forEach(update=>update(floors))};
+}
+
+/** Rotate the source leaf around its actual WAD hinge. The two faces have
+ * different original textures. Keep the narrow end strips on the same pivot. */
+export function swingingDoor(art: AdventureArt, id:number, texture:(id:string)=>THREE.Texture) {
+  const {wad}=art, line=wad.lines[id]!;
+  const left=line.special===26 || (line.special>=70 && line.special<80);
+  const pivot=wad.vertices[left?line.start:line.end]!;
+  const group=new THREE.Group();
+  group.position.set(pivot.x,0,-pivot.y);
+  const leaf=leafSector(wad,id);
+  for (const l of wad.lines) {
+    if(wad.sides[l.front]!.sector!==leaf && wad.sides[l.back]?.sector!==leaf) continue;
+    const front=wad.sides[l.front]!,side=front.middle==='-' ? wad.sides[l.back]! : front;
+    if(!side || side.middle==='-') continue;
+    const a=wad.vertices[side===front?l.start:l.end]!,b=wad.vertices[side===front?l.end:l.start]!;
+    const sector=wad.sectors[side.sector]!, name='TEXTURES/'+side.middle+'.PCX',image=art.images.get(name)!;
+    const width=Math.hypot(a.x-b.x,a.y-b.y),height=sector.ceiling-sector.floor;
+    const geometry=new THREE.PlaneGeometry(width,height),uv=geometry.attributes.uv!;
+    for(let i=0;i<4;i++) uv.setXY(i,(side.xOffset+width*uv.getX(i))*image.scale/(5*image.width),
+      (side.yOffset-sector.floor-height*uv.getY(i))*image.scale/(5*image.height));
+    const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:texture(name),side:THREE.DoubleSide,
+      color:new THREE.Color().setScalar(sector.light/255)}));
+    mesh.position.set((a.x+b.x)/2-pivot.x,sector.floor+height/2,pivot.y-(a.y+b.y)/2);
+    mesh.rotation.y=Math.atan2(b.y-a.y,b.x-a.x);
+    group.add(mesh);
+  }
+  return {id,group,update(ticks:number){group.rotation.y=(left?1:-1)*Math.min(18,Math.max(0,ticks))*Math.PI/32;}};
 }
 
 /** Moving ceiling and panels derived from one source sector. */

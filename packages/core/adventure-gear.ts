@@ -1,4 +1,9 @@
-import gear from '../world-data/ava-gear.json';
+import type { CharacterEditValues } from './character-editor-state';
+export const baseArmor15 = (v: CharacterEditValues, bonus: number) =>
+  v.stowedArmor || v.inventory.some(i => i.slot === 'armor') ? 0 : bonus;
+
+import gear from '../world-data/ava-gear.json' with { type: 'json' };
+import { avatarRecordOwner, mieresModel } from '../world-data/mieres-models';
 
 // The private fixture and the CD import expose the same verified AVA columns.
 const records = gear as unknown as Record<number, [string,number,number,number,number,number,number,string]>;
@@ -13,12 +18,13 @@ const weapons:Record<number,[string,number,number,number]> = {
 };
 export function adventureGear(id:string, avatarId:number) {
   const row=records[avatarId];
-  if (!row || row[0]!==id) throw Error('Unqualified personal AVA for '+id);
+  if (!row || row[0]!==avatarRecordOwner(id,avatarId)) throw Error('Unqualified personal AVA for '+id);
   const [,nativeArmor,nativeWeapon,ac,n,d,b,avatarHash]=row;
   const [armorName,base]=armor[nativeArmor]!, [weaponName,count,sides,bonus]=weapons[nativeWeapon]!;
   const nativeDescendingAC=ac || base;
   return {avatarHash, armorName, weaponName, equipment:{
-    policy:avatarId===1028?'Liliene-native-equipment-v1' as const:'AVA-equipment-v1' as const,
+    policy:mieresModel(id)?'HD-shared-equipment-v1' as const:
+      avatarId===1028?'Liliene-native-equipment-v1' as const:'AVA-equipment-v1' as const,
     nativeArmor, nativeWeapon, nativeDescendingAC, nativeArmorBonus:10-nativeDescendingAC,
     weaponDamage:n && d ? {count:n,sides:d,bonus:b}:{count,sides,bonus},
   }};

@@ -1,18 +1,13 @@
 # Roadmap
 
-Beta 1 introduced the Anuire campaign, tactical battles and three playable adventures on Windows. [Beta 2](RELEASE_NOTES.md) updates the Legacy interface, improves turn processing and introduces compressed saves with recovery copies and seasonal checkpoints.
+## 0.9-b3 — Final Beta
 
-## During the beta
+[Final Beta](RELEASE_NOTES.md) closes feature development for 1.0. Work during the freeze focuses on defects, stability, compatibility, performance and distribution.
 
-- Use reproducible community reports to prioritize fixes for installation, campaign play and battles.
-- Test later seasons across more domains and seeds, including open obligations, save recovery and NPC turn times.
-- Improve strategic AI decisions and shorten turn processing.
-- Refine balance across domains, rules profiles and tactical encounters.
-- Expand HD artwork and animation coverage.
-- Develop the 3D adventures further, including party interactions and exploration.
+## 1.0-rc1 — Release Candidate
 
-## Toward 1.0
+Qualify clean Windows 10 and 11 x64 installations, upgrades, interrupted writes and recovery. Check large battles and later campaign turns on different hardware. Review reproducible reports about alliance chains, negotiation access and the duration of peace.
 
-Focus on reliable installation and recovery, predictable campaign behavior, performance and stable saves. These are goals and may change with testing.
+## 1.0 — Stable
 
-Save game compatibility between beta releases is not guaranteed. Stable save game compatibility is planned from version 1.0 onward.
+Verify the release archives and upgrade instructions, resolve remaining blockers and establish save compatibility for stable releases. Save compatibility between beta releases is not guaranteed.

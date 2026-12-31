@@ -6,6 +6,8 @@ import {
   type CharacterOverlays35,
   type CharacterSheet35,
 } from './character-sheets';
+import { personalItems15, isPhysical15, itemSlot15, normalizeEquipment15 } from './personal-items15';
+import { personalBook15, spellKey15 } from './personal-magic15';
 import { ABILITIES35, SKILLS35 } from './character-rules35';
 import {
   characterEdit,
@@ -20,7 +22,6 @@ import { applyRegencyBatch15 } from './regency15';
 import {
   initializeStrategicItems15,
   characterItems15,
-  STRATEGIC_ITEMS15,
 } from './strategic-items15';
 
 export function originalEditorValues(sheet: CharacterSheet35): CharacterEditValues {
@@ -53,7 +54,7 @@ export function originalEditorValues(sheet: CharacterSheet35): CharacterEditValu
     inventory: sheet.inventory.itemIds.map((id, i) => ({
       id: `source-${i}`,
       originalItemId: id,
-      name: STRATEGIC_ITEMS15[id]?.name ?? `Original item ${id}`,
+      name: personalItems15[id]?.name ?? `Original item ${id}`,
       slot: null,
       charges: null,
       armorBonus: 0,
@@ -109,8 +110,11 @@ export function characterEditorWarnings(v: CharacterEditValues, sheet: Character
     warnings.push('Explicit spell access or innate casting override.');
   if (v.classes.some((c) => c.classId === 'paladin') && v.alignment !== 'LG')
     warnings.push('Paladin alignment differs from ordinary 3.5 prerequisites.');
-  if (v.preparedSpells.some((p) => ![...v.spellbook, ...v.knownSpells].some((s) => s.id === p.id)))
-    warnings.push('Prepared spell is absent from spellbook and known spells.');
+  if (v.preparedSpells.length) {
+    const available = new Set(personalBook15(v).map(spellKey15));
+    if (v.preparedSpells.some((p) => !available.has(spellKey15(p))))
+      warnings.push('Prepared spell is unavailable for this adventurer.');
+  }
   return warnings;
 }
 /** Open drafts from current campaign possessions/knowledge, keeping Reset's source baseline separate. */
@@ -137,24 +141,26 @@ export function currentEditorValues(
       ? { editorValues: values, knownRealmSpells: values.realmSpells }
       : {}),
   });
-  if (state.courtActions15?.state.strategicItems) {
+  if (state.courtActions15?.state.strategicItems || !values.inventoryOverride) {
     const runtime = characterItems15(state, scenario, sheet.id),
       used = new Set<string>();
     values.inventory = values.inventory.flatMap((item, index) => {
-      if (!item.originalItemId || !STRATEGIC_ITEMS15[item.originalItemId]) return [item];
+      if (!item.originalItemId || !isPhysical15(item.originalItemId)) return [item];
       const instance = runtime.find(
         (i) =>
-          i.originalOwnerId === sheet.id &&
-          i.sourceIndex === index &&
+          (item.instanceId ? i.id===item.instanceId : i.originalOwnerId===sheet.id&&i.sourceIndex===index) &&
           i.originalItemId === item.originalItemId &&
           !used.has(i.id),
       );
       if (!instance) return [];
       used.add(instance.id);
+      delete item.quick;
       return [
         {
           ...item,
-          slot: instance.worn === null ? item.slot : instance.worn ? (item.slot ?? 'ring') : null,
+          instanceId:instance.id,
+          ...(instance.quick?{quick:instance.quick}:{}),
+          slot: instance.worn === null ? item.slot : instance.worn ? itemSlot15(instance.originalItemId)??item.slot : null,
           charges: instance.charges,
         },
       ];
@@ -164,8 +170,10 @@ export function currentEditorValues(
         id: `runtime-${item.id}`,
         originalItemId: item.originalItemId,
         name:
-          STRATEGIC_ITEMS15[item.originalItemId]?.name ?? `Original item ${item.originalItemId}`,
-        slot: item.worn ? 'ring' : null,
+          personalItems15[item.originalItemId]?.name ?? `Original item ${item.originalItemId}`,
+        instanceId:item.id,
+        ...(item.quick?{quick:item.quick}:{}),
+        slot: item.worn ? itemSlot15(item.originalItemId)??null : null,
         charges: item.charges,
         armorBonus: 0,
         attackBonus: 0,
@@ -174,6 +182,7 @@ export function currentEditorValues(
         casterBonus: 0,
       });
   }
+  normalizeEquipment15(values);
   return values;
 }
 /** Editor-only delta in the existing HD strategic abstraction; baseline armies are unchanged. */

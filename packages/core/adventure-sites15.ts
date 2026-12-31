@@ -1,3 +1,4 @@
+import { bySite, seaward } from './adventure-expeditions';
 /** Source-qualified site scheduling in the existing Court/RNG journal. No media or actor simulation. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import { validateAdventureAdmission } from './adventure-admission';
@@ -48,6 +49,9 @@ export function advanceAdventureSites15(s: State, reference: string) {
   selectSite(s, a, s.turn - 1, reference, false);
 }
 export function adventureSiteProblem15(s: State, siteId: string, scene: string): string | undefined {
+  if (siteId === seaward.siteId && scene === seaward.scene)
+    return s.scenarioId === 'anuire-template' && s.seawardInvitation15 === 'seaward-letter-first-action-v1'
+      ? undefined : 'This campaign has no sea passage to Seaward.';
   const a = s.courtActions15?.state.adventures;
   if (!a) return 'Enable verified original Adventure discoveries first.';
   const c = validateAdventureAdmission(a.catalog), site = c.sites.find(site => site.id === siteId);
@@ -55,7 +59,11 @@ export function adventureSiteProblem15(s: State, siteId: string, scene: string):
   if (a.available[site.index] !== 1) return a.available[site.index] === -1
     ? 'The original schedule excludes sites in your home realm.' : 'This site has not been discovered in this campaign.';
   if (!(siteId === 'original-adventure-13' && scene === 'doom_mw') &&
-      !(siteId === 'original-adventure-05' && scene === 'nowel_kw')) return 'This discovered site has no qualified playable entrance yet.';
+      !(siteId === 'original-adventure-05' && scene === 'nowel_kw') && bySite(siteId)?.scene !== scene) return 'This discovered site has no qualified playable entrance yet.';
+  // Six CD entries identify an exact scene but the fort projection is
+  // missing or disagrees. Never infer a province or override home exclusion.
+  const entrance = bySite(siteId);
+  if (entrance && 'sceneRealm' in entrance && entrance.sceneRealm === site.realmIndex) return undefined;
   if (site.locationCandidates.length !== 1 || site.locationCandidates[0]?.realmIndex !== site.realmIndex)
     return 'The source location is not qualified.';
   return undefined;

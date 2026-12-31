@@ -2,19 +2,19 @@
 
 An open-source engine for *Birthright: The Gorgon's Alliance* (1997).
 
-**0.9-b2 · Beta 2**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
+**0.9-b3 · Final Beta**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
 
 [Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-**[Download RegencyEngine-0.9-b2.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2.zip)** · [All Beta 2 files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b2)
+**[Download RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip)** · [All Final Beta files and checksums](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3)
 
-Beta 2 puts 14 Legacy actions beside the map. Inspect an army, check the cost of marching to a neighbour and issue the order without leaving the map. Birthright 1.5 gets clearer Maintenance and character controls. Both modes benefit from changes to NPC turn processing, financial forecasts and saving. See [what changed since Beta 1](CHANGELOG.md).
+Choose Arron Vaumel in **Birthright 1.5** to govern Mieres, charter a ship or follow a letter to Seaward. The reconstructed adventures now cover the tutorial and all 26 discoverable sites. See [changes since Beta 2](CHANGELOG.md).
 
-**Before you upgrade**, back up `%LOCALAPPDATA%\RegencyEngine\saves` and start a new campaign. Different betas share that folder.
+**Upgrading from Beta 2 or earlier?** Close the game, back up `%LOCALAPPDATA%\RegencyEngine\saves` with its `.previous` files, then extract the ZIP to a new folder. **Reimport BIRTHV10** for the 24 additional expeditions and start a new campaign. Different betas share the same save slots.
 
 ## Getting started
 
-You need your own legally obtained copy of the original PC game. Beta 2 supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
+You need your own legally obtained copy of the original PC game. Final Beta supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
 
 1. Download the portable ZIP above. It includes `HD.pack`.
 2. Extract the entire folder and run `RegencyEngine.exe`.
@@ -28,11 +28,11 @@ The borders of your realm tell only part of the story. A rival guild can profit 
 
 Regency Engine runs **Birthright HD**. This free, unofficial fan project aims to keep the 1997 game playable, introduce new players to Birthright and give longtime fans a reason to return to the setting and its official publications.
 
-## What you can play in Beta 2
+## What you can play in the Final Beta
 
-- **Anuire** has 206 provinces, 51 domains and 116 regent records. Expanded faction selection opens additional starts. These figures describe the campaign data. Only a subset of regents can lead a campaign.
+- **Legacy** has 206 provinces, 51 domains and 116 regent records. **Birthright 1.5** adds eight provinces in Mieres for a total of 214. Expanded faction selection opens additional starts. These figures describe the campaign data. Only a subset of regents can lead a campaign.
 - **Realm management** brings together holdings, taxation, trade, diplomacy, warfare and realm magic. Strategic AI runs the other domains. Manage your characters and choose who will take the field.
-- **Birthright 1.5** offers tactical battles across 16 battlefields alongside automatic resolution. Explore the Ruidewash tutorial, Malentor’s Tower and Rose Palace in 3D.
+- **Birthright 1.5** offers tactical battles across 16 battlefields alongside automatic resolution. Choose up to four adventurers, manage equipment and prepared spells, and return with the items you recover. Seaward is a separate, newly authored voyage.
 - **Presentation** includes Original and Relief map views, enhanced portraits, terrain and battle art.
 - **Offline play** uses local saves and a one-time import from your copy of the game.
 
@@ -46,7 +46,7 @@ Legacy retains the current and previous seasons and pending messages. Birthright
 
 ## Beta status and plans
 
-AI decisions can be uneven and some turns take longer than others. The three playable adventures still use original artwork while HD work continues. See [known issues](KNOWN_ISSUES.md) and the [roadmap](ROADMAP.md).
+AI decisions can be uneven and some turns take longer than others. Dungeon art and recordings come from your disc. The two campaign rulesets use different maps and saves. See [known issues](KNOWN_ISSUES.md) and the [roadmap](ROADMAP.md).
 
 **Save game compatibility between beta releases is not guaranteed. Stable save game compatibility is planned from version 1.0 onward.**
 

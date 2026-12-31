@@ -2,11 +2,14 @@ import {
   diplomaticReaction,
   empireScore15,
   isBirthright15Campaign,
+  playerControls,
+  rulingRegent,
   type StoredCampaign,
   type Scenario,
   type Birthright15Campaign,
 } from '../../../packages/core';
 import type { RecoveredCouncil } from '../../../packages/import-tools/council';
+import authored from '../../../packages/import-tools/council-briefings-hd.json';
 import { assetFileUrl, type OriginalAssets } from './original-assets';
 
 export type AdvisorVariant = 'human' | 'elf' | 'dwarf';
@@ -35,6 +38,30 @@ export const reportIds: ReportId[] = [
   'troop-report',
   'investiture',
 ];
+type Realm = Scenario['realms'][number];
+type OpeningText = { slot: string; source: string; paragraphs: string[] };
+const openings: Record<string, Partial<Record<ReportId, OpeningText>>> = authored.briefings;
+const addressees: Record<string, string> = authored.addressees;
+
+/** The selected court can belong to a commanded vassal. Its template ruler stays fixed. */
+export function councilRealm(sc: Scenario, playerRealm: string, factionIndex?: number) {
+  return sc.realms.find((r) =>
+    factionIndex === undefined ? r.id === playerRealm : r.original?.index === factionIndex,
+  );
+}
+
+/** A mapped CD slot always wins, even if its file is missing from the installed pack. */
+export function advisorBriefing(realm: Realm | undefined, data: RecoveredCouncil | undefined, id: ReportId) {
+  const index = reportIds.indexOf(id);
+  const native = realm?.original?.index;
+  if (!data || !realm || typeof native !== 'number' || index < 0 || index >= 4) return;
+  const file = data.briefings[native]?.[index];
+  if (file != null) return { kind: 'original' as const, file };
+  const text = openings[realm.id]?.[id];
+  if (text && addressees[realm.id] === realm.regent.id)
+    return { kind: 'hd' as const, text, addressee: realm.regent };
+}
+
 export type ReportRow = { label: string; value: string; bars?: { value: number; color: string }[] };
 export type ReportSection = { title: string; rows: ReportRow[]; empty?: string };
 export type ReportContent = {
@@ -165,31 +192,41 @@ export function recoveredCouncilReport(
     empty,
   });
   if (index < 4) {
-    const file = data.briefings[factionIndex ?? -1]?.[index];
-    const briefing = data.texts.find((t) => t.id === file);
+    const realm = councilRealm(sc, state.playerRealm, factionIndex);
+    const briefing = advisorBriefing(realm, data, id);
+    const realmId = realm?.id ?? state.playerRealm;
+    result.identity = `${name(realmId)} · Domain Turn ${state.turn}`;
     result.summary = original(3213 + index);
-    result.source = briefing
-      ? `Original Sierra realm briefing · ${file}`
-      : 'No original realm briefing is mapped to this faction';
-    result.paragraphs = briefing
-      ? sierraText(briefing.text)
-          .split(/\n+/)
-          .map((p) => p.trim())
-          .filter(Boolean)
-      : [];
-    if (!briefing)
+    if (briefing?.kind === 'original') {
+      const originalText = data.texts.find((t) => t.id === briefing.file);
+      result.source = `Original Sierra realm briefing · ${briefing.file}`;
+      result.paragraphs = originalText
+        ? sierraText(originalText.text).split(/\n+/).map((p) => p.trim()).filter(Boolean)
+        : [];
+      if (!result.paragraphs.length)
+        result.unavailable = 'The mapped original briefing is missing or empty. Check the installed Council text.';
+      else if (state.turn > 1)
+        result.sections.push(
+          part(
+            'Realm reference',
+            [],
+            'The original realm briefing is static. Seasonal developments below use retained campaign outcomes.',
+          ),
+        );
+    } else if (briefing?.kind === 'hd') {
+      const ruler = rulingRegent(sc, realmId, state);
+      const archived = state.turn > 1 || state.seasonFlow?.phase !== 'council' ||
+        ruler?.id !== briefing.addressee.id || ruler.name !== briefing.addressee.name;
+      result.source = `${briefing.text.source} · ${archived ? 'Archived' : 'Opening'} counsel for ${briefing.addressee.name}`;
+      result.paragraphs = [...briefing.text.paragraphs];
+    } else {
+      result.source = 'No original realm briefing is mapped to this faction';
+      result.paragraphs = [];
       result.unavailable =
         'The original game supplies no advisor text for this realm. No other realm’s dialogue has been substituted.';
-    if (state.turn > 1)
-      result.sections.push(
-        part(
-          'Realm reference',
-          [],
-          'The original realm briefing is static. Seasonal developments below use retained campaign outcomes.',
-        ),
-      );
-    if (isBirthright15Campaign(state)) {
-      const developments = advisorDevelopments(state, sc, data, index);
+    }
+    if (isBirthright15Campaign(state) && playerControls(state, sc, realmId)) {
+      const developments = advisorDevelopments(state, sc, data, index, realmId);
       if (developments.length)
         result.sections.push(part('Seasonal developments · recovered event wording', developments));
     }
@@ -441,6 +478,7 @@ export function advisorDevelopments(
   sc: Scenario,
   data: RecoveredCouncil,
   advisor: number,
+  realmId = state.playerRealm,
 ): ReportRow[] {
   const strings = new Map(data.strings.map((t) => [t.id, t.text]));
   const rows: ReportRow[] = [];
@@ -456,7 +494,7 @@ export function advisorDevelopments(
   for (const o of cp?.orders ?? []) {
     if (
       o.status !== 'completed' ||
-      o.authorization.realmId !== state.playerRealm ||
+      o.authorization.realmId !== realmId ||
       o.quote.seasonIndex !== season
     )
       continue;
@@ -538,7 +576,7 @@ export function advisorDevelopments(
     }
   }
   for (const report of cp?.military?.reports ?? []) {
-    if (report.realmId !== state.playerRealm || report.season !== season) continue;
+    if (report.realmId !== realmId || report.season !== season) continue;
     const label = `Turn ${report.season}`;
     const recruited = report.entries.filter((e) => e.code === 'unit.recruited').length;
     if (recruited) add(1, 3118, [String(recruited)], label);
@@ -548,7 +586,7 @@ export function advisorDevelopments(
   }
   for (const mission of cp?.intelligence?.missions ?? []) {
     if (
-      mission.realmId !== state.playerRealm ||
+      mission.realmId !== realmId ||
       mission.season !== season ||
       mission.kind !== 'spy'
     )

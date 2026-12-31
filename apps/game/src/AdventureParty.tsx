@@ -4,6 +4,8 @@ import { type OriginalAssets, loadOriginalAssets } from './original-assets';
 import { avatarNumber, type Adventurer } from '../../../packages/core/adventure-participant-state';
 import { adventureGear } from '../../../packages/core/adventure-gear';
 import type { AdventureView } from '../../../packages/rendering/adventure-view';
+import { heroAttack } from '../../../packages/core/adventure-party';
+import { itemSlot15,itemUse15,nativeItem15,packName15,offensiveItem15 } from '../../../packages/core/personal-items15';
 import type { AdventureParty } from '../../../packages/core/adventure-party';
 import type { PartyCommand } from '../../../packages/core/adventure-party-command';
 import { adventureKeys as keys } from '../../../packages/rendering/adventure-keys';
@@ -33,9 +35,10 @@ export function HeroPortrait({ hero }: { hero: Adventurer }) {
     />
   ) : null;
 }
-export function equipmentName(hero: Adventurer) {
+export function equipmentName(hero: Adventurer,items=hero.values.inventory) {
   const gear = adventureGear(hero.id, avatarNumber(hero));
-  return gear.weaponName + ' · ' + gear.armorName;
+  const worn=(slot:string,base:string)=>{const copy=items.find(i=>i.slot===slot);return copy?packName15(copy):base};
+  return worn('weapon',hero.values.stowedWeapon?'Unarmed':gear.weaponName)+' · '+worn('armor',hero.values.stowedArmor?'Unarmored':gear.armorName);
 }
 export const career = (hero: Adventurer) =>
   hero.values.classes.map((c) => c.classId.replace('scion:', '') + ' ' + c.level).join(' · ');
@@ -188,7 +191,7 @@ export function PartyBar({ metrics, party, view, disabled }: Props) {
                 className="adv-control"
                 aria-pressed={active}
                 disabled={disabled || !h.hp}
-                title={h.sheet.name + ' · ' + career(h.sheet) + ' · ' + equipmentName(h.sheet)}
+                title={h.sheet.name + ' · ' + career(h.sheet) + ' · ' + equipmentName(h.sheet,h.pack)}
                 onClick={() => {
                   view.direct({ kind: 'control', slot: i });
                   set([]);
@@ -293,7 +296,7 @@ export function PartyBar({ metrics, party, view, disabled }: Props) {
                         <p>
                           {v.preparedSpells.length
                             ? 'No prepared spell is supported in this adventure.'
-                            : 'No spells prepared. Prepare spells in the Character Editor before departure.'}
+                            : 'No spells prepared. Open Character & spells before departure.'}
                         </p>
                       )}
                       <SpellChoices
@@ -344,6 +347,18 @@ export function PartyBar({ metrics, party, view, disabled }: Props) {
           </button>
         </div>
       )}
+      {party.members[party.active]!.pack.some(i=>i.quick)&&<nav className="adv-shortcuts" aria-label="Quick slots">
+        {Array.from({length:6},(_,n)=>{
+          const hero=party.members[party.active]!,copy=hero.pack.findIndex(i=>i.quick===n+1),item=hero.pack[copy],id=item?.originalItemId??0;
+          return <button key={n} title={item?packName15(item):'Empty'} disabled={disabled||!item||(!itemSlot15(id)&&!item.charges)}
+            onClick={()=>{if(!item)return;
+              if(itemUse15(id)&&item.charges){
+                if(offensiveItem15(id))view.aim({kind:'activate',id:4096+copy});
+                else view.direct({kind:'activate',thing:4096+copy,target:id===82?party.members.findIndex(m=>!m.hp):party.active});
+              }else view.direct({kind:'pack',copy,operation:'wear'});
+            }}>{n+1} {item?packName15(item):'—'} {item?.charges??''}</button>
+        })}
+      </nav>}
       {metrics.aiming && (
         <strong className="adv-aim">
           {metrics.aiming === 'move' ? 'Click a floor destination' : 'Click an enemy'} · Esc to
@@ -364,9 +379,9 @@ function SpellChoices({
   return (
     <>
       {h.spells.map((sp, i) => {
-        const revive = sp.name === 'resurrection';
+        const revive = sp.name === 'resurrection', healing=revive||sp.name.startsWith('cure')||sp.name==='heal';
         const eligible = party.members.flatMap((m, j) =>
-          !!m.hp !== revive && m.hp < m.sheet.maximumHP ? [j] : [],
+          !!m.hp !== revive && (m.hp<m.sheet.maximumHP||!healing) ? [j] : [],
         );
         return (
           <div key={i}>
@@ -394,7 +409,7 @@ function SpellChoices({
                       view.direct({ kind: 'cast', spell: i, caster, target: j });
                     }}
                   >
-                    {revive ? 'Revive' : 'Heal'} {party.members[j]!.sheet.name.split(' ')[0]}
+                    {revive ? 'Revive' : healing?'Heal':'Cast on'} {party.members[j]!.sheet.name.split(' ')[0]}
                   </button>
                 ))
               ) : (
@@ -428,15 +443,29 @@ export function PartyPack({ metrics, party, view, disabled, type }: Props & { ty
           ),
       )
     );
+  const activate=(thing:number,id:number)=>offensiveItem15(id)?target(thing,true,false):
+    [26,68,69,82,88].includes(id)?target(thing,false,id===82):
+    <button disabled={disabled} onClick={()=>use({kind:'activate',thing,target:party.active})}>Use</button>;
   if (type === undefined)
     return (
       <section className="adv-pack">
-        <strong>{equipmentName(h.sheet)}</strong>
+        <strong>{equipmentName(h.sheet,h.pack)}</strong>
         <p>
-          {career(h.sheet)} · AC {metrics.armor} · Attack {h.sheet.attack >= 0 ? '+' : ''}
-          {h.sheet.attack}
+          {career(h.sheet)} · AC {metrics.armor} · Attack {heroAttack(h) >= 0 ? '+' : ''}
+          {heroAttack(h)} · Saves {h.gear.saves>=0?'+':''}{h.gear.saves} · Magic resistance {h.gear.resistance}%
+          {h.effects.map(e=>' · '+e.name+' '+Math.ceil((e.until-(metrics.state?.tick??0))/20)+'s')}
         </p>
         <SpellChoices party={party} view={view} disabled={disabled} caster={party.active} />
+        {h.pack.map((item,copy)=>({item,copy})).filter(({item})=>item.instanceId).sort((a,b)=>(a.item.quick??7)-(b.item.quick??7)).map(({item,copy})=>{
+          const id=item.originalItemId!;
+          return <details key={item.instanceId}>
+            <summary>{item.quick?'['+item.quick+'] ':''}{packName15(item)}{item.slot?' · equipped':''}{item.charges===null?'':' × '+item.charges}</summary>
+            {itemUse15(id)&&!!item.charges&&activate(4096+copy,id)}
+            {itemSlot15(id)&&![104,105,117].includes(id)&&<button disabled={disabled} onClick={()=>use({kind:'pack',operation:'wear',copy})}>{item.slot?'Remove':'Equip'}</button>}
+            {!item.slot&&party.members.map((m,i)=>m!==h&&m.hp>0?<button key={i} disabled={disabled} onClick={()=>use({kind:'pack',operation:'give',copy,slot:i})}>Give to {m.sheet.name.split(' ')[0]}</button>:null)}
+            {!item.slot&&<button disabled={disabled} onClick={()=>{if(window.confirm('Leave '+packName15(item)+' behind permanently?'))use({kind:'pack',operation:'drop',copy})}}>Drop</button>}
+          </details>;
+        })}
       </section>
     );
   const copies = metrics.pack.filter((i) => i.type === type);
@@ -450,7 +479,7 @@ export function PartyPack({ metrics, party, view, disabled, type }: Props & { ty
           {h.ring === item.thing ? 'Remove' : 'Wear'}
         </button>
       )}
-      {!!item.charges && target(item.thing, ![362, 368].includes(item.type), item.type === 362)}
+      {!!item.charges&&![214,211,213,286].includes(item.type)&&activate(item.thing,nativeItem15[item.type]!)}
       {party.members.map(
         (m, i) =>
           m !== h &&

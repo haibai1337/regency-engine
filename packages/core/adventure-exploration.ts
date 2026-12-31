@@ -1,3 +1,5 @@
+import { answerVey, harbourBarrier, harbourStep, observeHarbour, type SeawardState } from './seaward';
+import { levels, playableSites as expeditions, type Expedition } from './adventure-expeditions';
 import {partyCommands} from './adventure-party-command';
 import { copyParty, issueParty, advanceParty, capture, continueParty, animate, activeHero, type AdventureParty } from './adventure-party';
 import { z } from 'zod';
@@ -10,7 +12,7 @@ import type {
 } from '../import-tools/adventure';
 import { pointInConvex, pointSegmentDistance, cross } from '../import-tools/scene-space';
 import { pointInRing } from '../import-tools/battlefield';
-import { advanceTower, healAtPalace, collectTowerItem, copyTower, raiseTowerDoor, expeditionItems, useTower, type TowerState } from './adventure-malentor';
+import { swingingLine, triggerPit, lockType, advanceTower, healAtPalace, collectTowerItem, copyTower, raiseTowerDoor, expeditionItems, useTower, type TowerState } from './adventure-malentor';
 import { CAVE, CAVE_BARS } from '../import-tools/adventure';
 
 export const ADVENTURE_CONTRACT = 'TUTOR-entrance-v1';
@@ -69,6 +71,7 @@ export type AdventureWorld = ReturnType<typeof createAdventureWorld> & {
   walkover?: { line: number; linkedSector: number };
   tower?: boolean;
   palace?: boolean;
+  expedition?: Expedition | 'SEAWARD';
 };
 /** Explicit full-tutorial movement policy; omitted by the frozen entrance readers. */
 export interface AdventureMotion {
@@ -123,8 +126,12 @@ export const expeditionCommand = z.discriminatedUnion('kind', [
 ]);
 export const towerCommand = z.discriminatedUnion('kind', [
   ...expeditionCommand.options,
+  z.strictObject({kind:z.literal('seaward-response'), answer:z.boolean()}),
+  z.strictObject({ kind: z.literal('fly') }),
+  z.strictObject({ kind: z.literal('vertical'), direction: z.literal([-1,0,1]) }),
   z.strictObject({ kind: z.literal('heal'), nativeType: z.union([z.literal(211),z.literal(213),z.literal(286)]) }),
-  z.strictObject({ kind: z.literal('take'), thing: z.number().int().min(0).max(CAVE.thing + 212) }),
+  // Spider's Lair has the largest placement table. towerNearby also checks the active WAD.
+  z.strictObject({ kind: z.literal('take'), thing: z.number().int().min(0).max(767) }),
 ]);
 export type AdventureCommand = z.infer<typeof towerCommand>;
 export interface AdventureState<D = z.infer<typeof adventureDescriptor>> {
@@ -135,12 +142,15 @@ export interface AdventureState<D = z.infer<typeof adventureDescriptor>> {
   held: z.infer<typeof heldSchema>;
   door: { height: number; goal: number };
   seen: number[];
+  /** Derived by walking the replay. Never accepted as checkpoint input. */
+  mapped?: readonly number[];
   dialog: number;
   feedback: string;
   inputs: { tick: number; command: AdventureCommand }[];
   phase: 'exploring' | 'ended';
   reason?: 'returned' | 'combat-inputs-unqualified' | 'review-limit' | 'defeated' | 'retreated';
   tower?: TowerState;
+  seaward?: SeawardState;
   team?: AdventureParty;
 }
 export const idleAdventureInput = () => ({
@@ -198,6 +208,7 @@ export function createAdventure(world: AdventureWorld, input?: unknown): Adventu
 function palaceIndex(w: AdventureWorld) {
   const regions = new Map<number, NonNullable<AdventureWorld['regions']>>();
   const lines = new Map<number, AdventureWorld['wad']['lines']>();
+  const contact=new Map<number,AdventureWorld['wad']['lines']>();
   function add<T>(map: Map<number,T[]>, value:T, points:Point[], pad:number) {
     const xs=points.map(p=>p.x), ys=points.map(p=>p.y);
     const right=Math.floor((Math.max(...xs)+pad)/256), top=Math.floor((Math.max(...ys)+pad)/256);
@@ -211,9 +222,12 @@ function palaceIndex(w: AdventureWorld) {
   }
   for(const r of w.regions!) add(regions,r,r.rings.flat(),0);
   for(const l of w.wad.lines) add(lines,l,[w.wad.vertices[l.start]!, w.wad.vertices[l.end]!],256);
-  return {regions,lines};
+  for(const l of w.wad.lines) add(contact,l,[w.wad.vertices[l.start]!, w.wad.vertices[l.end]!],OBSERVER.radius);
+  return {regions,lines,contact};
 }
 const gridKey = (p:Point) => Math.floor(p.x/256)*1024+Math.floor(p.y/256);
+const contactLines = (w:AdventureWorld,p:Point) =>
+  (w.regions ? frozenLookup(w,palaceIndex)?.contact.get(gridKey(p)) : undefined) ?? w.wad.lines;
 const nearLines = (w:AdventureWorld,p:Point) =>
   (w.regions ? frozenLookup(w,palaceIndex)?.lines.get(gridKey(p)) : undefined) ?? w.wad.lines;
 
@@ -223,11 +237,11 @@ export function sectorAt(w: AdventureWorld, p: Point) {
   return w.cells.find((c) => pointInConvex(p, c.points))?.sector;
 }
 const ceiling = (w: AdventureWorld, s: AdventureState<unknown>, id: number, m?: AdventureMotion) =>
-  m?.ceilings[id] ?? s.tower?.doors[id]?.height ?? (id === w.door.sector || id === w.walkover?.linkedSector ? s.door.height : w.wad.sectors[id]!.ceiling);
+  m?.ceilings[id] ?? s.tower?.ceilings?.[id] ?? s.tower?.doors[id]?.height ?? (id === w.door.sector || id === w.walkover?.linkedSector ? s.door.height : w.wad.sectors[id]!.ceiling);
 const groundLevel = (w: AdventureWorld, s: AdventureState<unknown>) =>
   s.tower?.floors[s.position.sector] ?? w.wad.sectors[s.position.sector]!.floor;
 export const bodyHeight = (crouching: boolean) => crouching ? 32 : OBSERVER.height;
-export const jumpSpeed = 220;
+export const jumpSpeed = 220, runningJumpSpeed = 280;
 export function stepGravity(body: { velocity: number }, feet: number, ground: number, top: number) {
   body.velocity -= 20;
   const next = Math.max(ground, Math.min(top, feet + body.velocity / 20));
@@ -240,10 +254,19 @@ const copy = <D>(s: AdventureState<D>): AdventureState<D> => ({
   held: { ...s.held },
   door: { ...s.door },
   ...(s.tower ? { tower: copyTower(s.tower) } : {}),
+  ...(s.seaward ? {seaward:{...s.seaward}} : {}),
   ...(s.team ? {team:copyParty(s.team)}:{}),
   seen: [...s.seen],
   inputs: [...s.inputs],
 });
+// Ansien's raised dais has three unusually high narrow stair treads.
+export function climbStep(w:AdventureWorld,a:number,b:number) {
+  if(!w.expedition)return OBSERVER.step;
+  if(w.wad.sectors[a]!.special===16 || w.wad.sectors[b]!.special===16 ||
+     w.expedition==='ANSIE_TW' && (a===502||b===502))return 268;
+  if(w.expedition==='ANSIE_TW' && [a,b].every(n=>[345,168,169,344,167].includes(n)))return 44;
+  return OBSERVER.step;
+}
 function lineBlocked(
   w: AdventureWorld,
   s: AdventureState<unknown>,
@@ -253,12 +276,18 @@ function lineBlocked(
 ) {
   const front = w.wad.sides[line.front]!.sector,
     back = w.wad.sides[line.back]?.sector;
-  if (back === undefined || line.flags & 1) return true;
+  if (back === undefined) return true;
+  if (s.seaward && harbourBarrier(w,s.seaward,line))return true;
+  if (line.flags & 1) {
+    const swing = swingingLine(w,line.id);
+    if (swing===undefined || s.tick - (s.tower?.swings?.[swing] ?? Infinity) < 18) return true;
+  }
   const a = w.wad.sectors[front]!,
     b = w.wad.sectors[back]!;
   if (!w.qualifiedSectors.includes(front) || !w.qualifiedSectors.includes(back)) return true;
   if (!m && !s.tower && (a.special || b.special)) return true;
-  if (s.tower && !w.palace && line.id === 212 && !s.tower.caveEntryArmed) return true;
+  if (s.tower && !w.expedition && !w.palace && line.id === 212 && s.position.sector!==61 && !s.tower.caveEntryArmed) return true;
+  const step=climbStep(w,front,back);
   const fa=s.tower?.floors[front]??a.floor, fb=s.tower?.floors[back]??b.floor;
   // A hand can reach over a shelf that is too high to step onto. Keep solid
   // walls, unqualified sectors, shut doors and large drops impassable.
@@ -267,8 +296,13 @@ function lineBlocked(
   return (
     Math.min(ceiling(w, s, front, m), ceiling(w, s, back, m)) - Math.max(fa, fb, m?.feet ?? -Infinity) <
       (m?.height ?? bodyHeight(!!s.tower?.crouching)) ||
-    Math.max(fa, fb) > s.position.floor + OBSERVER.step ||
-    (!m && Math.min(fa, fb) < s.position.floor - OBSERVER.step)
+    Math.max(fa, fb) > s.position.floor + step ||
+    (!m && Math.min(fa, fb) < s.position.floor - step &&
+      // A landing may still overlap the lip within the collision radius.
+      // tryMove checks the destination height separately before crossing.
+      !(w.expedition && expeditions[w.expedition].version >= 12 &&
+        (s.position.sector===front || s.position.sector===back) &&
+        s.position.floor===Math.max(fa,fb)))
   );
 }
 function rayDistance(p: Point, d: Point, a: Point, b: Point) {
@@ -290,7 +324,7 @@ export function adventureLineClear(w: AdventureWorld, s: AdventureState<unknown>
   return !(length <= 256 ? nearLines(w,from) : w.wad.lines).some(line => {
     const distance = rayDistance(from, direction, w.wad.vertices[line.start]!, w.wad.vertices[line.end]!);
     if (distance === undefined || distance <= 1e-6 || distance >= length - 1e-6) return false;
-    if (!reaching && s.tower && !w.palace && [120,271].some(id=>[line.front,line.back].some(i=>w.wad.sides[i]?.sector===id))) return false;
+    if (!reaching && s.tower && !w.expedition && !w.palace && [120,271].some(id=>[line.front,line.back].some(i=>w.wad.sides[i]?.sector===id))) return false;
     return lineBlocked(w, s, line, m, reaching);
   });
 }
@@ -298,7 +332,10 @@ export function towerNearby(w: AdventureWorld, s: AdventureState<unknown>) {
   const p = s.position, tower = s.tower;
   if (!tower || !w.tower || s.phase !== 'exploring') return [];
   const items = expeditionItems(w);
+  const site = w.expedition && expeditions[w.expedition];
+  const guarded = site && 'guardian' in site && tower.foes.some(f=>f.thing===site.guardian && f.hp>0);
   return w.wad.things.filter(t => {
+    if (guarded && t.id === site.quest.thing) return false;
     if (!items[t.type] || tower.taken.includes(t.id) || Math.hypot(t.x - p.x, t.y - p.y) > OBSERVER.reach)
       return false;
     const sector = sectorAt(w, t);
@@ -312,7 +349,14 @@ export function adventureTarget(w: AdventureWorld, s: AdventureState<unknown>, m
   const yaw = (s.position.yaw * Math.PI) / 1800,
     d = { x: Math.cos(yaw), y: Math.sin(yaw) };
   const hits = nearLines(w,s.position).flatMap((line) => {
-    if (!lineBlocked(w, s, line, m) && ![1, 118, 29, 60].includes(line.special)) return [];
+    // Aerele's switch is recessed six units into a 22-unit-high
+    // opening. Cast the interaction ray through the recess to the panel.
+    if ((w.expedition==='AEREL_MW' && line.id===2756) ||
+        (w.expedition==='MOONS_KW' && line.id===1753)) return [];
+    const swing=swingingLine(w,line.id);
+    const special=swing===undefined ? line.special : w.wad.lines[swing]!.special;
+    const key=lockType(special);
+    if (!lineBlocked(w, s, line, m) && ![1, 118, 13, 14, 29, 40, 42, 60].includes(line.special)) return [];
     // Some trigger lines are only twelve units in front of a different door.
     // Once their linked ceilings have risen, allow targeting the panel behind.
     if (w.palace && line.special === 29 && s.tower && !w.wad.sectors.some(sec =>
@@ -325,7 +369,7 @@ export function adventureTarget(w: AdventureWorld, s: AdventureState<unknown>, m
     );
     return distance !== undefined && distance <= OBSERVER.reach
       ? [{ line: line.id, distance, supported: w.door.lines.includes(line.id),
-          hint: w.palace ? (line.special === 29 ? 'Operate linked doors' : line.special === 69 ? 'Stone lock' :
+          hint: w.expedition ? (key ? expeditionItems(w)[key]+' lock' : [13,14,29,30,40].includes(special) ? 'Operate switch' : swing!==undefined||[1,118].includes(special) ? 'Open door' : undefined) : w.palace ? (line.special === 29 ? 'Operate linked doors' : line.special === 69 ? 'Stone lock' :
             line.special === 63 ? 'Blue lock' : line.special === 1 ? 'Open door' : undefined) : undefined }]
       : [];
   });
@@ -343,7 +387,12 @@ export function issueAdventure<D>(s: AdventureState<D>, w: AdventureWorld, input
   if (s.inputs.length >= (s.tower ? 8192 : inputBudget)) return reject('Exploration command budget reached.');
   const c = parsed.data,
     n = copy(s);
-  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'){
+  if(c.kind==='seaward-response'){
+    const failure=answerVey(n,c.answer);
+    if(failure)return reject(failure);
+  }else if(n.seaward?.question && !['finish','retreat','input','look','crouch'].includes(c.kind))
+    return reject('Finish the conversation on the gallery.');
+  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
     const error=issueParty(n,w,c);
     if(error)return reject(error);
   }
@@ -358,9 +407,28 @@ export function issueAdventure<D>(s: AdventureState<D>, w: AdventureWorld, input
     if (c.kind === 'retreat') n.feedback = 'Withdrawing. End the visit to return without completing the quest.';
     n.held = idleAdventureInput();
   }
+  if (c.kind === 'fly') {
+    const t=n.tower;
+    if(!w.expedition || !t?.healing || !n.team || !t.hp || t.flightTicks) return reject('Cannot fly now.');
+    const dose=activeHero(n).items.find(id=>w.wad.things[id]!.type===214&&!t.healing!.used.includes(id));
+    if(dose===undefined)return reject('No remaining flying potion.');
+    t.healing.used.push(dose);
+    t.flightTicks=2400;
+    t.vertical=0;
+    t.velocity=0;
+    n.feedback='Flying. Hold Space to rise or C to descend.';
+  }
+  if(c.kind==='vertical'){
+    if(!n.tower?.flightTicks)return reject('A flying potion is required.');
+    n.tower.vertical=c.direction;
+  }
   if (n.tower && c.kind === 'jump') {
+    if(n.tower.flightTicks)return reject('Hold Space to rise.');
     if (n.tower.velocity || n.position.floor !== groundLevel(w, n)) return reject('Land before jumping again.');
-    n.tower.velocity = jumpSpeed;
+    // A running take-off can clear the raised landings from a sill.
+    n.tower.velocity = w.expedition && expeditions[w.expedition].version >= 12 &&
+      s.held.run && s.held.forward > 0 ? runningJumpSpeed : jumpSpeed;
+    if(n.team&&activeHero(n).effects.some(e=>e.name==='jumping'||e.name==='striding'))n.tower.velocity*=2;
   }
   if (n.tower && c.kind === 'crouch') {
     n.tower.crouchHeld = c.held;
@@ -418,40 +486,99 @@ export function tryMove(s: AdventureState<unknown>, w: AdventureWorld, to: Point
   if (sector === undefined || !w.qualifiedSectors.includes(sector)) return false;
   const ground = w.wad.sectors[sector]!;
   const floor = s.tower?.floors[sector] ?? ground.floor;
+  const step=climbStep(w,sector,s.position.sector);
   if (s.tower?.foes.some(g => g.hp && !g.hanging && Math.hypot(to.x-g.x,to.y-g.y)<22)) return false;
   if (
     (!m && !s.tower && ground.special) ||
-    (m ? floor > s.position.floor + OBSERVER.step : Math.abs(floor - s.position.floor) > OBSERVER.step) ||
+    (m ? floor > s.position.floor + step : Math.abs(floor - s.position.floor) > step) ||
     ceiling(w, s, sector, m) - Math.max(floor, m?.feet ?? floor) < (m?.height ?? bodyHeight(!!s.tower?.crouching))
   )
     return false;
-  for (const line of nearLines(w,to))
+  for (const line of contactLines(w,to))
     if (
       pointSegmentDistance(to, w.wad.vertices[line.start]!, w.wad.vertices[line.end]!) <
         OBSERVER.radius && lineBlocked(w, s, line, m)
-    )
+    ) {
+      // Landing beside a step can leave part of the radius over its lip.
+      // Permit separation on the same side, never another crossing.
+      const a = w.wad.vertices[line.start]!, b = w.wad.vertices[line.end]!;
+      const leavingGate = s.tower && !w.expedition && !w.palace && line.id===212 && sector===62;
+      if ((w.expedition || leavingGate) && sector === s.position.sector && !(line.flags & 1) &&
+          w.wad.sides[line.back] && cross(a,b,s.position) * cross(a,b,to) >= 0 &&
+          pointSegmentDistance(to,a,b) > pointSegmentDistance(s.position,a,b)) continue;
       return false;
+    }
   const from = { x: s.position.x, y: s.position.y };
   s.position = { ...s.position, ...to, sector, floor: m ? Math.max(m.feet, floor) : floor };
   if(probe)return true;
-  if (s.tower && !w.palace) {
+  if(s.seaward){harbourStep(s,w,from);return true;}
+  if (w.expedition && s.tower) {
+    const walk=expeditions[w.expedition].walk;
+    for(const id of walk) {
+      const line=w.wad.lines[id]!, a=w.wad.vertices[line.start]!, b=w.wad.vertices[line.end]!;
+      const before=cross(a,b,from), after=cross(a,b,to);
+      if ((before<0)===(after<0) || cross(from,to,a)*cross(from,to,b)>0) continue;
+      // SCN 138 names the upper mound. II 1175 is the threshold beyond
+      // the four trap posts. The one-shot closure still bars the way back.
+      const moundExit = w.expedition==='BARRO_MW' && id===1705;
+      if (moundExit || line.special===39 || line.special===11) {
+        if (before>=0) continue;
+        const link=levels[w.expedition]?.links.find(([source])=>source===id);
+        // Lofton II 490 has no 908 landing. The opposite stair is the
+        // paired 907 approach. Land 64 units inside it, clear of the gate.
+        const stair = w.expedition==='LOFTO_MW' && id===2922;
+        // RHOUB_KW has adjacent 528/529/530 pads. 529 lacks an arrival and
+        // 530 has two. Keep the first for 530 and use its spare for 529.
+        const westPad=w.expedition==='RHOUB_KW' && id===3477;
+        const dest=westPad ? w.wad.lines[3556] : moundExit ? w.wad.lines[412] : stair ? w.wad.lines[791] :
+          line.special===11 ? link && w.wad.lines[link[1]] :
+          w.wad.lines.find(l=>l.id!==id && l.tag===line.tag);
+        if(!dest)continue;
+        const p=w.wad.vertices[dest.start]!, q=w.wad.vertices[dest.end]!;
+        // First other tagged line in WAD order. The two tag-681 sources
+        // in Ilien share one unmarked destination (2891). Preserve yaw.
+        const dst=w.wad.sides[dest.front]!.sector;
+        s.position={...s.position,x:(p.x+q.x)/2,y:(p.y+q.y)/2-(stair?64:0),sector:dst,floor:s.tower.floors[dst]??w.wad.sectors[dst]!.floor};
+        s.tower.velocity=0;
+        s.feedback='You emerge on another landing.';
+        return true;
+      }
+      if ([38,41].includes(line.special) && triggerPit(w,s.tower,line.special,line.tag)) continue;
+      if ([7,56,57].includes(line.special) && s.tower.platforms) {
+        for(const sec of w.wad.sectors) if(sec.tag===line.tag && !(line.special===56 && s.tower.floors[sec.id]!==undefined))
+          s.tower.platforms[sec.id]??=s.tick;
+        s.feedback='Stone grinds against stone.';
+        continue;
+      }
+      if ([10,12,41].includes(line.special) && s.tower.platforms) {
+        for(const sec of w.wad.sectors) if(sec.tag===line.tag) s.tower.platforms[sec.id]=s.tick;
+        s.feedback=line.special===10?'The lift descends.':'The stone platform rises.';
+        continue;
+      }
+      for(const sec of w.wad.sectors) if(sec.tag===line.tag && s.tower.doors[sec.id]) raiseTowerDoor(w,s.tower,sec.id);
+    }
+  }
+  if (s.tower && !w.expedition && !w.palace) {
     const tower = s.tower;
     // Apply each source trigger to the accepted swept segment only. The
     // negative half-plane is the WAD front; land at the tagged midpoint.
-    for (const id of [123, 686, 212, 1006, 1094, 1098, CAVE.line + 663]) {
+    for (const id of [123, 686, 212, 1006, 1094, 1098, CAVE.line + 619, CAVE.line + 663]) {
       const line = w.wad.lines[id]!, a = w.wad.vertices[line.start]!, b = w.wad.vertices[line.end]!;
       const before = cross(a, b, from), after = cross(a, b, to);
       if ((before < 0) === (after < 0) || cross(from, to, a) * cross(from, to, b) > 0) continue;
-      if (line.special === 39 || line.special === 11) {
-        if (before >= 0) continue;
-        const dest = w.wad.lines[id === 123 ? 683 : id === 686 ? 689 : CAVE.line + 5]!;
+      // DOOM2MW declares exit 513 but lacks its trigger. The raised west
+      // stair is behind the bars. Do not reopen them or skip the trap.
+      const westStair = id === CAVE.line + 619;
+      if (westStair || line.special === 39 || line.special === 11) {
+        if (westStair ? before < 0 : before >= 0) continue;
+        const dest = w.wad.lines[westStair ? 208 : id === 123 ? 683 : id === 686 ? 689 : CAVE.line + 5]!;
         const a2 = w.wad.vertices[dest.start]!, b2 = w.wad.vertices[dest.end]!;
         const dst = w.wad.sides[dest.back]!.sector;
         s.position = { ...s.position, x: (a2.x + b2.x) / 2, y: (a2.y + b2.y) / 2,
           sector: dst, floor: w.wad.sectors[dst]!.floor };
         tower.velocity = 0;
         tower.caveEntryArmed = false;
-        s.feedback = id === 212 ? 'You enter the caves beneath Malentor’s Tower.' : 'The passage transports you across the tower.';
+        s.feedback = westStair ? 'You return to the tower.' : id === 212 ? 'You enter the caves beneath Malentor’s Tower.' : 'The passage transports you across the tower.';
         return true;
       }
       if (id === 1006) raiseTowerDoor(w, tower, 246);
@@ -494,13 +621,14 @@ export function tryMove(s: AdventureState<unknown>, w: AdventureWorld, to: Point
   return true;
 }
 function canMoveTowerFoe(w: AdventureWorld, s: AdventureState<unknown>, foe: TowerState['foes'][number], to: Point) {
+  const floor=(id:number)=>s.tower!.floors[id]??w.wad.sectors[id]!.floor;
   const start = sectorAt(w, foe), end = sectorAt(w, to);
-  if (start === undefined || end === undefined || Math.abs(w.wad.sectors[start]!.floor - w.wad.sectors[end]!.floor) > (w.palace ? OBSERVER.step : 0) ||
-      ceiling(w,s,end) - w.wad.sectors[end]!.floor < OBSERVER.height ||
+  if (start === undefined || end === undefined || Math.abs(floor(start) - floor(end)) > (w.expedition || w.palace ? OBSERVER.step : 0) ||
+      ceiling(w,s,end) - floor(end) < OBSERVER.height ||
       (foe.hanging && w.wad.sectors[start]!.ceiling !== w.wad.sectors[end]!.ceiling) ||
       s.tower!.foes.some(g => g !== foe && g.hp && g.hanging === foe.hanging && Math.hypot(to.x - g.x, to.y - g.y) < 30)) return false;
-  const actor = w.palace ? { ...s, position: { ...s.position, ...foe, sector:start, floor:w.wad.sectors[start]!.floor } } : s;
-  return !nearLines(w,to).some(line => pointSegmentDistance(to, w.wad.vertices[line.start]!, w.wad.vertices[line.end]!) < 12 &&
+  const actor = w.expedition || w.palace ? { ...s, position: { ...s.position, ...foe, sector:start, floor:floor(start) } } : s;
+  return !contactLines(w,to).some(line => pointSegmentDistance(to, w.wad.vertices[line.start]!, w.wad.vertices[line.end]!) < 12 &&
     lineBlocked(w, actor, line));
 }
 export function stepAdventure<D>(prior: AdventureState<D>, w: AdventureWorld, m?: AdventureMotion) {
@@ -524,15 +652,19 @@ export function stepAdventure<D>(prior: AdventureState<D>, w: AdventureWorld, m?
     const ground = groundLevel(w, s), top = ceiling(w, s, s.position.sector);
     if (!s.tower.crouchHeld && top - s.position.floor >= OBSERVER.height) s.tower.crouching = false;
     const height = bodyHeight(s.tower.crouching);
-    s.position.floor = stepGravity(s.tower, s.position.floor, ground, top - height);
-    if (s.position.floor > ground)
+    if(s.tower.flightTicks){
+      s.position.floor=Math.max(ground,Math.min(top-height,s.position.floor+4*(s.tower.vertical??0)));
+      if(!--s.tower.flightTicks)s.tower.vertical=0;
+    } else s.position.floor = stepGravity(s.tower, s.position.floor, ground, top - height);
+    if (s.position.floor > ground || s.tower.flightTicks)
       m = { ceilings: {}, feet: s.position.floor, height, airborne: true, ticks: 72000, inputs: 8192 };
   }
   s.position.yaw = (s.position.yaw + s.held.turn * 45 + 3600) % 3600;
   s.position.pitch = Math.max(-700, Math.min(700, s.position.pitch + s.held.pitch * 30));
   const yaw = (s.position.yaw * Math.PI) / 1800,
     norm = Math.max(1, Math.hypot(s.held.forward, s.held.strafe));
-  const rate = (OBSERVER.speed * (m?.speedMultiplier ?? 1) * (s.held.run ? 2 : 1) * EXPLORATION_TICK_MS) / 1000 / norm;
+  const boost=s.team?.members[s.team.active]?.effects;
+  const rate = (OBSERVER.speed * (boost?.some(e=>e.name==='speed')?2:boost?.some(e=>['haste','striding'].includes(e.name))?1.5:1) * (m?.speedMultiplier ?? 1) * (s.held.run ? 2 : 1) * EXPLORATION_TICK_MS) / 1000 / norm;
   const dx = (Math.cos(yaw) * s.held.forward + Math.sin(yaw) * s.held.strafe) * rate,
     dy = (Math.sin(yaw) * s.held.forward - Math.cos(yaw) * s.held.strafe) * rate;
   const pieces = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (OBSERVER.radius / 2)));
@@ -546,9 +678,20 @@ export function stepAdventure<D>(prior: AdventureState<D>, w: AdventureWorld, m?
         !tryMove(s, w, { x: s.position.x, y }, m)
       )
         s.feedback =
-          'Movement blocked by original wall, closed door, headroom, step or unsupported hazard.';
+          s.seaward?'Passage blocked. Check the gate, footing or headroom.':'Movement blocked by original wall, closed door, headroom, step or unsupported hazard.';
+      // An airborne crossing ends the sweep. Its old feet height cannot
+      // carry over into a lower destination (Elfwash's flooded passage).
+      if (m?.airborne && w.expedition && Math.hypot(s.position.x-x,s.position.y-y)>60) break;
     }
-  if(s.team)advanceParty(s,w,prior.position,prior.team?.active);
+  if (s.team) advanceParty(s, w, prior.position, prior.team?.active, prior.tower?.velocity);
+  if (s.seaward) observeHarbour(s);
+  if (s.tower && /^(Lava|Acid) burns you\./.test(s.feedback)) {
+    const here = w.wad.sectors[s.position.sector]!;
+    if (s.position.floor !== groundLevel(w,s) || ![62,66].includes(here.special))
+      s.feedback = 'You have left the burning ground.';
+  }
+  const mapped = prior.mapped ?? [prior.position.sector];
+  s.mapped = mapped.includes(s.position.sector) ? mapped : [...mapped, s.position.sector];
   return s;
 }
 export const adventureReplay = z.strictObject({

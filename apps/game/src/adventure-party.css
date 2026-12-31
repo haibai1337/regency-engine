@@ -404,6 +404,10 @@
   padding: 4px 8px;
   min-height: 32px;
 }
+.adv-shortcuts {position:absolute;right:330px;top:111px;display:flex;gap:4px;max-width:calc(100vw - 570px);overflow:auto;background:#1a1109d9;padding:4px;border:1px solid #98713c}
+.adv-party .adv-shortcuts button {min-width:42px;max-width:135px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.adv-pack details {margin:5px 0;color:#ffe1ad}
+.adv-pack summary {cursor:pointer}
 .adv-pack {
   border-bottom: 1px solid #806137;
   margin-bottom: 10px;

@@ -17,7 +17,7 @@ import {
 } from '../../../packages/core';
 import type { SierraProps15 } from './SierraCampaign15';
 import type { PlayerWorkResult15 } from './player-worker15';
-import { characterName15, provinceName15, realmName15 } from './sierra-navigation15';
+import { characterName15, orderResponder15, provinceName15, realmName15 } from './sierra-navigation15';
 import { CharacterStatus } from './CharacterStatus';
 import { CharacterPortrait } from './CharacterPortrait';
 import { characterStatusModel } from './character-status-data';
@@ -221,7 +221,7 @@ export function SierraPending15({
   const p = flow.pending!;
   const ownOrder = playerControls(props.state, props.scenario, p.authorization.realmId);
   const target = p.quote.targets[p.index];
-  const responder = p.status === 'committed' ? target?.responders[p.responseIndex] : undefined;
+  const responder = orderResponder15(p);
   const responseActor = () => responseAuthorization15(
     props.state, props.scenario, props.overlays, p, playerAuthorization15(props.state, props.scenario),
   );

@@ -261,6 +261,7 @@
 .hd-strategy .classic-actions button,
 .hd-strategy .classic-end-season,
 .hd-strategy .classic-toolbar > button,
+.hd-strategy .classic-toolbar .autoplay-idle button,
 .hd-strategy .hd-toolbar-utilities button {
   position: relative;
   min-height: 56px;

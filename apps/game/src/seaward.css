@@ -1,0 +1,292 @@
+.adventure-sites-modal .adventure-sites:has(.sea-invitation) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.adventure-sites-modal .expedition-destinations:has(.sea-invitation),
+.adventure-sites-modal .expedition-destinations:has(.sea-invitation) + .expedition-roster {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sea-invitation {
+  border-bottom: 3px double #957444;
+  padding: 0 0 12px;
+}
+.sea-invitation > button {
+  margin: 3px 8px 3px 0;
+}
+.adv-staging .adventure-sites:has(.sea-invitation) {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) 2fr;
+  gap: 24px;
+  padding-top: 12px;
+}
+.adv-staging .sea-invitation > button {
+  display: block;
+  margin-bottom: 12px;
+}
+.adv-camera-controls button.sea-quality span {
+  color: #b6a78f;
+}
+.adv-camera-controls .sea-quality[aria-pressed='true'] span:last-child,
+.adv-camera-controls .sea-quality[aria-pressed='false'] span:first-child {
+  color: #ffdd88;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sea-letter,
+.sea-note {
+  color: #321b0d;
+  padding: 24px 38px;
+  width: min(600px, 90vw);
+  max-height: 90dvh;
+  box-sizing: border-box;
+  border: 5px double #7c4c22;
+  box-shadow:
+    inset 0 0 36px #76471075,
+    0 12px 60px #000b;
+  background:
+    radial-gradient(ellipse at 42% 32%, #fff5d5af, #dec18daf),
+    var(--original-parchment, url('/original/images/UI/DTURN_BK.PCX.png')) 25% 52%/300% auto;
+  font:
+    18px/1.36 Georgia,
+    serif;
+}
+.sea-letter::backdrop {
+  background: #0b0b0cd1;
+}
+.sea-letter header {
+  color: #7a3421;
+  border-bottom: 1px solid #764510;
+  padding: 0 0 7px;
+  letter-spacing: 1.9px;
+  font-size: 15px;
+  text-transform: uppercase;
+}
+.sea-letter h2,
+.adventure-sites .sea-letter h2 {
+  font:
+    bold 26px/1.2 Georgia,
+    serif;
+  color: #4e2716;
+  margin: 14px 0;
+}
+.sea-letter article p,
+.adventure-sites .sea-letter article p {
+  color: #321b0d;
+  font:
+    18px/1.36 Georgia,
+    serif;
+  margin: 12px 0;
+  text-shadow: none;
+}
+.sea-letter blockquote {
+  margin: 15px 0;
+  padding: 10px 12px;
+  border-block: 1px solid #9a6d38;
+  font-weight: bold;
+  text-align: center;
+}
+.sea-letter strong {
+  display: block;
+}
+.sea-letter:has(.sea-reward) {
+  width: min(670px, 90vw);
+  padding-block: 18px;
+}
+.sea-letter:has(.sea-reward) article p {
+  margin-block: 8px;
+}
+.sea-letter .sea-reward {
+  margin: 12px 0 0;
+  border-block: 1px solid #986432;
+  background: #9c561513;
+  color: #381e0c;
+  font:
+    16px/1.35 Georgia,
+    serif;
+  text-shadow: none;
+}
+.sea-letter .sea-reward summary {
+  padding: 9px;
+  cursor: pointer;
+  color: #633012;
+  font-weight: bold;
+}
+.sea-letter .sea-reward table {
+  border-collapse: collapse;
+  width: 100%;
+  font:
+    15px/1.26 Georgia,
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.sea-letter .sea-reward :is(td, th) {
+  padding: 4px 5px;
+  color: #381e0c;
+  text-align: right;
+  border-top: 1px solid #7e492447;
+}
+.sea-letter .sea-reward th:first-child {
+  text-align: left;
+}
+.sea-letter .sea-reward small {
+  display: block;
+  padding: 4px 5px 7px;
+}
+.sea-letter button,
+.sea-note button {
+  margin: 12px 10px 0 0;
+  padding: 7px 18px;
+  font:
+    bold 16px Georgia,
+    serif;
+  transition: none;
+  color: #ffeabc;
+  background: linear-gradient(#704228, #3e1e10);
+  border: 2px solid #8a642d;
+  cursor: pointer;
+}
+dialog.sea-letter button:enabled:hover,
+dialog.sea-note button:enabled:hover {
+  color: white;
+  background: #795134;
+}
+.sea-note {
+  position: fixed;
+  inset: auto auto 17% 5%;
+  width: min(590px, 60vw);
+  margin: 0;
+  max-height: 58dvh;
+  padding: 14px 22px;
+  font-size: 17px;
+}
+.sea-note::backdrop {
+  background: linear-gradient(90deg, #0205073b, transparent);
+}
+.sea-note h2 {
+  font:
+    bold 21px Georgia,
+    serif;
+  color: #70391d;
+  margin: 0 0 6px;
+}
+.sea-note p {
+  white-space: pre-line;
+  margin: 0;
+  line-height: 1.32;
+}
+.sea-note.sea-vision {
+  inset: auto 2.5% 14% auto;
+  width: min(390px, 34vw);
+  max-height: 71dvh;
+}
+.adv-play .adv-original-dialog .sea-next {
+  border-block: 1px solid #ae874e;
+  background: linear-gradient(90deg, #76462159, transparent);
+  font:
+    16px/1.36 Georgia,
+    serif;
+  padding: 9px;
+  color: #fff3d3;
+}
+.sea-next b {
+  display: block;
+  font:
+    bold 13px/1.6 Georgia,
+    serif;
+  color: #ffda80;
+  letter-spacing: 1.7px;
+  text-transform: uppercase;
+}
+.adv-play .sea-recap summary {
+  color: #ffe09f;
+  font-size: 16px;
+}
+.adv-play .sea-recap p {
+  padding-left: 9px;
+  border-left: 2px solid #95733b;
+}
+.sea-notebook p {
+  white-space: pre-line;
+}
+.sea-notebook summary {
+  color: #ebc57f;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.sea-notebook details {
+  border-top: 1px solid #8b7248;
+}
+.sea-signal {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f6d395;
+  background: #170f09ce;
+  border: 1px solid #9e7940;
+  padding: 5px 10px;
+  font:
+    15px Georgia,
+    serif;
+}
+.sea-signal i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #d5ab73;
+  transform: rotate(45deg);
+}
+.sea-signal i:nth-last-child(2) {
+  margin-left: 10px;
+}
+.sea-signal i.lit {
+  background: #fff0c8;
+  box-shadow: 0 0 9px #ffae42;
+}
+.sea-tracks {
+  position: absolute;
+  pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 64px;
+  max-width: 520px;
+  color: #ffebbf;
+  background: #120f0dd6;
+  border-inline: 2px solid #92683b;
+  padding: 9px 16px;
+  font:
+    17px/1.26 Georgia,
+    serif;
+  text-align: center;
+}
+.sea-action {
+  position: absolute;
+  left: 50%;
+  top: 61%;
+  transform: translateX(-50%);
+  background: #171007ef;
+  color: #ffdf92;
+  font:
+    bold 17px Georgia,
+    serif;
+  border: 1px solid #c69346;
+  padding: 6px 12px;
+  text-align: center;
+}
+@media (max-width: 850px) {
+  .adv-staging .adventure-sites:has(.sea-invitation) {
+    display: flex;
+  }
+  .sea-letter {
+    padding: 14px 20px;
+  }
+  .sea-note.sea-vision {
+    width: 55vw;
+    bottom: 6%;
+  }
+}

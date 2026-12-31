@@ -4,12 +4,24 @@ import type { Birthright15Campaign as State, Scenario } from './schema';
 import { domainSurvives, survivalAssets } from './domains';
 import { rulingRegent } from './regents';
 import { characterDeceased15 } from './character-lifecycle15';
-import { relation } from './selectors';
+import { survivingLieutenant15 } from './intelligence15';
+import { relationsFor } from './selectors';
 import { findById } from './immutable-data';
 import { empireTarget15, type EmpireScore15 } from './campaign-outcomes-state15';
 
 export { empireTarget15 } from './campaign-outcomes-state15';
 
+/** Same original-owner exclusions for actual scoring and prospective title valuation. */
+export function conquestPremium15(sc: Scenario, realmId: string) {
+  const excluded = sc.victory.excludedBonusRealms?.includes(realmId);
+  const lesser = sc.initial.provinces.some(
+    (p) => p.owner === realmId && sc.victory.conquestPoints?.[p.id] === 2,
+  );
+  return (provinceId: string) => {
+    const bonus = sc.victory.conquestPoints?.[provinceId] ?? 0;
+    return excluded || (lesser && bonus === 2) ? 0 : bonus;
+  };
+}
 export function empireScore15(s: State, sc: Scenario, realmId = s.playerRealm): EmpireScore15 {
   const score: EmpireScore15 = {
     sovereign: 0,
@@ -19,19 +31,14 @@ export function empireScore15(s: State, sc: Scenario, realmId = s.playerRealm): 
     conquest: 0,
     total: 0,
   };
-  const excluded = sc.victory.excludedBonusRealms?.includes(realmId);
-  // The four lesser awnshegh allies do not earn their own group's conquest premium.
-  // Use retained original ownership/bonus metadata, never current ownership or display names.
-  const lesser = sc.initial.provinces.some(
-    (p) => p.owner === realmId && sc.victory.conquestPoints?.[p.id] === 2,
-  );
+  const bonus = conquestPremium15(sc, realmId);
+  const relations = relationsFor(s.treaties, realmId);
   for (const p of s.provinces) {
     if (p.owner === realmId) {
       score.sovereign += 3;
-      const bonus = sc.victory.conquestPoints?.[p.id] ?? 0;
-      if (!excluded && !(lesser && bonus === 2)) score.conquest += bonus;
+      score.conquest += bonus(p.id);
     } else if (!findById(s.realms, p.owner)?.eliminated) {
-      const t = relation<State['treaties'][number]>(s, realmId, p.owner);
+      const t = relations.get(p.owner);
       if (t?.kind === 'vassal' && t.vassal === p.owner) score.vassals += 3;
       else if (t?.kind === 'alliance' || t?.kind === 'vassal') score.fullAlliances += 2;
       else if (t?.kind === 'pact') score.permissiveAlliances++;
@@ -75,15 +82,18 @@ export function campaignOutcomeDecision15(s: State, sc: Scenario, death?: Campai
   const eliminated = s.realms
     .filter((r) => {
       const def = findById(sc.realms, r.id);
-      return (
-        !r.eliminated &&
-        r.controller !== 'passive' &&
-        !r.lieutenantOf &&
-        !r.incorporatedInto &&
-        !['special', 'inactive'].includes(def?.domainType ?? '') &&
-        r.behavior !== 'monsters' &&
-        !domainSurvives(s, sc, r.id, assets)
-      );
+      if (r.eliminated || r.lieutenantOf || r.incorporatedInto ||
+          ['special', 'inactive'].includes(def?.domainType ?? '') || r.behavior === 'monsters')
+        return false;
+      // Some independent institutions have a registered ruler but no map
+      // deployment. A recorded death ends that authority. Check even passive
+      // estates, which can lose their last province after the ruler dies.
+      if (!assets.landed.has(r.id)) {
+        const ruler = r.regentId ?? def?.regent.id;
+        if ((!ruler || characterDeceased15(s, ruler)) &&
+            !survivingLieutenant15(s, sc, r.id, ruler ?? '')) return true;
+      }
+      return r.controller !== 'passive' && !domainSurvives(s, sc, r.id, assets);
     })
     .map((r) => r.id)
     .sort();

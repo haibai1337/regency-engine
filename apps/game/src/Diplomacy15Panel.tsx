@@ -33,8 +33,11 @@ import {
   type DiplomacyAssetSelection15,
 } from './DiplomacyNegotiation15';
 import {
+  chanceChange15,
+  consideration15,
   diplomaticCounterpartyProblem15,
   diplomacyDraftReview15,
+  diplomacyForecast15,
   diplomacyOrder15,
   diplomacySummary15,
   diplomaticResponse15,
@@ -45,6 +48,7 @@ import {
   type DiplomacyDraft15,
 } from './diplomacy-ui15';
 import { Modal } from './Modal';
+import { strategicMaterials } from './StrategicArt';
 import { CharacterStatus } from './CharacterStatus';
 import { characterStatusModel } from './character-status-data';
 import { assetUrl } from './original-assets';
@@ -234,7 +238,10 @@ export function Diplomacy15Panel(props: Props) {
   const actors = b.characters!.records.filter(
     (c) => characterActor35(b, sc, s, actingRealm, c.id).eligible,
   );
-  const authorization = playerAuthorization15(s, sc, actorId, actingRealm);
+  const authorization = useMemo(
+    () => playerAuthorization15(s, sc, actorId, actingRealm),
+    [s, sc, actorId, actingRealm],
+  );
   const opportunities = useMemo(
     () => actionOpportunitySummary15(s, sc, b, actingRealm, actorId),
     [s, sc, b, actingRealm, actorId],
@@ -246,6 +253,14 @@ export function Diplomacy15Panel(props: Props) {
         : null,
     [s, sc, b, active, phase, actingRealm, actorId, draft],
   );
+  const editing = !active && (phase === 'terms' || phase === 'assets');
+  const forecast = useMemo(
+    () => editing ? diplomacyForecast15(s, sc, b, authorization, draft) : null,
+    [s, sc, b, authorization, editing, draft],
+  );
+  const bidEffect = actorId === ruler.id && draft.bid !== '0'
+    ? forecast?.compare({ bid: '0' }, true)
+    : null;
   const reviewCurrent = quoted?.state === s && quoted.signature === signature;
   const agreement = targetId ? relation(s, actingRealm, targetId) : undefined;
   const counterpartRuler = targetId ? rulingRegent(sc, targetId, s) : undefined;
@@ -550,16 +565,33 @@ export function Diplomacy15Panel(props: Props) {
         error={props.errorMessage}
         contentKey={bodyKey}
         resources={
-          <>
-            Available: {formatGold(funds.goldAvailable)} ·{' '}
-            {formatRegency(funds.availableForNewObligations)}
-          </>
+          <div className="diplomacy-resources">
+            <span>Available · {formatGold(funds.goldAvailable)} · {formatRegency(funds.availableForNewObligations)}</span>
+            {editing && (
+              <div role="status" aria-label="Diplomatic chance" className="diplomacy-odds">
+                {forecast ? (
+                  <>
+                    <strong>
+                      {forecast.empty ? 'Base chance' : 'Chance before responses'} · {forecast.chance}%
+                      {!percent && !forecast.refused && !forecast.belowMinimum &&
+                        ` · ${actionChance(forecast.threshold, false)}`}
+                    </strong>
+                    <span>
+                      Consideration {consideration15(forecast.reaction)}
+                      {forecast.refused ? ' · Audience refused'
+                        : !s.unrestrictedDiplomacy && forecast.minimum > 0 && ` · needs ${forecast.minimum}%`}
+                    </span>
+                  </>
+                ) : 'Chance unavailable'}
+              </div>
+            )}
+          </div>
         }
       >
         {phase === 'realms' && !pending ? (
           <>
             <p className="diplomacy-muted">
-              Choose a realm on the map or below. Right-click for its ruler.
+              Choose a realm here or on the map. Figures show reaction and base chance before responses.
             </p>
             <label className="diplomacy-search">
               Find realm
@@ -580,6 +612,9 @@ export function Diplomacy15Panel(props: Props) {
                   <h4>{i ? 'Independent domains' : 'Realms'}</h4>
                   {column.slice(page * 5, (page + 1) * 5).map((r) => {
                     const problem = diplomaticCounterpartyProblem15(s, sc, b, actingRealm, r.id);
+                    const base = !problem && !active
+                      ? diplomacyForecast15(s, sc, b, authorization, emptyDiplomacyDraft15(r.id))
+                      : null;
                     const c = rulingRegent(sc, r.id, s),
                       deployment = s.characters?.find((d) => d.regentId === c?.id);
                     return (
@@ -587,7 +622,7 @@ export function Diplomacy15Panel(props: Props) {
                         <button
                           className={`diplomacy-realm-choice relation-${diplomacyRelationClass15(s, actingRealm, r.id)}`}
                           disabled={!!problem && !canRenounceAfterProposal(r.id)}
-                          title={problem ?? c?.name}
+                          title={problem ?? `${c?.name ?? r.name} · Right-click to inspect ruler`}
                           onClick={() => chooseRealm(r.id)}
                           onContextMenu={(e) => {
                             if (deployment) {
@@ -601,7 +636,10 @@ export function Diplomacy15Panel(props: Props) {
                             index={cardRealmIndex(sc, r.id) ?? undefined}
                           />
                           <span>{r.name}</span>
-                          <strong>{diplomaticReaction(s, r.id, actingRealm)}%</strong>
+                          <strong>
+                            {diplomaticReaction(s, r.id, actingRealm)}%
+                            {base && <b> · {base.chance}%</b>}
+                          </strong>
                         </button>
                         {problem && <small>{problem}</small>}
                       </div>
@@ -838,6 +876,7 @@ export function Diplomacy15Panel(props: Props) {
                 targetId={draft.targetRealmId}
                 selection={picker}
                 assets={draft.assets}
+                forecast={forecast}
                 onChange={(assets) => updateDraft({ assets })}
               />
             ) : phase === 'review' && quoted && reviewCurrent ? (
@@ -856,11 +895,8 @@ export function Diplomacy15Panel(props: Props) {
                 </p>
                 <p>
                   Consideration{' '}
-                  {formatGold(goldUnits(BigInt(quoted.quote.diplomatic!.reactionUnits))).replace(
-                    ' GB',
-                    '%',
-                  )}{' '}
-                  · minimum {quoted.quote.diplomatic!.minimum}%. Success before responses:{' '}
+                  {consideration15(BigInt(quoted.quote.diplomatic!.reactionUnits))}
+                  {!s.unrestrictedDiplomacy && ` · minimum ${quoted.quote.diplomatic!.minimum}%`}. Success before responses{' '}
                   {actionChance(quoted.quote.diplomatic!.threshold, percent)}.
                 </p>
                 <p>
@@ -903,6 +939,7 @@ export function Diplomacy15Panel(props: Props) {
                   realmId={actingRealm}
                   actorId={actorId}
                   draft={draft}
+                  forecast={forecast}
                   onChange={updateDraft}
                   quote={live?.quote}
                   onAssets={(selection) => {
@@ -919,6 +956,7 @@ export function Diplomacy15Panel(props: Props) {
                     disabled={actorId !== ruler.id}
                     onChange={(e) => updateDraft({ bid: e.target.value })}
                   />
+                  {bidEffect && <b aria-hidden="true" className="diplomacy-change">{chanceChange15(bidEffect.chance)}</b>}
                 </label>
                 {actorId !== ruler.id && (
                   <p className="diplomacy-muted">
@@ -927,8 +965,10 @@ export function Diplomacy15Panel(props: Props) {
                 )}
                 {live?.quote && <DiplomacyCosts15 quote={live.quote} />}
                 {live?.reason && (
-                  <p className="diplomacy-restriction" role="status">
-                    {live.reason} <button onClick={() => setNotice(live.reason!)}>Explain</button>
+                  <p className="diplomacy-restriction" role="status" data-shortfall={forecast?.belowMinimum && !forecast.refused}>
+                    {forecast?.belowMinimum && !forecast.refused
+                      ? `Short by ${consideration15(120n * BigInt(forecast.minimum) - forecast.reaction)}. RP cannot help yet.`
+                      : live.reason} <button onClick={() => setNotice(live.reason!)}>Explain</button>
                   </p>
                 )}
                 {['pact', 'alliance', 'vassal'].includes(agreement?.kind ?? '') && (
@@ -1000,14 +1040,22 @@ export function Diplomacy15Panel(props: Props) {
             setNotice(undefined);
             setRenounce(false);
           }}
-          className="diplomacy-small-dialog"
-          style={{ backgroundImage: `url("${assetUrl(pack, 'UI/HELP_SM.PCX')}")` }}
+          className="sierra-hold"
+          style={strategicMaterials(pack)}
         >
           <p>
             {renounce
               ? `Renounce the agreement with ${realmName15(sc, targetId)}? Passage, fealty, RP pledges and GB tribute end. Their reaction falls by 25 points. Sovereignty and holdings stay intact.`
               : notice}
           </p>
+          {!renounce && forecast?.belowMinimum && (
+            <p>Current consideration is {consideration15(forecast.reaction)}. You need {forecast.minimum}% before the roll.
+              {' '}Each GB offered adds 2 percentage points of consideration. Each GB of seasonal tribute adds 5.
+            </p>
+          )}
+          {!renounce && draft.treaty === 'vassal' && sc.realms.find(r => r.id === targetId)?.domainType === 'holding' && (
+            <p>If accepted, the ruler joins you as a lieutenant and the domain’s holdings transfer to you.</p>
+          )}
           {renounce && (
             <button
               disabled={busy || submitting.current}

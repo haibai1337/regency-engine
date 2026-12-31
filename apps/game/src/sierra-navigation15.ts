@@ -236,6 +236,19 @@ type Progress = {
   responseIndex: number;
   quote: { targets: { responders: string[] }[] };
 };
+
+/** Court also journals the acting domain's place in some response lists.
+ * Only another domain (including a separately controlled vassal) gets a prompt. */
+export function otherResponders15(target: { responders: string[] }, realmId: string) {
+  return target.responders.filter(id => id !== realmId);
+}
+
+export function orderResponder15(pending: Progress | undefined) {
+  if (pending?.status !== 'committed') return;
+  const realm = pending.quote.targets[pending.index]?.responders[pending.responseIndex];
+  return realm === pending.authorization.realmId ? undefined : realm;
+}
+
 /** UI continuation of the player's one explicit confirmation, using only existing requests. */
 export function confirmedOrderStep15(
   pending: Progress | undefined,
@@ -244,10 +257,10 @@ export function confirmedOrderStep15(
   if (!pending || pending.id !== confirmedId) return null;
   if (pending.status === 'reserved')
     return { kind: 'commit', orderId: pending.id, authorization: pending.authorization };
-  if (
-    pending.status === 'committed' &&
-    !pending.quote.targets[pending.index]?.responders[pending.responseIndex]
-  )
-    return { kind: 'resolve', orderId: pending.id, authorization: pending.authorization };
-  return null;
+  if (pending.status !== 'committed') return null;
+  const { id: orderId, authorization } = pending;
+  const responder = pending.quote.targets[pending.index]?.responders[pending.responseIndex];
+  if (!responder) return { kind: 'resolve', orderId, authorization };
+  if (responder !== authorization.realmId) return null;
+  return { kind: 'respond', orderId, authorization, side: 'support', bid: regencyPoints(0n), holdingIds: [] };
 }

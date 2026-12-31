@@ -1,5 +1,7 @@
 /** Read-only bridge. Keep this side of the dependency graph out of combat replay. */
 import type { Birthright15Campaign as State, Scenario } from './schema';
+import { STRATEGIC_ITEMS15 } from './strategic-items15';
+import { mieresModel } from '../world-data/mieres-models';
 import {
   character35,
   characterActor35,
@@ -65,11 +67,13 @@ function snapshot(
   const sheet = state ? character35(overlays.characters!, id, state) : source;
   const avatarId = sheet.inventory.avatarId;
   const native = campaignCharacter(scenario, id);
+  const sharedModel = live && source.original.sourceFormat === 'mieres-hd-v1' &&
+    mieresModel(id)?.avatarId === avatarId;
   if (
     !native ||
     !avatarId ||
     avatarId !== deployment.typeCode ||
-    !sheet.inventory.verified ||
+    (!sheet.inventory.verified && !sharedModel) ||
     source.completion !== 'complete' ||
     source.review !== 'authored-checked'
   )
@@ -79,6 +83,14 @@ function snapshot(
   const values = state
     ? currentEditorValues(source, state, scenario)
     : originalEditorValues(source);
+  // The qualified 206-province reference predates personal item labels. Keep its
+  // original display vocabulary and pins. Live officers use current possessions.
+  if (!state) {
+    for (const item of values.inventory) {
+      const key = item.originalItemId;
+      if (key !== null) item.name = STRATEGIC_ITEMS15[key]?.name ?? 'Original item ' + key;
+    }
+  }
   const stats = derivedSheet35(state ? { ...sheet, editorValues: values } : sheet);
   if (!stats) throw Error('A complete tactical character sheet is required.');
   const original = source.original as { identity?: { hitPoints?: number } };

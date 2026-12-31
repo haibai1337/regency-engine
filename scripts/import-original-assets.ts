@@ -284,7 +284,7 @@ try {
         }
         records.push(record);
         if (parentPort && (records.length % 64 === 0 || entry === entries.at(-1)))
-          progress(7 + Math.floor(52 * Math.min(records.length / 9492, 1)),
+          progress(7 + Math.floor(36 * Math.min(records.length / 9492, 1)),
             'Decoding ' + group + ' · ' + records.length.toLocaleString('en-US') + ' resources');
       }
       console.log(
@@ -403,7 +403,7 @@ try {
       records.filter((r) => r.status === 'decoded').length,
     );
   }
-  progress(60, 'Preparing recordings and cinematics');
+  progress(44, 'Preparing recordings and cinematics');
   // Add streamed loose audio even when the expensive graphics/archive decode was reused.
   // Preserve every source path and ID, including different IDs with identical sample bytes.
   const manifest = JSON.parse(readFileSync(path.join(output, 'manifest.json'), 'utf8')) as {
@@ -610,7 +610,7 @@ try {
     originalMusic.battle,
   );
   if (exe) {
-    progress(63, 'Matching characters, items and spells');
+    progress(47, 'Matching characters, items and spells');
     prepareDiscRegistries(root, disc, exe, data, magic);
   } else {
     put(
@@ -624,14 +624,15 @@ try {
       readFileSync(new URL('../packages/import-tools/asset-catalog.html', import.meta.url), 'utf8'),
     );
   }
-  progress(67, 'Preparing portraits and BattleCards');
+  progress(50, 'Preparing portraits and BattleCards');
   prepareCharacterStatusAssets(root, disc, local);
-  progress(70, 'Reading battlefield layouts');
+  progress(53, 'Reading battlefield layouts');
   prepareBattlefieldAssets(root, disc, parentPort ? fraction =>
-    progress(73 + Math.floor(19 * fraction), 'Preparing battlefield animations') : undefined);
-  progress(92, 'Preparing the three adventures');
-  prepareAdventureAssets(root, disc);
-  progress(96, 'Checking required game data');
+    progress(55 + Math.floor(14 * fraction), 'Preparing battlefield animations') : undefined);
+  prepareAdventureAssets(root, disc, parentPort ? (current, total, title) =>
+    progress(70 + Math.floor(27 * (current - 1) / total),
+      `Adventure ${current}/${total} · ${title}`) : undefined);
+  progress(97, 'Checking required game data');
   if (destination) finishLocalImport(root, destination);
 } finally {
   disc.close();

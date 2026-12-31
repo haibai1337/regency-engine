@@ -3,6 +3,7 @@ import type { Birthright15Campaign as State, Scenario } from './schema';
 import type { RegencyAuthorization15 } from './regency-state15';
 import type { RegencyRequest15 } from './regency15';
 import type { MilitaryAction15 } from './warfare-state15';
+import { charterBetween } from './maritime';
 import type { CourtRequest15 } from './court-actions-state15';
 import {
   militaryProblem,
@@ -11,7 +12,7 @@ import {
   musterMilitaryUnit,
   organizeMilitaryArmy,
 } from './military';
-import { allied, mayEnter, mayInvade, resolveMarch, refreshOccupations, marchDefenders } from './warfare';
+import { allied, defendsAlly15, fieldOpponents15, mayEnter, mayInvade, resolveMarch, refreshOccupations, marchDefenders, hostileFortLevel } from './warfare';
 import { autoResolve } from './combat';
 import { provinceController } from './domains';
 import { goldFromLegacyGB, goldUnits, regencyPoints } from './quantities';
@@ -117,12 +118,23 @@ export function militaryActionQuote15(
     const route = militaryRoute15(s, sc, actor, action.armyId, action.destination);
     gold = route.gold;
   } else if (action.kind === 'muster') {
-    const problem = recruitmentProblem(s, sc, actor, action.provinceId, action.unitType);
-    if (problem) throw Error(problem);
-    gold = goldFromLegacyGB(
-      sc.units.find((u) => u.id === action.unitType)!.cost +
-        (monsterDefinition15(action.unitType)?.upkeepGB ?? 0),
-    );
+    const types = [action.unitType, ...(action.additionalUnitTypes ?? [])];
+    const province = s.provinces.find(p => p.id === action.provinceId);
+    if (!province) throw Error('Choose a province for this muster.');
+    const used = province.musteredTurn === s.turn ? (province.musteredCount ?? 0) : 0;
+    if (used + types.length > province.level)
+      throw Error('This order exceeds the seasonal muster limit (province level).');
+    // Check every row before reserving funds. A pact is limited to one per type this season.
+    for (const [i, type] of types.entries()) {
+      const problem = recruitmentProblem(s, sc, actor, action.provinceId, type);
+      if (problem) throw Error(problem);
+      const monster = monsterDefinition15(type);
+      if (monster && types.indexOf(type) !== i)
+        throw Error(`Only one ${monster.name} pact per domain per season.`);
+      gold = goldUnits(gold + goldFromLegacyGB(
+        sc.units.find((u) => u.id === type)!.cost + (monster?.upkeepGB ?? 0),
+      ));
+    }
   } else if (action.kind === 'chalice-muster') {
     const holder = characterId ?? rulingRegent(sc, actor, s)?.id;
     if (!holder || !hasStrategicItem15(s, holder, 111))
@@ -218,7 +230,7 @@ export function militaryActionQuote15(
     if (
       !army!.units.length &&
       s.armies.some(
-        (a) => a.units.length && a.provinceId === dest.id && !allied(s, actor, a.realmId),
+        (a) => a.units.length && a.provinceId === dest.id && fieldOpponents15(s, dest, actor, a.realmId),
       )
     )
       throw Error('Characters cannot initiate a field battle without military units.');
@@ -226,6 +238,20 @@ export function militaryActionQuote15(
       throw Error('Fund this army’s current-season upkeep before marching.');
     if (army!.retreatedTurn === s.turn)
       throw Error('This army must regroup until the next season.');
+    const crossing = charterBetween(sc, army!.provinceId, dest.id);
+    const retreat = action.kind === 'withdraw' && engagedAttacker15(s, army!.id)?.from === dest.id;
+    if (army!.charteredTurn === s.turn && !retreat)
+      throw Error('After disembarking, regroup until next season or withdraw to the embarkation port during the encounter.');
+    if (crossing) {
+      if (!army!.units.length) throw Error('A troop charter requires at least one military unit.');
+      const departure = s.provinces.find(p => p.id === army!.provinceId)!;
+      if (![departure,dest].every(p => s.ports?.some(port => port.provinceId === p.id && port.kind === 'seaport')))
+        throw Error('Both charter endpoints must have seaports.');
+      if (!retreat && !allied(s,actor,provinceController(departure)))
+        throw Error('Embark at a port under your military control or with allied passage.');
+      if (!mayEnter(s,actor,dest))
+        throw Error('A landing needs military access or a declaration of war against the controlling domain.');
+    }
     const cost = movementCost(s, sc, army!, dest.id);
     if (cost === null)
       throw Error('No passable recovered directed border connects these provinces.');
@@ -267,6 +293,7 @@ export function militaryActionQuote15(
             a.realmId !== actor &&
             !allied(s, actor, a.realmId) &&
             !mayInvade(s, actor, a.realmId) &&
+            !defendsAlly15(s, dest, actor, a.realmId) &&
             !(dest.owner === actor && dest.occupiedBy === a.realmId) &&
             // The sovereign may always confront a stack that has entered its land to attack.
             !(v2 && dest.owner === actor && pendingAttackersAt15(s, dest.id).some((e) => e.armyId === a.id)),
@@ -331,9 +358,16 @@ export function militaryRoute15(
   const army = strategicArmy(s, armyId);
   if (!army || army.realmId !== actor) throw Error('Choose a stack belonging to this domain.');
   if (destination === army.provinceId) throw Error('Choose a different destination.');
+  // A voyage is always purchased on its own. Never insert one into a land
+  // itinerary or use Seaward as a shortcut between mainland ports.
+  if (charterBetween(sc,army.provinceId,destination)) {
+    const quote = militaryActionQuote15(s,sc,actor,{kind:'march',armyId,destination});
+    return {path:[destination],gold:quote.gold};
+  }
   const costs = new Map<string, bigint>([[army.provinceId, 0n]]);
   const paths = new Map<string, string[]>([[army.provinceId, []]]);
   const pending = new Set([army.provinceId]);
+  let directProblem: string | undefined;
   while (pending.size) {
     const from = [...pending].sort((a, b) =>
       costs.get(a)! < costs.get(b)! ? -1 : costs.get(a)! > costs.get(b)! ? 1 : compareIds(a, b),
@@ -342,7 +376,8 @@ export function militaryRoute15(
     if (from === destination) return { path: paths.get(from)!, gold: goldUnits(costs.get(from)!) };
     if (
       from !== army.provinceId &&
-      s.armies.some((a) => a.units.length && a.provinceId === from && !allied(s, actor, a.realmId))
+      s.armies.some((a) => a.units.length && a.provinceId === from &&
+        fieldOpponents15(s, s.provinces.find(p => p.id === from)!, actor, a.realmId))
     )
       continue;
     const projected = { ...army, provinceId: from };
@@ -355,7 +390,9 @@ export function militaryRoute15(
           armyId,
           destination: to,
         });
-      } catch {
+      } catch (error) {
+        if (from === army.provinceId && to === destination)
+          directProblem = (error as Error).message;
         continue;
       }
       const cost = costs.get(from)! + quote.gold;
@@ -365,6 +402,7 @@ export function militaryRoute15(
       pending.add(to);
     }
   }
+  if (directProblem) throw Error(directProblem);
   throw Error(
     'No legal directed route reaches this province. Check terrain, passage, Wards, forces and funding.',
   );
@@ -444,9 +482,9 @@ export function executeMilitary15(
         reference: eventId,
       });
   }
-  if (action.kind === 'muster') {
-    const mustered = musterMilitaryUnit(s, sc, actor, action.provinceId, action.unitType);
-    const monster = monsterDefinition15(action.unitType);
+  if (action.kind === 'muster') for (const type of [action.unitType, ...(action.additionalUnitTypes ?? [])]) {
+    const mustered = musterMilitaryUnit(s, sc, actor, action.provinceId, type);
+    const monster = monsterDefinition15(type);
     if (monster) {
       const unit = mustered.units.at(-1)!;
       unit.nativeIcon = monster.icon;
@@ -464,7 +502,7 @@ export function executeMilitary15(
         reference: eventId,
       });
     }
-    log('unit.recruited', { province: action.provinceId, unit: action.unitType });
+    log('unit.recruited', { province: action.provinceId, unit: type });
   }
   if (action.kind === 'chalice-muster' || action.kind === 'native-muster') {
     const mustered = musterMilitaryUnit(s, sc, actor, action.provinceId, SKELETON_UNIT);
@@ -542,6 +580,11 @@ export function executeMilitary15(
   if (action.kind === 'disband') {
     organizeMilitaryArmy(s, { type: 'DisbandUnit', armyId: action.armyId, unitId: action.unitId });
     log('unit.disbanded', { unit: action.unitId, province: from! });
+  }
+  if ((action.kind === 'march' || action.kind === 'travel' || action.kind === 'withdraw') &&
+      charterBetween(sc,from!,action.destination)) {
+    army!.charteredTurn = s.turn;
+    log('army.chartered',{province:from!,destination:action.destination});
   }
   if ((action.kind === 'march' || action.kind === 'travel') && v2) {
     // Orders move and pay immediately; a hostile destination only co-locates until the sweep.
@@ -658,6 +701,8 @@ export function controllerMarchQuote15(
     if (!marchDefenders(s, sc, realmId, dest, army.id).length)
       throw Error('No co-located field force to engage.');
   } else {
+    if (charterBetween(sc, army.provinceId, dest.id))
+      throw Error('The special controller cannot charter troop transports.');
     const cost = movementCost(s, sc, army, dest.id);
     if (cost === null) throw Error('No passable recovered directed border connects these provinces.');
     const problem = militaryProblem(s, sc, realmId, {
@@ -739,7 +784,18 @@ export function planSpecialController15(s: State, sc: Scenario): CourtRequest15 
     else {
       const holding =
         here.occupiedBy === realmId && !stacks.some((o) => o.id !== a.id && o.provinceId === here.id);
-      const adjacent = [...(defs.get(here.id)?.adjacent ?? [])].sort(compareIds);
+      const visited = new Set(s.courtActions15!.state.military?.reports
+        .filter(r => r.realmId === realmId && r.armyId === a.id && r.season === s.turn)
+        .map(r => r.from));
+      const adjacent = [...(defs.get(here.id)?.adjacent ?? [])]
+        .filter(id => !visited.has(id))
+        .sort((left, right) => {
+          const value = (id: string) => {
+            const p = s.provinces.find(p => p.id === id)!;
+            return p.level - hostileFortLevel(s, p, realmId);
+          };
+          return value(right) - value(left) || compareIds(left, right);
+        });
       for (const id of adjacent) {
         const p = s.provinces.find((p) => p.id === id)!;
         const defenders = marchDefenders(s, sc, realmId, p);

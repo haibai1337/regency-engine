@@ -1,0 +1,141 @@
+.rpg-sheet[open] {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(680px, 94vw);
+  max-height: 89vh;
+  color: #f7e7c7;
+  background:
+    linear-gradient(115deg, #231609f5, #140f09ed),
+    url('/original/images/UI/ADVPREP.PCX.png') center/cover;
+  box-shadow:
+    inset 0 0 22px #000b,
+    0 12px 52px #000;
+  border: 4px ridge #bb9152;
+  padding: 21px 26px;
+  font:
+    17px/1.35 Georgia,
+    serif;
+  text-align: left;
+  overflow: auto;
+}
+.rpg-sheet::backdrop {
+  background: #0b0704ac;
+}
+.rpg-sheet header,
+.rpg-sheet nav,
+.rpg-meter,
+.rpg-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rpg-sheet header,
+.rpg-meter {
+  justify-content: space-between;
+}
+.rpg-sheet h2,
+.rpg-sheet h3 {
+  color: #ffd997;
+  font-family: Georgia, serif;
+  margin: 0 0 6px;
+}
+.rpg-sheet p,
+.rpg-sheet details,
+.rpg-sheet nav {
+  margin: 12px 0;
+}
+.rpg-meter {
+  color: #ebc786;
+  padding: 13px 0;
+  border-bottom: 1px solid #846335;
+}
+.rpg-meter progress {
+  min-width: 50px;
+  flex: 1;
+  height: 12px;
+  accent-color: #d09d4d;
+}
+.rpg-sheet fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.rpg-sheet button,
+.rpg-sheet select,
+button.rpg-open {
+  min-height: 32px;
+  border: 1px solid #ac8952;
+  padding: 4px 11px;
+  color: #f7e2bb;
+  background: #332213;
+  font:
+    16px Georgia,
+    serif;
+  cursor: pointer;
+  border-radius: 2px;
+}
+.rpg-sheet button:hover,
+.rpg-sheet button[aria-pressed='true'],
+button.rpg-open:hover {
+  background: #63421d;
+  color: #fff5da;
+}
+.rpg-sheet button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.rpg-sheet select {
+  max-width: 100%;
+  background: #1b130d;
+}
+.rpg-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+.rpg-options label {
+  display: grid;
+  gap: 4px;
+  color: #d5b680;
+}
+.rpg-row {
+  border-top: 1px solid #7d613d80;
+  padding: 7px 0;
+}
+.rpg-row span {
+  flex: 1;
+}
+.rpg-sheet[open] .rpg-row select {
+  width: 142px;
+  flex: 0 0 142px;
+}
+.rpg-sheet[open] .rpg-options select {
+  width: 100%;
+  min-width: 0;
+}
+.rpg-sheet[open] .rpg-options label {
+  min-width: 0;
+}
+.rpg-rewards {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border: 1px solid #977646;
+  background: #211606d4;
+  color: #f4dfb6;
+  font:
+    16px/1.35 Georgia,
+    serif;
+}
+.rpg-rewards p {
+  margin: 6px 0;
+}
+.rpg-rewards summary {
+  cursor: pointer;
+  color: #f4ce90;
+}
+.rpg-sheet summary {
+  color: #e1c284;
+  cursor: pointer;
+}

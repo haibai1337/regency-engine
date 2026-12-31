@@ -5,8 +5,6 @@
 .adventure-sites p { margin: 0 0 10px; }
 .adventure-sites-status { border-left: 3px solid #d2ad62; padding-left: 12px; }
 .adventure-sites label { display: grid; gap: 5px; margin: 16px 0; }
-.adventure-sites .adventure-hp-policy { display: flex; align-items: center; gap: 10px; font-weight: bold; }
-.adventure-hp-policy input { width: 20px; height: 20px; flex: 0 0 20px; accent-color: #d2ad62; }
 .adventure-sites select { width: 100%; min-height: 40px; font: inherit; color: #f0e3c8; background: #292a21; border: 1px solid #a68b54; padding: 7px; }
 .adventure-sites-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .adventure-sites-tutorial { border-top: 1px solid #a68b54; margin-top: 14px; padding-top: 14px; }
@@ -23,7 +21,10 @@
 .sierra15 .modal.adventure-sites-modal {max-height:95dvh}
 .sierra15 .adventure-sites-modal .modal-header {background:linear-gradient(#2c1710ad,#2b1409aa),var(--hd-leather) center/260px}
 .adventure-sites-modal .adventure-sites {display:grid;grid-template-columns: minmax(0, .95fr) minmax(0, 1.75fr);gap:22px}
-.adventure-sites-modal .expedition-destinations {border-right:1px solid #9a783b;padding-right:20px}
+.adventure-sites-modal .adventure-sites {grid-template-rows:minmax(0,1fr)}
+.adventure-sites-modal .expedition-destinations {border-right:1px solid #9a783b;padding-right:20px;overflow-y:auto}
+.adventure-sites-modal .expedition-roster {min-width:0;overflow-y:auto;padding-right:6px;scrollbar-color:#ad844d #2b1d0f}
+.adventure-sites-modal .expedition-roster:has(.rpg-rewards[open]) .adv-choices {max-height:180px}
 .adventure-sites-modal .adventure-sites button {padding: 7px 12px; color:#ffe7b0;border:1px solid #c29450;background:linear-gradient(#79512a,#392116)}
 .adventure-sites-modal .adventure-sites button:disabled {background:#332b21;color:#b9ad96}
 .adventure-sites-modal .adv-choices {max-height: 290px;overflow:auto;overscroll-behavior:contain}

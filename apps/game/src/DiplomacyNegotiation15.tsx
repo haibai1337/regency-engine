@@ -17,9 +17,12 @@ import { assetUrl, type OriginalAssets } from './original-assets';
 import { provinceName15, realmName15 } from './sierra-navigation15';
 import { cardRealmIndex } from './unit-battlecard-data';
 import {
+  chanceChange15,
+  consideration15,
   diplomaticAssetName15,
   DIPLOMATIC_TREATIES15,
   type DiplomacyDraft15,
+  type DiplomacyForecast15,
 } from './diplomacy-ui15';
 
 export function diplomacyRelationClass15(s: State, from: string, to: string) {
@@ -142,6 +145,7 @@ export function DiplomacyNegotiation15({
   realmId,
   actorId,
   draft: d,
+  forecast,
   onChange,
   onAssets,
   quote,
@@ -152,18 +156,36 @@ export function DiplomacyNegotiation15({
   realmId: string;
   actorId: string;
   draft: DiplomacyDraft15;
+  forecast: DiplomacyForecast15;
   onChange: (patch: Partial<DiplomacyDraft15>) => void;
   onAssets: (selection: DiplomacyAssetSelection15) => void;
   quote?: DevelopmentQuote15;
 }) {
-  const amount = (label: string, value: string, change: (value: string) => void) => (
-    <label className="diplomacy-amount">
-      <input aria-label={label} title={label} inputMode="decimal" value={value} onChange={(e) => change(e.target.value)} />
-      <span>GB</span>
-    </label>
-  );
+  const amount = (
+    label: string,
+    value: string,
+    field: 'offerPayment' | 'demandPayment' | 'changeOfferTribute' | 'changeDemandTribute',
+    change: (value: string) => void,
+  ) => {
+    const effect = forecast?.compare({ [field]: false }, true);
+    return (
+      <label className="diplomacy-amount">
+        <input aria-label={label} title={label} inputMode="decimal" value={value} onChange={(e) => change(e.target.value)} />
+        <span>GB</span>
+        {effect && (
+          <b className="diplomacy-change" title={`Consideration ${consideration15(effect.consideration)} · ${chanceChange15(effect.chance)}`}>
+            {forecast?.belowMinimum && !effect.chance
+              ? `${effect.consideration > 0n ? '+' : ''}${consideration15(effect.consideration)}`
+              : chanceChange15(effect.chance)}
+          </b>
+        )}
+      </label>
+    );
+  };
   const property = (kind: 'province' | 'holding', direction: 'offer' | 'request') => {
     const selected = d.assets.filter((a) => a.kind === kind && a.direction === direction);
+    const without = { assets: d.assets.filter((a) => !selected.includes(a)) };
+    const effect = selected.length ? forecast?.compare(without, true) : null;
     const label = `${direction === 'offer' ? 'Offer' : 'Demand'} ${kind === 'province' ? 'Territory' : 'Holding'}`;
     return (
       <DiplomaticChoice15
@@ -171,24 +193,31 @@ export function DiplomacyNegotiation15({
         label={label}
         checked={!!selected.length}
         disabled={d.treaty === 'vassal'}
-        onChange={() =>
-          selected.length
-            ? onChange({
-                assets: d.assets.filter((a) => !(a.kind === kind && a.direction === direction)),
-              })
-            : onAssets({ kind, direction })
-        }
+        onChange={() => selected.length ? onChange(without) : onAssets({ kind, direction })}
         note={
           <button
             className="diplomacy-property-choice"
             onClick={() => onAssets({ kind, direction })}
             disabled={d.treaty === 'vassal'}
           >
-            {selected.length ? 'Edit ('+selected.length+')' : 'Choose'}{' '}
-            {kind === 'province' ? 'provinces' : 'holdings'}
+            {selected.length ? `Edit (${selected.length})` : `Choose ${kind === 'province' ? 'provinces' : 'holdings'}`}
+            {effect && <b className="diplomacy-change"> · {chanceChange15(effect.chance)}</b>}
           </button>
         }
       />
+    );
+  };
+  const petition = (treaty: DiplomacyDraft15['treaty']) => {
+    if (treaty === 'vassal' && d.assets.length) return 'no property';
+    const min = diplomacyFactors(s, sc, realmId, d.targetRealmId, treaty === 'unchanged' ? 'peace' : treaty, actorId).minimum;
+    const effect = treaty !== d.treaty && !s.unrestrictedDiplomacy
+      ? forecast?.compare({ treaty }, false)
+      : null;
+    return (
+      <>
+        {!s.unrestrictedDiplomacy && !['peace', 'unchanged'].includes(treaty) && `needs ${min}%`}
+        {!!effect?.chance && <b className="diplomacy-change"> {chanceChange15(effect.chance)}</b>}
+      </>
     );
   };
   return (
@@ -205,13 +234,7 @@ export function DiplomacyNegotiation15({
             checked={d.treaty === treaty}
             disabled={treaty === 'vassal' && d.assets.length > 0}
             onChange={() => onChange({ treaty })}
-            note={
-              ['pact', 'alliance', 'vassal'].includes(treaty)
-                ? `needs ${diplomacyFactors(s, sc, realmId, d.targetRealmId, treaty === 'unchanged' ? 'peace' : treaty, actorId).minimum}%`
-                : treaty === 'unchanged'
-                  ? 'retain treaties'
-                  : 'peace / payments'
-            }
+            note={petition(treaty)}
           />
         ))}
         <DiplomaticChoice15
@@ -224,7 +247,7 @@ export function DiplomacyNegotiation15({
           }
         >
           {d.demandPayment &&
-            amount('Gold requested', d.demandGold, (demandGold) => onChange({ demandGold }))}
+            amount('Gold requested', d.demandGold, 'demandPayment', (demandGold) => onChange({ demandGold }))}
         </DiplomaticChoice15>
       </section>
       <section aria-label="Demands">
@@ -239,7 +262,7 @@ export function DiplomacyNegotiation15({
           onChange={() => onChange({ changeDemandTribute: !d.changeDemandTribute })}
         >
           {d.changeDemandTribute &&
-            amount('Tribute requested', d.demandTribute, (demandTribute) =>
+            amount('Tribute requested', d.demandTribute, 'changeDemandTribute', (demandTribute) =>
               onChange({ demandTribute }),
             )}
         </DiplomaticChoice15>
@@ -256,7 +279,7 @@ export function DiplomacyNegotiation15({
           onChange={() => onChange({ changeOfferTribute: !d.changeOfferTribute })}
         >
           {d.changeOfferTribute &&
-            amount('Tribute offered', d.offerTribute, (offerTribute) => onChange({ offerTribute }))}
+            amount('Tribute offered', d.offerTribute, 'changeOfferTribute', (offerTribute) => onChange({ offerTribute }))}
         </DiplomaticChoice15>
         <DiplomaticChoice15
           pack={pack}
@@ -268,13 +291,14 @@ export function DiplomacyNegotiation15({
           }
         >
           {d.offerPayment &&
-            amount('Gold offered', d.offerGold, (offerGold) => onChange({ offerGold }))}
+            amount('Gold offered', d.offerGold, 'offerPayment', (offerGold) => onChange({ offerGold }))}
         </DiplomaticChoice15>
       </section>
       <p className="diplomacy-explanation">
-        {d.assets.length}/12 properties · {d.treaty === 'unchanged' ? 'Keep current agreement.' : 'Replace agreement on acceptance.'} Unchecked tribute stays. Zero ends it.
+        {d.treaty === 'vassal' ? 'Negotiate property separately from an oath.' : `${d.assets.length}/12 properties`}
+        {' · '}{forecast?.belowMinimum ? '% shows consideration' : 'pp = percentage points'}
+        {d.treaty !== 'vassal' && ' · Unchecked tribute stays. Zero ends it.'}
       </p>
-      {d.treaty === 'vassal' && <p>Negotiate property separately from an oath or incorporation.</p>}
       {quote?.itemModifiers?.map((note) => (
         <p key={note}>{note}</p>
       ))}
@@ -289,6 +313,7 @@ export function DiplomacyAssetPicker15({
   targetId,
   selection,
   assets,
+  forecast,
   onChange,
 }: {
   state: State;
@@ -297,6 +322,7 @@ export function DiplomacyAssetPicker15({
   targetId: string;
   selection: DiplomacyAssetSelection15;
   assets: DiplomaticAsset15[];
+  forecast: DiplomacyForecast15;
   onChange: (assets: DiplomaticAsset15[]) => void;
 }) {
   const owner = selection.direction === 'offer' ? realmId : targetId;
@@ -313,22 +339,26 @@ export function DiplomacyAssetPicker15({
     a.kind === 'province' ? a.id : s.holdings.find((h) => h.id === a.id)!.provinceId;
   const provinces = [...new Set(candidates.map(provinceId))];
   const [selected, setSelected] = useState(provinces[0] ?? '');
-  const toggle = (asset: DiplomaticAsset15) => {
-    const present = assets.some((a) => a.id === asset.id && a.kind === asset.kind);
-    if (present) onChange(assets.filter((a) => !(a.id === asset.id && a.kind === asset.kind)));
-    else if (assets.length < 12) onChange([...assets, asset]);
+  const toggled = (asset: DiplomaticAsset15) => {
+    const rest = assets.filter((a) => !(a.id === asset.id && a.kind === asset.kind));
+    return rest.length < assets.length ? rest : [...assets, asset];
   };
   const choices = (items: DiplomaticAsset15[]) =>
     items.map((a) => {
-      const present = assets.some((p) => p.id === a.id && p.kind === a.kind);
+      const next = toggled(a);
+      const present = next.length < assets.length;
+      const reason = present ? null : diplomaticAssetProblem15(s, realmId, targetId, a) ??
+        (next.length > 12 ? 'Twelve properties are already selected.' : null);
+      const effect = reason ? null : forecast?.compare({ assets: next }, present);
+      const name = a.kind === 'province' ? provinceName15(sc, a.id) : diplomaticAssetName15(s, sc, a);
       return {
         id: a.id,
-        label: a.kind === 'province' ? provinceName15(sc, a.id) : diplomaticAssetName15(s, sc, a),
-        detail: present ? 'Selected · click to remove' : 'Click to add to the agreement',
-        reason: present
-          ? null
-          : (diplomaticAssetProblem15(s, realmId, targetId, a) ??
-            (assets.length >= 12 ? 'Twelve properties are already selected.' : null)),
+        label: effect ? `${name} · ${chanceChange15(effect.chance)}` : name,
+        detail: effect
+          ? `${present ? 'Selected · ' : ''}Consideration ${effect.consideration > 0n ? '+' : ''}${consideration15(effect.consideration)}`
+          : present ? 'Selected · click to remove' : 'Click to add to the agreement',
+        pressed: present,
+        reason,
       };
     });
   return (
@@ -338,7 +368,7 @@ export function DiplomacyAssetPicker15({
         {selection.kind === 'province' ? 'Territory' : 'Holding'}
       </h3>
       <p>
-        {realmName15(sc, owner)} · {assets.length}/12 total properties selected
+        {realmName15(sc, owner)} · {assets.length}/12 selected · Chance change in percentage points (pp)
       </p>
       {selection.kind === 'province' ? (
         <SierraChoiceList15
@@ -347,7 +377,7 @@ export function DiplomacyAssetPicker15({
           value={selected}
           onChange={(id) => {
             setSelected(id);
-            toggle(candidates.find((a) => a.id === id)!);
+            onChange(toggled(candidates.find((a) => a.id === id)!));
           }}
           pageSize={3}
         />
@@ -364,7 +394,7 @@ export function DiplomacyAssetPicker15({
             label="Holdings" pageSize={3}
             choices={choices(candidates.filter((a) => provinceId(a) === selected))}
             value=""
-            onChange={(id) => toggle(candidates.find((a) => a.id === id)!)}
+            onChange={(id) => onChange(toggled(candidates.find((a) => a.id === id)!))}
           />
         </div>
       )}

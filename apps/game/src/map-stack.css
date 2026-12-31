@@ -22,6 +22,22 @@
   border-bottom: 2px solid #b68b44;
 }
 .map-stack > header strong { display: block; font-size: 18px; }
+.map-stack .troop-charter {
+  display: grid;
+  gap: 5px;
+  margin: 4px 8px;
+  color: #331e0d;
+  font-size: 14px;
+}
+.map-stack .troop-charter select {
+  min-width: 0;
+  width: 100%;
+  font: bold 15px Georgia, serif;
+  padding: 4px;
+  color: #f7e6bd;
+  border: 1px solid #af8d49;
+  background: #422717;
+}
 .map-stack > header span { font-size: 14px; }
 .map-stack-members { overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #92643a #ecd199; }
 :is(.sierra15,.legacy-game) .map-stack-members button {

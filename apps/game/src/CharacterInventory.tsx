@@ -1,4 +1,5 @@
-import { STRATEGIC_ITEMS15, type CourtRequest15 } from '../../../packages/core';
+import { courtRing15 } from '../../../packages/core/personal-items15';
+import { itemSlot15,itemUse15,personalItems15, STRATEGIC_ITEMS15, type CourtRequest15 } from '../../../packages/core';
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { HDControls15 } from './StrategicArt';
 import { Modal } from './Modal';
@@ -31,10 +32,11 @@ export function CharacterInventory({
   pack,
   onStatus,
   onClose,
-  onItemOperation,
+  onItemOperation,development,
   busy = false,
   initialCategory = 'IC_MUNDANE',
 }: {
+  development?:React.ReactNode;
   model: InventoryModel;
   pack: OriginalAssets;
   onStatus: () => void;
@@ -78,7 +80,11 @@ export function CharacterInventory({
   const selected = rows.find((row) => row.item.itemId === selectedId);
   const copies = model.runtime.filter((i) => i.originalItemId === selectedId);
   const copy = copies.find((i) => i.id === copyId) ?? copies[0];
-  const relic = selectedId === null ? undefined : STRATEGIC_ITEMS15[selectedId];
+  const slot=selectedId===null?undefined:itemSlot15(selectedId);
+  const relic = selectedId === null ? undefined : STRATEGIC_ITEMS15[selectedId]||copy?{
+    name:personalItems15[selectedId]?.name??copy?.id,
+    effect:STRATEGIC_ITEMS15[selectedId]?.effect??(slot?'Equip in '+slot+' slot.':itemUse15(selectedId)?'Use in Adventure inventory.':'Carried item.'),
+    worn:!!slot,consumable:selectedId===132}:undefined;
   const ready = !!onItemOperation && !!copy && !model.deceased && !busy && !sending;
   const operate = async (operation: Extract<CourtRequest15,{kind:'strategic-item'}>['operation']) => {
     if (!copy || !onItemOperation) return;
@@ -87,6 +93,8 @@ export function CharacterInventory({
       if (await onItemOperation(copy.id,operation)) setNotice(operation.kind === 'wear'
         ? `${relic?.name}: ${operation.worn ? 'worn and active' : 'removed'}.`
         : operation.kind === 'use' ? `${relic?.name} consumed. Acquired realm knowledge is recorded below and in Realm Spell.`
+        : operation.kind==='quick' ? 'Quick slots updated.'
+        : operation.kind==='drop' ? 'Item discarded.'
         : `${relic?.name} given to ${model.recipients.find((c) => c.id === operation.recipientId)?.name ?? operation.recipientId}. Ownership and charges preserved.`);
       else setNotice('Item order rejected. The campaign message explains why.');
     } finally { setSending(false); }
@@ -193,7 +201,7 @@ export function CharacterInventory({
       (selected
         ? 'No original description recovered for this item.'
         : preparation
-          ? 'Wizard / Priest spells left: unknown. No prepared state is available.'
+          ? 'Consult Spellbook for personal preparation.'
           : ''),
   );
   const spellDetail = selected && loaded ? sourceSpellDetail(selected.item, loaded.spells) : null;
@@ -330,9 +338,10 @@ export function CharacterInventory({
                     ) : (
                       <button
                         className="inventory-item-icon"
-                        disabled
-                        aria-label={`Wear or assign ${name} — unavailable`}
-                        title={INVENTORY_OPERATIONS.equip}
+                        disabled={!onItemOperation}
+                        onClick={()=>setSelectedId(item.itemId)}
+                        aria-label={`Select ${name}`}
+                        title="Select to equip or assign a shortcut"
                       >
                         <img
                           src={assetUrl(pack, icon) ?? assetUrl(pack, 'UI/I_BLANK.PCX')}
@@ -428,10 +437,10 @@ export function CharacterInventory({
             <button
               key={index}
               className="inventory-original-button inventory-action"
-              disabled={preparation || !ready || (index === 0 ? !relic?.worn && !relic?.consumable : index === 2 ? copy?.worn === true || !model.recipients.length : true)}
+              disabled={preparation || !ready || (index === 0 ? !relic?.worn && !relic?.consumable : index === 2 ? copy?.worn === true || !model.recipients.length : copy?.worn===true)}
               aria-label={label}
-              onClick={() => index === 0 ? void operate(relic?.consumable ? {kind:'use'} : {kind:'wear',worn:!copy?.worn}) : index === 2 ? setNotice('Choose a recipient below, then confirm Give.') : undefined}
-              title={preparation ? PREPARATION_UNAVAILABLE : index === 0 && relic?.consumable ? 'Consume this original realm tome once' : index === 0 && relic?.worn ? 'Change the worn status of this ring' : index === 2 && copy ? 'Give the selected copy to a living character serving this domain' : actionReasons[index]}
+              onClick={() => index === 0 ? void operate(relic?.consumable ? {kind:'use'} : {kind:'wear',worn:!copy?.worn}) : index === 2 ? setNotice('Choose a recipient below, then confirm Give.') : copy&&window.confirm('Discard this copy permanently?')?void operate({kind:'drop'}):undefined}
+              title={preparation ? PREPARATION_UNAVAILABLE : index === 0 && relic?.consumable ? 'Consume this original realm tome once' : index === 0 && relic?.worn ? 'Change equipment' : index===1&&copy?'Discard this copy':index === 2 && copy ? 'Give the selected copy to a living character serving this domain' : actionReasons[index]}
               style={{
                 ...position(12, 236 + index * 24, 100, 24),
                 ...buttonArt(`INVBTN${index + 6}`),
@@ -440,18 +449,19 @@ export function CharacterInventory({
               {buttonText(label, 100, 24, 16)}
             </button>
           ))}
-          <div role="group" aria-label="Six original hot boxes — assignments unverified">
+          <div role="group" aria-label="Six quick slots">
             {model.hotBoxes.map((box, index) => (
               <button
                 key={box.number}
                 className="inventory-hot-box"
-                disabled
-                aria-label={`Hot box ${box.number}: assignment unverified`}
-                data-assignment="unverified"
+                disabled={!ready||!copy||courtRing15(copy.originalItemId)||!slot&&(!itemUse15(copy.originalItemId)||!copy.charges)}
+                aria-label={`Hot box ${box.number} · ${box.assignment??'empty'}`}
+                data-assignment={box.assignment??'empty'}
+                onClick={()=>void operate({kind:'quick',slot:copy?.quick===box.number?0:box.number})}
                 style={position(15 + index * 32, 317, 25, 18)}
-                title={INVENTORY_OPERATIONS.equip}
+                title={box.assignment??'Assign selected copy'}
               >
-                {buttonText(String(box.number), 25, 18, 16)}
+                {buttonText((box.assignment?'*':'')+String(box.number), 25, 18, 16)}
               </button>
             ))}
           </div>
@@ -480,7 +490,7 @@ export function CharacterInventory({
           )}
         </div>
         {relic && copy && !preparation && <section className="inventory-strategic-item" aria-label="Strategic relic">
-          <p><strong>{relic.name}</strong> | {relic.consumable ? 'Single use' : relic.worn ? copy.worn === true ? 'Worn / active' : 'Inactive until worn' : model.deceased ? 'Inactive: owner deceased' : 'Passive while held'} | {relic.consumable ? '1 use available' : [123,124].includes(copy.originalItemId) ? copy.charges === null ? 'Remaining charges unknown' : `${copy.charges} charges` : 'No charge cost'}.</p>
+          <p><strong>{relic.name}</strong> | {relic.consumable ? 'Single use' : relic.worn ? copy.worn === true ? 'Worn / active' : 'Inactive until worn' : model.deceased ? 'Inactive: owner deceased' : 'Passive while held'} | {relic.consumable ? '1 use available' : itemUse15(copy.originalItemId)||copy.originalItemId===124 ? copy.charges === null ? 'Remaining charges unknown' : `${copy.charges} charges` : 'No charge cost'}.</p>
           <p>{relic.effect}</p>
           <p>Source owner: {copy.originalOwnerId} | original item {copy.originalItemId} | copy {copy.sourceIndex + 1}.</p>
           {copies.length > 1 && <label>Copy <select value={copy.id} onChange={(e) => setCopyId(e.target.value)}>{copies.map((c) => <option key={c.id} value={c.id}>{c.id}</option>)}</select></label>}
@@ -489,9 +499,10 @@ export function CharacterInventory({
             <button disabled={!ready || !recipientId || copy.worn === true} onClick={() => void operate({kind:'transfer',recipientId})}>Confirm Give</button>
           </div>}
         </section>}
-        {!!model.consumedItems.length && <details className="inventory-strategic-item"><summary>Consumed realm tomes ({model.consumedItems.length})</summary>{model.consumedItems.map((i) => <p key={i.id}>{STRATEGIC_ITEMS15[i.originalItemId]?.name}: consumed. {model.learnedSpells.find((x) => x.instanceId === i.id)?.spellId ?? 'Both selections were already known; no new spell acquired.'}</p>)}</details>}
+        {!!model.consumedItems.length && <details className="inventory-strategic-item"><summary>Used or discarded ({model.consumedItems.length})</summary>{model.consumedItems.map((i) => <p key={i.id}>{STRATEGIC_ITEMS15[i.originalItemId]?.name??personalItems15[i.originalItemId]?.name}: removed. {i.originalItemId===132&&model.learnedSpells.find((x) => x.instanceId === i.id)?.spellId}</p>)}</details>}
         {!!model.learnedSpells.length && <p className="inventory-strategic-item">Tome-acquired realm knowledge: {model.learnedSpells.map((x) => x.spellId).join(', ')}. These acquisitions belong to this character.</p>}
         <div className="inventory-magic-toolbar">
+          {development}
           <button
             aria-pressed={preparation}
             disabled={!loaded}
@@ -540,7 +551,7 @@ export function CharacterInventory({
                     {c.maximumSpellLevel}. Daily capacity:{' '}
                     {c.slots.map((slot) => `${slot.spellLevel}: ${slot.total}`).join(' / ') ||
                       'none'}
-                    ; prepared/remaining uses unknown.
+                    · See Spellbook for personal uses.
                     {c.progression === 'sierra-effective-casting' &&
                       ' Approved exceptional casting; further acquisitions unknown.'}
                   </p>
@@ -579,11 +590,10 @@ export function CharacterInventory({
                       </p>
                     )}
                     {!!model.magic.known.length && <p>Campaign known spells: {model.magic.known.map((s)=>`${s.id} (${s.level})`).join(' · ')}</p>}
-                    {!!model.magic.prepared.length && <p>Campaign prepared spells: {model.magic.prepared.map((s)=>`${s.id} ×${s.count}`).join(' · ')}. Adventure execution remains deferred.</p>}
+                    {!!model.magic.prepared.length && <p>Campaign prepared spells: {model.magic.prepared.map((s)=>`${s.id} ×${s.count}`).join(' · ')}. Personal slots refresh on new expeditions.</p>}
                     {model.magic.casting.divineFirst && (
                       <p>
-                        Divine class-list access requires preparation. No prepared list or universal
-                        spell grants are inferred.
+                        Choose supported divine spells in the personal Spellbook before departure.
                       </p>
                     )}
                   </>
@@ -601,7 +611,7 @@ export function CharacterInventory({
           <span>
             {preparation
               ? PREPARATION_UNAVAILABLE
-              : (relic && copy ? 'Strategic status above is authoritative; hot boxes remain unverified.' : spellDetail ?? 'Worn state, charges and hot-box assignments are unverified.')}
+              : (relic && copy ? 'Choose a copy above. Click a numbered box to assign or clear its shortcut.' : spellDetail ?? 'Select a physical copy to inspect its equipment and available actions.')}
           </span>
         </div>
         <p className="inventory-feedback" role="status">

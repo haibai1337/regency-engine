@@ -626,6 +626,22 @@ export function validateScenario(input: unknown): Scenario {
     )
       throw new Error('Movement records do not match directed adjacency');
   }
+  const seaPairs = new Set<string>();
+  for (const { from, to, course } of s.maritimeRoutes ?? []) {
+    const key = [from, to].sort().join('/');
+    const invalidPort = (id: string) =>
+      !s.initial.ports?.some((port) => port.provinceId === id && port.kind === 'seaport') ||
+      !s.provinces.some((p) => p.id === id && !p.adjacent.includes(id === from ? to : from));
+    if (
+      from === to || seaPairs.has(key) || invalidPort(from) || invalidPort(to) ||
+      course.some(([x, y], i) => i > 0 && x === course[i - 1]![0] && y === course[i - 1]![1])
+    )
+      throw Error(`Invalid maritime route ${key}`);
+    seaPairs.add(key);
+  }
+  for (const realm of s.realms)
+    if (realm.capital && !s.initial.provinces.some(p => p.id === realm.capital && p.owner === realm.id))
+      throw Error(`Invalid capital for ${realm.id}`);
   const firstRealm = s.realms[0];
   if (!firstRealm) throw new Error('Scenario must contain a realm');
   validateStateReferences(

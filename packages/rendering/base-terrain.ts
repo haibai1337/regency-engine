@@ -13,6 +13,8 @@ import {
   scenerySupportAt,
   sourceLandCoverage,
   sourceOpenSea,
+  sceneryWaterOverride,
+  sceneryWaterWindows,
   type SceneryRegion,
 } from './source-geography';
 import {
@@ -54,6 +56,8 @@ export interface BaseTerrainModel {
   origin?: [number, number];
   step?: number;
   distanceStep?: number;
+  distanceColumns?: number;
+  distanceRows?: number;
   exterior?: BaseTerrainModel;
   width: number;
   height: number;
@@ -84,7 +88,7 @@ function hash(x: number, y: number) {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-function noise(x: number, y: number) {
+export function noise(x: number, y: number) {
   const ix = Math.floor(x),
     iy = Math.floor(y),
     u = smooth(0, 1, x - ix),
@@ -203,6 +207,45 @@ export function shorelineDistance(
         }
   }
   return result;
+}
+
+/** Recompute a small collar around the interrupted LGMAP features after
+ * material/anchor selection. A correction cannot change a province's coast,
+ * support fields or the ordering of its scenery candidates. */
+export function refineSceneryShore(
+  distance: Float32Array,
+  width: number,
+  height: number,
+  provinces: Uint8Array,
+) {
+  if (width !== 1920 || height !== 2234) return;
+  // The painter uses at most 24 units for shallow water. Leave an extra
+  // kernel radius plus that distance on either side of the write window.
+  const pad = 56,
+    feather = 26;
+  for (const window of sceneryWaterWindows) {
+    const [l, t, r, b] = window.bounds;
+    const x0 = Math.max(0, l - pad),
+      y0 = Math.max(0, t - pad),
+      w = Math.min(width, r + pad) - x0,
+      h = Math.min(height, b + pad) - y0;
+    const mask = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const x = x0 + i,
+          y = y0 + j,
+          k = y * width + x;
+        const change = provinces[k] ? undefined : sceneryWaterOverride(x + 0.5, y + 0.5);
+        mask[j * w + i] = Number(change ?? distance[k]! < 0);
+      }
+    const local = shorelineDistance(mask, w, h);
+    for (let y = Math.max(0, t - feather); y < Math.min(height, b + feather); y++)
+      for (let x = Math.max(0, l - feather); x < Math.min(width, r + feather); x++) {
+        const k = y * width + x;
+        if (provinces[k] || ('depthOnly' in window && distance[k]! >= 0)) continue;
+        distance[k] = local[(y - y0) * w + (x - x0)]!;
+      }
+  }
 }
 
 /** Only broad semantic coverage is retained from the retail bitmap, not its RGB pixels,
@@ -540,12 +583,14 @@ export function buildBaseTerrain(
           )
         : undefined,
   };
-  if (model.landscape && landscapeMaterials?.wetland) {
+  if (scenery.length || (model.landscape && landscapeMaterials?.wetland)) {
     const nativeCoverage = terrainCoverage(
       provinces.map((p) => ({ rings: provinceRings(p) })),
       width,
       height,
     );
+    if (scenery.length) refineSceneryShore(model.distance, width, height, nativeCoverage);
+    if (!model.landscape || !landscapeMaterials?.wetland) return model;
     const forest = new Float32Array(columns * rows);
     for (let k = 0; k < forest.length; k++) forest[k] = fields[k * CHANNELS]!;
     model.transitions = prepareTerrainTransitions({
@@ -788,8 +833,8 @@ export function paintTerrainPage(
       const dist = model.distanceStep
         ? bilinear(
             model.distance,
-            model.columns,
-            model.rows,
+            model.distanceColumns ?? model.columns,
+            model.distanceRows ?? model.rows,
             lx / model.distanceStep,
             ly / model.distanceStep,
           )

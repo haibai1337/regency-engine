@@ -1,13 +1,18 @@
+import { CharacterDevelopment } from './CharacterDevelopment';
+import { charterBetween, militaryDestinations15 } from '../../../packages/core/maritime';
 import { CampaignBattlePolicy15 } from './CampaignBattle15';
-import { useEffect, useRef, useState } from 'react';
+import { BattleReport15, mergeProblem15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SierraActionFrame } from './SierraActionFrame';
-import { SierraChoiceList15 } from './SierraChoiceList15';
 import {
   militaryActionQuote15,
   militaryDue15,
   playerAuthorization15,
   playerCommandRealm15,
   formatGold,
+  goldFromLegacyGB,
+  regencyResources15,
+  dmControls,
   goldUnits,
   recruitmentProblem,
   allied,
@@ -20,7 +25,6 @@ import {
   stackCharacters,
   militaryRoute15,
   hasStrategicItem15,
-  pendingEngagements15,
   pillageLoot15,
   pillageCollectionSeason15,
   type MilitaryAction15,
@@ -102,6 +106,7 @@ export function Military15Panel(
     </label>
   );
   const [mustered, setMustered] = useState(false);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [review, setReview] = useState<{
     action: MilitaryAction15;
     gold: ReturnType<typeof militaryActionQuote15>['gold'];
@@ -123,7 +128,8 @@ export function Military15Panel(
   }, [!!inspect, !!status, props.onUnitInspectionChange]);
   const army = strategicArmy(s, armyId),
     cp = s.courtActions15!.state;
-  const neighbors = sc.provinces.find(p => p.id === army?.provinceId)?.adjacent ?? [];
+  const source = sc.provinces.find(p => p.id === army?.provinceId);
+  const neighbors = source ? militaryDestinations15(sc,source) : [];
   const ownSlot = s.domainTurn!.order[s.domainTurn!.cursor] === realm && !cp.awaitingMaintenance;
   useEffect(() => {
     setReview(null);
@@ -134,6 +140,7 @@ export function Military15Panel(
   }, [props.initialArmy]);
   useEffect(() => {
     setMustered(false);
+    setQuantities({});
     setDestination(props.selected);
     setReview(null);
   }, [props.selected]);
@@ -143,6 +150,8 @@ export function Military15Panel(
     setOther('');
     setReview(null);
   }, [armyId, army?.provinceId]);
+  const routeName = (from: string, path: string[]) =>
+    [from, ...path].map(id => provinceName15(sc, id)).join(' → ');
   const quote = (action: MilitaryAction15) => {
     try {
       props.onError('');
@@ -150,9 +159,7 @@ export function Military15Panel(
       if (!q.funded) throw Error('Available GB do not cover this order.');
       const route =
         action.kind === 'travel'
-          ? militaryRoute15(s, sc, realm, action.armyId, action.destination)
-              .path.map((id) => provinceName15(sc, id))
-              .join(' → ')
+          ? routeName(army!.provinceId, militaryRoute15(s, sc, realm, action.armyId, action.destination).path)
           : undefined;
       setReview({ action, gold: q.gold, route });
     } catch (e) {
@@ -167,14 +174,74 @@ export function Military15Panel(
       return (e as Error).message;
     }
   };
-  const local = s.provinces.find((p) => p.id === army?.provinceId),
-    selectedProvince = s.provinces.find((p) => p.id === props.selected)!;
+  const local = s.provinces.find((p) => p.id === army?.provinceId);
+  const muster = useMemo(() => {
+    if (!musterPage) return;
+    const provider = monsterProvider15(s, sc, realm);
+    const province = s.provinces.find(p => p.id === props.selected)!;
+    const used = province.musteredTurn === s.turn ? (province.musteredCount ?? 0) : 0;
+    const rows = sc.units.filter(u => u.pc && (u.recruitable || (provider && monsterDefinition15(u.id))))
+      .map(u => {
+        const monster = monsterDefinition15(u.id);
+        return {
+          id: u.id, name: u.name, count: quantities[u.id] ?? 0,
+          price: goldFromLegacyGB(u.cost + (monster?.upkeepGB ?? 0)),
+          upkeep: monster?.upkeepGB ?? u.upkeep,
+          reason: recruitmentProblem(s, sc, realm, province.id, u.id),
+          monster,
+        };
+      });
+    const types = rows.flatMap(row => Array<string>(row.count).fill(row.id));
+    const [first, ...others] = types;
+    const action = first && {
+      kind: 'muster' as const, provinceId: province.id, unitType: first,
+      ...(others.length && { additionalUnitTypes: others }),
+    };
+    const total = goldUnits(rows.reduce((sum, row) => sum + row.price * BigInt(row.count), 0n));
+    const available = regencyResources15(s, realm).goldAvailable;
+    const remaining = province.level - used - types.length;
+    const blocked = (row: typeof rows[number]) =>
+      row.reason ?? (remaining <= 0 ? 'Seasonal muster limit reached.'
+        : row.monster && row.count ? 'Only one pact of this type per season.'
+        : total + row.price > available && !dmControls(s, realm) ? 'Insufficient gold.' : null);
+    return { rows, used, limit: province.level, count: types.length, action, total, available, blocked };
+  }, [musterPage, s, sc, realm, props.selected, quantities]);
+  const changeQuantity = (id: string, delta: number) => {
+    props.onError('');
+    setUnitType(id);
+    setMustered(false);
+    setQuantities(prev => ({ ...prev, [id]: Math.max(0, (prev[id] ?? 0) + delta) }));
+  };
+  const reviewMuster = () => { if (muster?.action) quote(muster.action); };
+  const musterSummary = muster?.rows.filter(row => row.count)
+    .map(row => `${row.count} × ${row.name}`).join(', ');
+  const inspectMuster = muster && (
+    <button type="button" onClick={() => setInspect({ type: unitType })}>
+      <BattleCardMiniature
+        pack={props.pack}
+        profileId={unitType}
+        icon={sc.units.find((p) => p.id === unitType)?.pc?.icon}
+        realmIndex={cardRealmIndex(sc, realm)}
+      />
+      Inspect BattleCard
+    </button>
+  );
   const unsupported = army?.units.some((u) => !sc.units.find((p) => p.id === u.type)?.pc) ?? false;
   const due = unsupported
     ? 0n
     : (army?.units.reduce((n, u) => n + militaryDue15(s, sc, army.realmId, u.id), 0n) ?? 0n);
   const order = (request: Parameters<typeof props.issue>[0]) => void props.issue(request);
   const receipts = cp.military?.reports ?? [];
+  const pendingBattles = props.musterOnly ? [] : pendingBattleNotices15(s);
+  const recentBattles = !props.musterOnly && armyPage === 'Reports'
+    ? playerBattleReports15(s, sc).slice(-8).reverse() : [];
+  const mergeTargets = army && army.realmId === realm
+    ? stacks.filter(a => a.id !== army.id && a.realmId === realm && a.provinceId === army.provinceId)
+    : [];
+  const mergeTarget = mergeTargets.find(a => a.id === other) ??
+    (mergeTargets.length === 1 ? mergeTargets[0] : undefined);
+  const mergeReason = armyPage === 'Troops' && army && mergeTarget && ownSlot
+    ? mergeProblem15(s, sc, army, mergeTarget) : null;
   const content = (
     <div className="sierra-military">
       {(!review || props.musterOnly) && (
@@ -193,144 +260,73 @@ export function Military15Panel(
                     }}
                   >
                     {page}
-                    {page === 'Reports' && pendingEngagements15(s).length > 0 ? ' •' : ''}
+                    {page === 'Reports' && pendingBattles.length > 0 ? ' •' : ''}
                   </button>
                 ))}
               </nav>
               {armyPage === 'March' && <CampaignBattlePolicy15 {...props} />}
             </>
           )}
-          {musterPage && (
+          {muster && (
             <>
-              {(!props.musterOnly || !review) && (
-                <fieldset disabled={props.busy || !ownSlot}>
-                  <legend>Muster at {provinceName15(sc, props.selected)}</legend>
-                  {props.musterOnly ? (
-                    <div className="sierra-linked-lists">
-                      <SierraChoiceList15
-                        label="Province"
-                        value={props.selected}
-                        onChange={props.onSelect}
-                        choices={s.provinces
-                          .filter((p) => p.owner === realm)
-                          .map((p) => ({
-                            id: p.id,
-                            label: provinceName15(sc, p.id),
-                            detail: `Province level ${p.level}`,
-                          }))}
-                      />
-                      <SierraChoiceList15
-                        label="Troops"
-                        pageSize={3}
-                        value={unitType}
-                        onChange={(id) => {
-                          setUnitType(id);
-                          setReview(null);
-                          setMustered(false);
-                        }}
-                        choices={sc.units
-                          .filter(
-                            (u) =>
-                              u.pc &&
-                              (u.recruitable ||
-                                (monsterDefinition15(u.id) && monsterProvider15(s, sc, realm))),
-                          )
-                          .map((u) => ({
-                            id: u.id,
-                            label: u.name,
-                            detail: `${u.cost} GB`,
-                            reason: problem({
-                              kind: 'muster',
-                              provinceId: props.selected,
-                              unitType: u.id,
-                            }),
-                          }))}
-                      />
-                    </div>
-                  ) : (
-                    <>
-                      {provincePicker}
-                      <label>
-                        Troop type
-                        <select
-                          value={unitType}
-                          onChange={(e) => {
-                            setUnitType(e.target.value);
-                            setReview(null);
-                          }}
-                        >
-                          {sc.units
-                            .filter(
-                              (u) =>
-                                u.pc &&
-                                (u.recruitable ||
-                                  (monsterDefinition15(u.id) && monsterProvider15(s, sc, realm))),
-                            )
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.name} · {u.cost} GB
-                                {monsterDefinition15(u.id) ? ' · Monster pact (1.5)' : ''}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    </>
-                  )}
-                  {monsterDefinition15(unitType) && (
-                    <p>
-                      Birthright 1.5 monster pact: one of each type per season, at most two standing
-                      units of each type. Muster also pays the first season’s support (
-                      {monsterDefinition15(unitType)!.upkeepGB} GB). Future support is paid at
-                      Maintenance.
-                    </p>
-                  )}
-                  <p>
-                    {recruitmentProblem(s, sc, realm, props.selected, unitType) ??
-                      (monsterDefinition15(unitType)
-                        ? 'This province meets the Birthright 1.5 monster-pact conditions.'
-                        : 'This province meets the original recruitment conditions.')}{' '}
-                    Seasonal muster:{' '}
-                    {selectedProvince.musteredTurn === s.turn
-                      ? (selectedProvince.musteredCount ?? 0)
-                      : 0}
-                    /{selectedProvince.level}.
-                  </p>
+              {!review && (
+                <section className="muster-list" aria-label={`Muster at ${provinceName15(sc, props.selected)}`}>
+                  <div className="muster-tools">
+                    {provincePicker}
+                    <strong>Seasonal limit · {muster.used} + {muster.count} / {muster.limit}</strong>
+                    <button disabled={!muster.count} onClick={() => setQuantities({})}>Clear</button>
+                  </div>
                   {!props.musterOnly && (
-                    <button
-                      onClick={() =>
-                        quote({ kind: 'muster', provinceId: props.selected, unitType })
-                      }
-                    >
-                      Review Muster
+                    <div className="muster-tools">
+                      <select aria-label="Troop type" value={unitType} onChange={e => setUnitType(e.target.value)}>
+                        {muster.rows.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                      </select>
+                      {inspectMuster}
+                      <strong aria-live="polite">{muster.count} selected · {formatGold(muster.total)}</strong>
+                      <button disabled={!muster.action || !ownSlot || props.busy} onClick={reviewMuster}>Review Muster</button>
+                    </div>
+                  )}
+                  <section aria-label="Troops" className="muster-units">
+                    {muster.rows.filter(row => !row.reason).map(row => {
+                      const blocked = muster.blocked(row);
+                      return (
+                        <div className="muster-row" key={row.id} data-picked={row.count > 0}
+                          title={blocked ?? `Seasonal support · ${row.upkeep} GB`}>
+                          <button type="button" className="muster-name" aria-pressed={unitType === row.id}
+                            onClick={() => setUnitType(row.id)}>{row.name}</button>
+                          <span>{formatGold(row.price)}</span>
+                          <button aria-label={`Remove ${row.name}`} disabled={!row.count || props.busy}
+                            onClick={() => changeQuantity(row.id, -1)}>−</button>
+                          <strong>{row.count}</strong>
+                          <button aria-label={`Add ${row.name}`} disabled={!!blocked || !ownSlot || props.busy}
+                            onClick={() => changeQuantity(row.id, 1)}>+</button>
+                        </div>
+                      );
+                    })}
+                  </section>
+                  {muster.used >= muster.limit ? <p>This province has no muster slots left this season.</p>
+                    : !muster.rows.some(row => !row.reason) && <p>No troops can be mustered here.</p>}
+                  {muster.rows.some(row => !!row.reason) && (
+                    <details className="muster-unavailable">
+                      <summary>Unavailable troops and requirements</summary>
+                      {muster.rows.filter(row => row.reason).map(row => (
+                        <p key={row.id}><button onClick={() => setInspect({type: row.id})}>{row.name}</button> {row.reason}</p>
+                      ))}
+                    </details>
+                  )}
+                  {monsterDefinition15(unitType) && <p>
+                    Monster pact · One per type per season, two standing. Price includes first-season support
+                    ({monsterDefinition15(unitType)!.upkeepGB} GB).
+                  </p>}
+                  {hasStrategicItem15(s, a.characterId, 111) && (
+                    <button disabled={muster.count > 0 || !ownSlot || props.busy} title="One Skeleton per round. Uses one muster slot and has no upkeep."
+                      onClick={() => quote({ kind: 'chalice-muster', provinceId: props.selected })}>
+                      Raise Skeleton · Chalice of the Dead · 1 GB
                     </button>
                   )}
-                  {hasStrategicItem15(s, a.characterId, 111) && (
-                    <>
-                      <button
-                        onClick={() =>
-                          quote({ kind: 'chalice-muster', provinceId: props.selected })
-                        }
-                      >
-                        Raise Skeleton · Chalice of the Dead · 1 GB
-                      </button>
-                      <p>
-                        Chalice of the Dead: one Skeleton per domain-action round in your own
-                        province, for 1 GB. It counts toward the seasonal muster limit; Skeletons
-                        have no native upkeep.
-                      </p>
-                    </>
-                  )}
-                </fieldset>
+                </section>
               )}
-              <button type="button" onClick={() => setInspect({ type: unitType })}>
-                <BattleCardMiniature
-                  pack={props.pack}
-                  profileId={unitType}
-                  icon={sc.units.find((p) => p.id === unitType)?.pc?.icon}
-                  realmIndex={cardRealmIndex(sc, realm)}
-                />
-                Inspect BattleCard
-              </button>
+              {props.musterOnly && inspectMuster}
               <MonsterCue key={unitType} type={unitType} />
             </>
           )}
@@ -377,7 +373,7 @@ export function Military15Panel(
                     {unsupported
                       ? ' · Original-profile warfare is unavailable for this preserved legacy unit type.'
                       : ''}
-                    {army.retreatedTurn === s.turn ? ' · Regrouping until next season' : ''}
+                    {army.retreatedTurn === s.turn || army.charteredTurn === s.turn ? ' · Regrouping until next season' : ''}
                   </p>
                   {armyPage === 'March' && (
                     <fieldset
@@ -405,7 +401,7 @@ export function Military15Panel(
                             .sort((a, b) => a.name.localeCompare(b.name, 'en'))
                             .map((p) => (
                               <option key={p.id} value={p.id}>
-                                {p.name}
+                                {p.name}{charterBetween(sc, army.provinceId, p.id) ? ' · by sea' : ''}
                               </option>
                             ))}
                         </select>
@@ -416,17 +412,22 @@ export function Military15Panel(
                           : (problem({ kind: 'travel', armyId, destination }) ??
                             (() => {
                               const r = militaryRoute15(s, sc, realm, armyId, destination);
-                              return `Route: ${r.path.map((id) => provinceName15(sc, id)).join(' → ')} · ${formatGold(r.gold)}. Characters travel with this stack.`;
+                              if (charterBetween(sc,army.provinceId,destination))
+                                return `Charter to ${provinceName15(sc,destination)} · ${formatGold(r.gold)}. Troops and officers regroup until next season.`;
+                              return `${routeName(army.provinceId, r.path)} · ${formatGold(r.gold)}. Characters travel with this stack.`;
                             })())}
                       </p>
+                      {due > 0n && <button onClick={() => quote({kind: 'fund', armyId})}>
+                        Review upkeep · {formatGold(goldUnits(due))}
+                      </button>}
                       <button
-                        disabled={destination === army.provinceId}
+                        disabled={destination === army.provinceId || due > 0n}
                         onClick={() => quote({ kind: 'travel', armyId, destination })}
                       >
                         Review March
                       </button>
                       <button
-                        disabled={destination === army.provinceId}
+                        disabled={destination === army.provinceId || due > 0n}
                         onClick={() => quote({ kind: 'withdraw', armyId, destination })}
                       >
                         Review Withdrawal
@@ -596,16 +597,9 @@ export function Military15Panel(
                           </button>
                           <label>
                             Merge with
-                            <select value={other} onChange={(e) => setOther(e.target.value)}>
+                            <select value={mergeTarget?.id ?? ''} disabled={!mergeTargets.length} onChange={(e) => setOther(e.target.value)}>
                               <option value="">Choose a co-located army</option>
-                              {stacks
-                                .filter(
-                                  (a) =>
-                                    a.id !== army.id &&
-                                    a.realmId === realm &&
-                                    a.provinceId === army.provinceId,
-                                )
-                                .map((a) => (
+                              {mergeTargets.map((a) => (
                                   <option key={a.id} value={a.id}>
                                     {a.units.length} units / {a.characterIds?.length ?? 0}{' '}
                                     characters ·{' '}
@@ -617,11 +611,12 @@ export function Military15Panel(
                             </select>
                           </label>
                           <button
-                            disabled={!other}
-                            onClick={() => quote({ kind: 'join', armyId, otherArmyId: other })}
+                            disabled={!mergeTarget || !!mergeReason}
+                            onClick={() => mergeTarget && quote({ kind: 'join', armyId, otherArmyId: mergeTarget.id })}
                           >
                             Review Merge
                           </button>
+                          {mergeReason && <p role="status">{mergeReason}</p>}
                         </>
                       )}
                       {armyPage === 'Siege' && (
@@ -762,11 +757,7 @@ export function Military15Panel(
             {
               (
                 {
-                  muster:
-                    'Muster ' +
-                    (sc.units.find((u) => u.id === unitType)?.name ?? 'troops') +
-                    ' in ' +
-                    provinceName15(sc, props.selected),
+                  muster: `Muster ${musterSummary} in ${provinceName15(sc, props.selected)}`,
                   'chalice-muster': 'Raise one Skeleton with the Chalice of the Dead',
                   'native-muster': 'Original special muster',
                   'occupy-own': 'Occupy your own province with its funded garrison',
@@ -806,6 +797,7 @@ export function Military15Panel(
                 .then((ok) => {
                   if (ok) {
                     setReview(null);
+                    setQuantities({});
                     setMustered(!!props.musterOnly);
                   }
                 })
@@ -821,10 +813,10 @@ export function Military15Panel(
       {!review && (props.musterOnly ? mustered : armyPage === 'Reports') && (
         <>
           {!props.musterOnly && <h3>Battle & Military Reports</h3>}
-          {!props.musterOnly && pendingEngagements15(s).length > 0 && (
+          {pendingBattles.length > 0 && (
             <div className="br15-order-result" role="status">
               <h4>Troops are on the march</h4>
-              {pendingEngagements15(s).map((e) => (
+              {pendingBattles.map((e) => (
                 <p key={e.id}>
                   {realmName15(sc, e.realmId)} has entered {provinceName15(sc, e.provinceId)}. The
                   battle is fought after every domain has acted this round.
@@ -832,7 +824,13 @@ export function Military15Panel(
               ))}
             </div>
           )}
+          {recentBattles.length > 0 && <>
+            <h4>Your recent battles</h4>
+            {recentBattles.map(report => <BattleReport15 key={report.id} state={s} scenario={sc} report={report} />)}
+            <h4>Other military reports</h4>
+          </>}
           {receipts
+            .filter(r => !recentBattles.includes(r))
             .slice(props.musterOnly ? -1 : -12)
             .reverse()
             .map((r) => (
@@ -875,7 +873,7 @@ export function Military15Panel(
                 ))}
               </div>
             ))}
-          {!props.musterOnly && !receipts.length && !pendingEngagements15(s).length && (
+          {!props.musterOnly && !receipts.length && !pendingBattles.length && (
             <p>No military orders or battles recorded.</p>
           )}
         </>
@@ -884,6 +882,7 @@ export function Military15Panel(
         <CharacterInventory
           key={inventory.id}
           model={inventory}
+          development={<CharacterDevelopment state={s} scenario={sc} id={inventory.id} realm={realm} overlays={b} busy={props.busy} send={request=>props.issue({type:'Court15',request})} book/>}
           pack={props.pack}
           busy={props.busy}
           onStatus={() => setInventoryOpen(false)}
@@ -895,7 +894,7 @@ export function Military15Panel(
                 kind: 'strategic-item',
                 instanceId,
                 operation,
-                authorization: playerAuthorization15(s, sc, realm, inventory.id),
+                authorization: playerAuthorization15(s, sc, inventory.id, realm),
               },
             })
           }
@@ -905,6 +904,7 @@ export function Military15Panel(
           <CharacterStatus
             key={status.id}
             model={status}
+            development={status.own&&status.progression?<CharacterDevelopment state={s} scenario={sc} id={status.id} realm={realm} overlays={b} busy={props.busy} send={request=>props.issue({type:'Court15',request})}/>:undefined}
             pack={props.pack}
             onClose={() => setCharacterInspection(null)}
             onInventory={() => {
@@ -935,20 +935,18 @@ export function Military15Panel(
       onClose={props.onClose}
       resources={
         <div className="sierra-price">
-          <span>Treasury · {formatGold(s.realms.find((r) => r.id === realm)!.treasury)}</span>
-          {review && <strong>Cost · {formatGold(review.gold)}</strong>}
+          <span>Available · {formatGold(muster!.available)}</span>
+          <strong aria-live="polite">
+            {review?.action.kind === 'chalice-muster' ? '1' : muster!.count} selected · Cost {formatGold(review?.gold ?? muster!.total)}
+          </strong>
         </div>
       }
       error={props.errorMessage}
       cancelDisabled={props.busy}
       primary={{
         label: 'Review Muster',
-        onClick: () => quote({ kind: 'muster', provinceId: props.selected, unitType }),
-        disabled:
-          props.busy ||
-          !ownSlot ||
-          !!review ||
-          !!problem({ kind: 'muster', provinceId: props.selected, unitType }),
+        onClick: reviewMuster,
+        disabled: props.busy || !ownSlot || !!review || !muster?.action,
       }}
     >
       {content}
@@ -967,6 +965,8 @@ export function militaryReportText15(
     return `${e.code === 'battle.won' ? 'Victory' : 'Defeat'} at ${p}. Attacker casualties ${e.data.attackerLoss}%; defender casualties ${e.data.defenderLoss}%.`;
   if (e.code === 'army.retreated')
     return `Retreat from ${p} to ${provinceName15(sc, String(e.data.destination))}.`;
+  if (e.code === 'army.chartered')
+    return `Chartered passage from ${p} to ${provinceName15(sc, String(e.data.destination))}.`;
   if (e.code === 'army.trapped') return `The trapped army at ${p} was destroyed.`;
   if (e.code === 'province.occupied')
     return `Military occupation established at ${p}; legal sovereignty is unchanged.`;

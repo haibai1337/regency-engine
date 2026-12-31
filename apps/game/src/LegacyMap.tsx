@@ -28,6 +28,7 @@ interface LegacyMapProps {
   pack: OriginalAssets;
   settings: Settings;
   blocked: boolean;
+  coveredByCouncil: boolean;
   picking: boolean;
   observeOnly?: boolean;
   onSelect: (id: string) => void;
@@ -78,6 +79,7 @@ export function LegacyMap({
   pack,
   settings,
   blocked,
+  coveredByCouncil,
   picking,
   observeOnly,
   onSelect,
@@ -226,6 +228,7 @@ export function LegacyMap({
   return (
     <MapPanel
       state={state}
+      coveredByCouncil={coveredByCouncil}
       scenario={scenario}
       original={pack}
       selected={selected}

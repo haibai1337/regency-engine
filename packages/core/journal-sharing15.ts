@@ -14,6 +14,7 @@ import {
   type CourtRequest15,
 } from './court-actions-state15';
 import { maintenanceProjection15Codec } from './maintenance-state15';
+import { characterProgress15Codec } from './character-progress-state15';
 import { militaryProjection15Codec } from './warfare-state15';
 import {
   regencyProjection15Codec,
@@ -49,6 +50,7 @@ type Item = Record<string, unknown>;
  * them (a Maintenance boundary and an order once finished). Paths are from the campaign root. */
 const historyLists15: readonly { path: readonly string[]; finished?: (item: Item) => boolean }[] = [
   { path: ['log'] },
+  { path: ['characterEditor', 'revisions'] },
   { path: ['courtActions15', 'events'] },
   { path: ['courtActions15', 'state', 'endedSlots'] },
   {
@@ -143,7 +145,8 @@ export function forkCampaign15(
   return n;
 }
 function noSuppression15(holdings: State['holdings']) {
-  return !holdings.some((h) => h.suppression15);
+  // Political flags alone do not require a write in refreshPoliticalMilitary15.
+  return !holdings.some((h) => h.suppression15 && h.suppression15.military !== 0);
 }
 
 /** A short order, a non-final slot or military movement on a deeply frozen world.
@@ -157,7 +160,7 @@ export function forkOrder15(
 ): State {
   const military = request.kind === 'military' || request.kind === 'controller-military';
   const d = s.courtActions15!, p = d.state;
-  if (!isImmutableData(s) || s.characterEditor || p.incorporations?.length)
+  if (!isImmutableData(s))
     return forkCampaign15(s, true, request.kind === 'resolve' ? undefined : military ? 'military' : 'orders');
   const state = { ...p };
   const n = {
@@ -165,6 +168,13 @@ export function forkOrder15(
     realms: s.realms.map((r) => ({ ...r })),
     courtActions15: { ...d, state },
   };
+  // Post-incorporation permission checks can rewrite status/reason on
+  // transferred contracts and lines, even during an otherwise narrow order.
+  if (p.incorporations?.length) {
+    n.tradeRoutes = s.tradeRoutes.map(r => r.reason?.startsWith('Title transfer:') ? { ...r } : r);
+    if (s.leyLines)
+      n.leyLines = s.leyLines.map(l => l.reason?.startsWith('Title transfer:') ? { ...l } : l);
+  }
   if (request.kind === 'end-slot' || request.kind === 'controller-end') {
     n.domainTurn = { ...s.domainTurn! };
     state.endedSlots = p.endedSlots.slice();
@@ -173,6 +183,9 @@ export function forkOrder15(
   else if ('orderId' in request)
     state.orders = p.orders.map((o) => o.id === request.orderId ? structuredClone(o) : o);
   if (request.kind === 'resolve') {
+    // Earned training appends a new revision. Earlier character sheets remain immutable.
+    if (s.characterEditor)
+      n.characterEditor = { ...s.characterEditor, revisions: s.characterEditor.revisions.slice() };
     const order = p.orders.find((o) => o.id === request.orderId);
     const kind = order?.order.kind;
     if (kind === 'rule-province' || kind === 'rule-holding' || kind === 'realm-rule' ||
@@ -182,6 +195,15 @@ export function forkOrder15(
         n.provinces = s.provinces.map((r) => r.id === target ? { ...r } : r);
       n.holdings = kind === 'create-holding' ? s.holdings.slice()
         : s.holdings.map((h) => h.provinceId === target ? { ...h } : h);
+    } else if (order?.order.kind === 'diplomacy' && !order.order.assets?.length &&
+        order.order.treaty !== 'vassal') {
+      // Payment is journaled separately. No property or court can change
+      // hands here. The agreement can replace a treaty and remove declarations.
+      const { targetRealmId } = order.order;
+      const from = order.authorization.realmId;
+      n.treaties = s.treaties.map(t => t.a === from && t.b === targetRealmId ||
+        t.b === from && t.a === targetRealmId ? { ...t } : t);
+      if (s.tributes) n.tributes = s.tributes.slice();
     } else if (kind === 'build-road') {
       if (s.roads) n.roads = s.roads.slice();
     } else if (kind === 'fortify') {
@@ -189,7 +211,10 @@ export function forkOrder15(
       n.provinces = s.provinces.map((r) => ({ ...r }));
     } else return forkCampaign15(s);
     if (p.characterProgress)
-      state.characterProgress = { ...p.characterProgress, awards: p.characterProgress.awards.slice() };
+      state.characterProgress = {
+        ...p.characterProgress, awards: p.characterProgress.awards.slice(),
+        ...(p.characterProgress.training ? { training: p.characterProgress.training.slice() } : {}),
+      };
   }
   const actor = 'authorization' in request ? request.authorization.realmId : undefined;
   if (p.originalAI)
@@ -335,6 +360,18 @@ export function encodeCourtProjection15(p: CourtProjection15): z.input<typeof co
         wire[k] = records(courtProjection15Codec.shape[k].element, v);
       } else if (k === 'military' && p.military) {
         wire[k] = encodeMilitary(p.military);
+      } else if (k === 'characterProgress' && p.characterProgress) {
+        // XP is cumulative even in recent history. A new award must not force a
+        // fresh schema walk over every unchanged award from earlier seasons.
+        const progress = p.characterProgress;
+        const fields = characterProgress15Codec.shape;
+        noUnknownKeys(progress, fields);
+        const encoded: Record<string, unknown> = {};
+        for (const key of Object.keys(fields) as (keyof typeof fields)[])
+          if (key === 'awards') encoded[key] = records(fields.awards.element, progress.awards);
+          else if (Object.hasOwn(progress, key) || (key !== 'purses' && key !== 'training'))
+            encoded[key] = encodePart(fields[key], progress[key]);
+        wire[k] = encoded;
       } else if (k === 'maintenance' && v) {
         const m = v as NonNullable<CourtProjection15['maintenance']>;
         noUnknownKeys(m, maintenanceProjection15Codec.shape);

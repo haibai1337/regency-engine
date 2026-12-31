@@ -188,7 +188,7 @@ export function saveCampaign(
       : await packCampaign(validatedText ?? serializeCampaign(state));
     if (adventureTest) {
       sessionStorage.setItem(key, await unpackCampaign(text));
-      if (!automatic) sessionStorage.setItem('birthright-hd.test-path', location.pathname);
+      if (!automatic) sessionStorage.setItem('birthright-hd.test-path', location.pathname+location.search);
       return;
     }
     try {
@@ -209,13 +209,14 @@ function slot(id: string, fingerprint: string | undefined, automatic: boolean) {
       ? AUTO_KEY
       : SAVE_KEY;
 }
+export class EmptyCampaignSlot extends Error {}
 export async function readCampaign(scenario: Scenario, automatic = false, previous = false) {
   await pendingCampaignWrites();
   const key = slot(scenario.id, scenario.fingerprint, automatic);
   const raw = adventureTest
     ? (previous ? null : sessionStorage.getItem(key))
     : await campaignStore().readCampaign(key, previous);
-  if (!raw) throw new Error('No saved campaign in this slot.');
+  if (!raw) throw new EmptyCampaignSlot('No saved campaign in this slot.');
   return raw;
 }
 export async function loadCampaign(scenario: Scenario, automatic = false) {

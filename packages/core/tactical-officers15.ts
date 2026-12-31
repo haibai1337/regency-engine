@@ -81,7 +81,10 @@ function returnedValues(
   if (outcome.items.length !== initial.length) throw Error('An officer item is missing.');
   for (const [i, item] of outcome.items.entries()) {
     const opening = initial[i]!;
-    const copy = values.inventory.find((v) => v.id === item.instanceId);
+    const admitted=officer.inventory.find(v=>v.id===item.instanceId);
+    const tracked=admitted?.instanceId?state.courtActions15!.state.strategicItems?.instances.find(i=>i.id===admitted.instanceId&&i.ownerId===officer.id&&!i.consumed):undefined;
+    const local=values.inventory.find(v=>v.id===item.instanceId&&v.originalItemId===item.nativeId);
+    const copy=tracked??local;
     if (
       item.instanceId !== opening.instanceId ||
       item.nativeId !== opening.nativeId ||
@@ -95,6 +98,7 @@ function returnedValues(
       throw Error('Tactical item ownership or remaining charges changed.');
     changed ||= copy.charges !== item.charges;
     copy.charges = item.charges;
+    if(local)local.charges=item.charges;
   }
   return changed
     ? {

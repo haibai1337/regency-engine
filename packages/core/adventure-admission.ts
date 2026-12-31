@@ -1,3 +1,4 @@
+import { bySite } from './adventure-expeditions.ts';
 /** Read-only source qualification. This catalogue cannot authorize or spend a Court action. */
 import { z } from 'zod';
 import { overlayFingerprint } from './overlay-fingerprint.ts';
@@ -66,7 +67,7 @@ export function qualifyAdventureAdmission(catalogue: AdventureAdmissionCatalog, 
       reasons.push('The template location is missing, ambiguous or disagrees with the site realm.');
   }
   reasons.push('The catalogue records the original pool. The Court checks discoveries and action availability in this campaign.');
-  if (site && site.scene === scene && ['doom_mw', 'nowel_kw'].includes(scene))
+  if (site && site.scene === scene && (bySite(site.id) || ['doom_mw', 'nowel_kw'].includes(scene)))
     reasons.push('Only a confirmed Court reservation admits the ruler to this expedition.');
   return freezeData({ version: 1 as const, entryAllowed: false as const,
     siteId: site?.id ?? null, reasons,

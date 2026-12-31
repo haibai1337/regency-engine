@@ -33,7 +33,8 @@ export const partyCommands = [
     spell: z.number().int().nonnegative(),
     target: thing,
   }),
-  z.strictObject({ kind: z.literal('activate'), thing, target: thing }),
+  z.strictObject({ kind: z.literal('activate'), thing:z.number().int().min(0).max(8095), target: thing }),
+  z.strictObject({kind:z.literal('pack'),copy:z.number().int().min(0).max(3999),operation:z.enum(['give','drop','wear']),slot:slot.optional()}),
 ] as const;
 export type PartyCommand = z.infer<(typeof partyCommands)[number]>;
 export type PartyOrder = z.infer<typeof order>;

@@ -54,10 +54,12 @@ export function sectorTriangles(wad: BattlefieldWad, id: number, touching = fals
 export function createBattlefieldGeometry(
   art: Pick<BattlefieldArt, 'wad' | 'images'>,
   options?: {
+    fallbackCells?: { sector: number; points: MapPoint[] }[];
     cells?: { sector: number; points: MapPoint[] }[];
     sectors?: number[];
     skipCeilings?: number[];
     movingFloors?: number[];
+    componentBySector?: number[];
     skipLines?: number[];
     nativePegging?: boolean;
     touchingRings?: boolean;
@@ -101,7 +103,8 @@ export function createBattlefieldGeometry(
   const sectorMeshes: { id: number; rings: MapPoint[][] }[] = [];
   for (const sector of art.wad.sectors) {
     if (options?.sectors && !options.sectors.includes(sector.id)) continue;
-    const cells = options?.cells?.filter((c) => c.sector === sector.id);
+    const fallback = options?.fallbackCells?.filter(c=>c.sector===sector.id);
+    const cells = options?.cells?.filter((c) => c.sector === sector.id) ?? (fallback?.length ? fallback : undefined);
     sectorMeshes.push({
       id: sector.id,
       rings: cells ? cells.map((c) => c.points) : sectorRings(art.wad, sector.id, options?.touchingRings),
@@ -134,7 +137,7 @@ export function createBattlefieldGeometry(
       if (surface === 'floor') floors.push(mesh);
     }
   }
-  const walls = new Map<string, { positions: number[]; uv: number[]; material: THREE.Material }>();
+  const walls = new Map<string, { sector: number; positions: number[]; uv: number[]; material: THREE.Material }>();
   for (const line of art.wad.lines)
     for (const sideIndex of [line.front, line.back]) {
       if (options?.skipLines?.includes(line.id)) continue;
@@ -174,11 +177,11 @@ export function createBattlefieldGeometry(
         if (!name || name === '-' || name.includes('SKY') || top <= bottom) continue;
         const image = art.images.get(`TEXTURES/${name}.PCX`)!;
         if (!image || image.scale <= 0) throw Error(`Invalid wall material ${name}`);
-        const key = `${name}:${sector.light}`;
+        const key = `${name}:${sector.light}:${options?.componentBySector?.[sector.id] ?? 0}`;
         if (!walls.has(key)) {
           const m = material(name, sector.light, true).clone();
           m.side = THREE.FrontSide; // independent front/back sidedefs, no coplanar double draw
-          walls.set(key, { positions: [], uv: [], material: m });
+          walls.set(key, { sector:sector.id, positions: [], uv: [], material: m });
         }
         const wall = walls.get(key)!;
         const u0 = (side.xOffset * image.scale) / (5 * image.width),
@@ -217,8 +220,11 @@ export function createBattlefieldGeometry(
         wallCount++;
       }
     }
-  for (const wall of walls.values())
-    group.add(new THREE.Mesh(geometry(wall.positions, wall.uv), wall.material));
+  for (const wall of walls.values()) {
+    const mesh = new THREE.Mesh(geometry(wall.positions, wall.uv), wall.material);
+    if (options?.componentBySector) mesh.userData.sector = wall.sector;
+    group.add(mesh);
+  }
   const floorAt = (x: number, y: number) => {
     if (options?.cells) {
       const cell = options.cells.find((c) => pointInConvex({ x, y }, c.points));

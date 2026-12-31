@@ -13,6 +13,13 @@ import {
   type CharacterOverlays35,
 } from '../../../packages/core';
 
+/** Warn about possible opposition without disclosing unseen armies in the province. */
+export function summonConsequences15(sc: Scenario, grievanceRealmId?: string) {
+  const owner = sc.realms.find((r) => r.id === grievanceRealmId);
+  const grievance = owner ? `${owner.name} gains a grievance. No war is declared. ` : '';
+  return `${grievance}Any non-allied troops here fight at the end of the round.`;
+}
+
 /** Read-only projection of existing aggregate Guild capacity, including saved reservations. */
 export function guildEndpoints15(s: State) {
   return economicHoldingGroups15(s.holdings)
@@ -117,7 +124,7 @@ export const realmSpellNotes15: Record<string, string> = {
   'divine-dispel':
     'Counter a real active realm effect here using local Temple power and its recorded RP cost.',
   'legion-of-the-dead':
-    'Raise permanent Skeletons, one per wizard level above six, under the approved patched baseline. Skeletons have no native upkeep.',
+    'Raise one permanent Skeleton unit per wizard level above six. Skeletons cost no upkeep. You can cast in foreign provinces without declaring war.',
   'mass-destruction':
     'Destroy selected foreign military units in this province. The caster level limits the number of targets.',
   raze: 'Reduce a real castle by the selected positive number of levels. Each level has its own casting cost.',
@@ -125,7 +132,7 @@ export const realmSpellNotes15: Record<string, string> = {
   stronghold:
     'Create a level-one wizard tower, or improve an owned fort here by one level, within province and fort capacity.',
   summoning:
-    'Summon permanent units of different unlocked types, one per three wizard levels. Ordinary upkeep applies.',
+    'Summon permanent units of different unlocked types, one per three wizard levels. Ordinary upkeep applies. You can cast in foreign provinces without declaring war.',
   transport:
     'Move units of one realm to another province holding your Source. Range, war, passage and wards are checked. Unwilling units cost double RP; a destination engagement waits until the round ends.',
   warding:

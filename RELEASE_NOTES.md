@@ -1,25 +1,27 @@
-**To play, download [RegencyEngine-0.9-b2.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2.zip).** It includes the Windows x64 application and HD.pack. You also need your own legally obtained copy of *Birthright: The Gorgon's Alliance* (1997) for PC.
+# Regency Engine 0.9-b3 — Final Beta
 
-**Returning from Beta 1?** Back up `%LOCALAPPDATA%\RegencyEngine\saves` before starting Beta 2. Extract into a fresh folder and start a new campaign. Both builds use the same Windows profile. Save compatibility between betas is not guaranteed.
+**Windows x64 portable** · [RegencyEngine-0.9-b3.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3.zip.sha256)
 
-## What's new in Beta 2
+**Upgrading from Beta 2?** Close the game and copy the entire `%LOCALAPPDATA%\RegencyEngine\saves` directory, including `.previous` files, to a safe location. Extract the new ZIP to a separate folder. **Reimport your BIRTHV10 image** to install the 24 new expeditions. Use **Repair game files** if the main menu opens. Start a new campaign. The betas share save slots and older saves may be incompatible.
 
-- **Legacy** brings 14 actions together beside the map. Review your seasonal budget, inspect a province or army, check a march price and see the result of an order in the same window.
-- **Birthright 1.5** makes selected Maintenance tabs and unavailable orders easier to distinguish. Revised action screens and character controls share the same visual cues.
-- **Turn processing** reuses financial forecasts and validated campaign data. Workers batch NPC decisions and transfer less state between turns.
-- **Saves** use compression and separate manual and automatic slots. Each can recover its previous copy if the latest one is unreadable. Legacy keeps recent history. Birthright 1.5 resumes from seasonal Court and Regency checkpoints with ongoing commitments and random state intact. Full replay from turn one is off by default.
+## What changed since Beta 2
 
-## Installation
+- Choose Mieres under M in either alphabetical faction list in Birthright 1.5, charter transport and explore Seaward. The map now has 214 provinces. Legacy Classic and Enhanced retain 206.
+- Take up to four characters through 27 reconstructed adventures. Seaward is a separate voyage. Manage equipment, personal magic and character development.
+- Meet your advisers in five painted Council halls. Inspect Council reports, foreign responses, palace upgrades and ley-line previews. Strategic AI, military movement, sieges and army notices have changed.
+- Resolve battles automatically or take command of several armies with up to 30 units per side. Save and resume tactical encounters.
 
-1. On Windows 10 or 11 x64, extract the entire ZIP and run `RegencyEngine.exe`. The app is unsigned. Allow about 1.6 GB beyond the ZIP and original image, plus space for saves and cache.
-2. On first use, select a BIRTHV10 BIN, its single-track CUE or a compatible ISO. Choose **Import & Continue**. You can play offline after import.
-3. Choose **Birthright HD · Legacy** for the revised strategic interface or **Birthright 1.5** for tactical battles and three playable adventures.
+## Installation and limitations
 
-Long campaigns still need testing. Turn times vary, and adventure artwork and game balance remain in development. See [installation and checksums](https://github.com/haibai1337/regency-engine/blob/0.9-b2/INSTALLATION.md) and [known issues](https://github.com/haibai1337/regency-engine/blob/0.9-b2/KNOWN_ISSUES.md).
+Run `RegencyEngine.exe` from the extracted folder. Select a legally obtained BIRTHV10 BIN, its single-track CUE or a compatible ISO and choose **Import & Continue**. Keep the matching HD.pack in place. After import the game works offline.
+
+The executable is unsigned. Clean Windows 10 and 11 qualification is pending. Large battles and late turns can be slow. Alliances can trigger many wars and leave some rivals unable to negotiate. Please report reproducible problems with your settings and steps, keeping game files and personal information private.
+
+The feature freeze is in effect. The next planned builds are 1.0-rc1 and 1.0 Stable.
 
 ## Source code
 
-- [RegencyEngine-0.9-b2-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/RegencyEngine-0.9-b2-source.zip) contains the tagged engine, launcher, importer and build scripts under GPL-2.0-or-later. See [Building](https://github.com/haibai1337/regency-engine/blob/0.9-b2/BUILDING.md).
-- [FFmpeg-source-Electron-45.8.2-win32-x64.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b2/FFmpeg-source-Electron-45.8.2-win32-x64.zip) provides sources, patches, configuration and LGPL 2.1 or later terms for the unchanged Electron 45.8.2 FFmpeg DLL.
+- [RegencyEngine-0.9-b3-source.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-source.zip.sha256) (GPL-2.0-or-later)
+- [FFmpeg-source-Electron-45.8.2-win32-x64.zip](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip) · [SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/FFmpeg-source-Electron-45.8.2-win32-x64.zip.sha256) (LGPL 2.1 or later, unchanged DLL and sources)
 
-Each ZIP has a matching `.sha256` file. Birthright HD is a free, unofficial fan project. The code license excludes original game content and HD art.
+The engine license excludes game data, trademarks and HD artwork. See BUILDING.md and THIRD_PARTY_NOTICES.md in the source ZIP. This free, unofficial project has no affiliation with the original rights holders.

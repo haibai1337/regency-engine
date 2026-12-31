@@ -133,6 +133,7 @@ export const tradeMagicQuote15Codec = z.discriminatedUnion('kind', [
     provinceRP: z.array(z.strictObject({ provinceId: id, points: rp })).optional(),
     // Exact units a Legion/Summoning cast will create, or a Transport cast will move.
     units15: z.array(z.strictObject({ type: id, count: n.positive() })).optional(),
+    summonGrievanceRealmId: id.optional(),
     transport15: z
       .strictObject({
         destinationId: id,

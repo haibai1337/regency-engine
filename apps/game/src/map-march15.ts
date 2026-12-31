@@ -1,6 +1,9 @@
 import {
   formatGold,
   militaryActionQuote15,
+  militaryDestinations15,
+  charterBetween,
+  charterFare,
   strategicArmy,
   strategicStacks,
   type Birthright15Campaign,
@@ -26,7 +29,7 @@ export function mapMarch15(
   // Quote only a single directed edge. A route search could silently buy a detour.
   const source = scenario.provinces.find((p) => p.id === army.provinceId);
   if (!readOnly) {
-    for (const id of source?.adjacent ?? []) {
+    for (const id of source ? militaryDestinations15(scenario, source) : []) {
       if (id === army.provinceId) continue;
       try {
         const quote = militaryActionQuote15(state, scenario, realm, {
@@ -40,7 +43,8 @@ export function mapMarch15(
           quotes.set(id, { price, problem: 'Insufficient funds for this march (' + price + ').' });
         }
       } catch (e) {
-        quotes.set(id, { price: '', problem: (e as Error).message });
+        const charter = charterBetween(scenario,army.provinceId,id);
+        quotes.set(id, { price: charter ? charterFare(charter,army).toFixed(1)+' GB' : '', problem: (e as Error).message });
       }
     }
   }

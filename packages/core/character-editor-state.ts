@@ -8,6 +8,8 @@ const spell = z.strictObject({ id: text, level: score.max(9), classId: text });
 export const editorItemSchema = z.strictObject({
   id: text,
   originalItemId: integer.positive().nullable(),
+  instanceId:text.optional(),
+  quick:score.min(1).max(6).optional(),
   name: text,
   slot: z.string().max(80).nullable(),
   charges: score.nullable(),
@@ -49,6 +51,8 @@ export const characterEditValuesSchema = z
     maximumHP: score.positive().nullable(),
     currentHP: integer.nullable(),
     armorClass: integer.nullable(),
+    stowedArmor: z.boolean().optional(),
+    stowedWeapon: z.boolean().optional(),
     skills: z.record(text, z.number().finite().nonnegative().multipleOf(0.5)),
     feats: z.array(z.strictObject({ id: text, target: z.string().max(160).nullable() })).max(500),
     bloodline: z.strictObject({

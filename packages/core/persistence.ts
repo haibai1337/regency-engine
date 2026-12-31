@@ -128,7 +128,7 @@ export function deserializeCampaign(text: string, scenario: Scenario): Campaign;
 export function deserializeCampaign(
   text: string,
   scenario: Scenario,
-  options: { domainRules: 'auto'; expectedOverlays: DomainOverlays; overlayContent: CharacterOverlays35; immutable?: boolean },
+  options: { domainRules: 'auto'; expectedOverlays: DomainOverlays; overlayContent: CharacterOverlays35; immutable?: boolean; legacyScenario?: Scenario },
 ): StoredCampaign;
 export function deserializeCampaign(
   text: string,
@@ -147,6 +147,7 @@ export function deserializeCampaign(
   scenario: Scenario,
   options?: {
     domainRules: 'birthright-1.5' | 'auto';
+    legacyScenario?: Scenario;
     expectedOverlays?: DomainOverlays;
     overlayContent?: CharacterOverlays35;
     immutable?: boolean;
@@ -156,6 +157,8 @@ export function deserializeCampaign(
   if (raw?.campaign?.adventureRun15 && raw.campaign.adventureRun15.version !== 2)
     throw Error('This pre-release Adventure save uses a retired trial contract. Start a campaign without that trial; no automatic migration is supplied.');
   const save = saveSchema.parse(raw as unknown);
+  if (save.version === 1 && options?.domainRules === 'auto' && options.legacyScenario)
+    scenario = options.legacyScenario;
   validateCharacterEditorState(save.campaign,scenario,save.version === 2 ? options?.overlayContent : undefined);
   if (save.version === 2) {
     if (!options)

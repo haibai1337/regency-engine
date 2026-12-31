@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { adventureOrder15Codec, adventureCourtRequests15, adventureDiscovery15Codec, adventureCheckpoint15Codec } from './adventure-campaign-state15';
 import { dmToolkitSchema, realmControlMode } from './dm-toolkit-state';
+import { adventureSettlementSchema } from './adventure-campaign-state15';
 import { strategicItems15Codec, strategicItemRequest15Codec, itemOpportunity15Codec,
 } from './strategic-items-state15.ts';
 import { campaignOutcomeRequests15 } from './campaign-outcomes-state15.ts';
@@ -101,6 +102,7 @@ export const courtRequest15Codec = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('improve-diplomacy'), version: z.literal(1), orderId: id, authorization,
   }),
   z.strictObject({ kind: z.literal('npc-response'), orderId: id, authorization, delegatedPlayer: z.literal(true).optional(),
+    strategyVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   }),
   z.strictObject({ kind: z.literal('renounce-agreement'), targetRealmId: id, authorization }),
   ...maintenanceRequests15,
@@ -114,8 +116,14 @@ export const courtRequest15Codec = z.discriminatedUnion('kind', [
   }),
   z.strictObject({ kind: z.literal('commit'), orderId: id, authorization }),
   z.strictObject({ kind: z.literal('release'), orderId: id, authorization }),
-  z.strictObject({ kind: z.literal('resolve'), orderId: id, authorization }),
+  z.strictObject({ kind: z.literal('resolve'), orderId: id, authorization, rescueOwnerId: id.optional(), expedition:adventureSettlementSchema.optional() }),
   z.strictObject({ kind: z.literal('recruit-roster'), authorization }),
+  z.strictObject({kind:z.literal('advance-character'), authorization,
+    level:count.min(2).max(20), classId:id, ability:z.string().optional(), skill:z.string().optional(),
+    feats:z.array(z.string().max(100)).max(3).optional(), spells:z.array(z.string().max(100)).max(16).optional()}),
+  z.strictObject({kind:z.literal('base-equipment'), authorization, piece:z.enum(['armor','weapon']), stowed:z.boolean()}),
+  z.strictObject({kind:z.literal('prepare-personal'), authorization,
+    spells:z.array(z.strictObject({id:z.string().min(1).max(100),classId:id,level:count.max(9),count:count.min(1).max(100)})).max(100)}),
   z.strictObject({
     kind: z.literal('respond'),
     orderId: id,
@@ -125,7 +133,7 @@ export const courtRequest15Codec = z.discriminatedUnion('kind', [
     bid: rp,
     consent: z.boolean().optional(),
   }),
-  z.strictObject({ kind: z.literal('end-slot'), authorization }),
+  z.strictObject({ kind: z.literal('end-slot'), authorization, strategyVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional() }),
   z.strictObject({ kind: z.literal('seat'), authorization, provinceId: id }),
   z.strictObject({
     kind: z.literal('host-consent'),
@@ -216,7 +224,23 @@ const order = z.strictObject({
     })
     .optional(),
 });
+// Derived during the automatic end of a slot, never supplied as player-authored targets.
+const campaignPlan15Codec = z.strictObject({
+  realmId: id,
+  ruler: id,
+  season: count.positive(),
+  until: count.positive(),
+  goal: z.enum(['recover', 'defend', 'consolidate', 'prepare', 'invade', 'develop', 'influence']),
+  objective: id.nullable(),
+  rival: id.nullable(),
+  provinces: count,
+  units: count,
+  neighbours: z.array(z.strictObject({ realmId: id, provinces: count })).max(64),
+});
+export type CampaignPlan15 = z.output<typeof campaignPlan15Codec>;
 export const courtProjection15Codec = z.strictObject({
+  idleWars: z.array(z.strictObject({ a: id, b: id, seasons: count.min(1).max(7) })).optional(),
+  campaigns: z.array(campaignPlan15Codec).max(64).optional(),
   adventures: adventureDiscovery15Codec.optional(),
   adventureCheckpoints: z.array(adventureCheckpoint15Codec).optional(),
   toolkit: dmToolkitSchema.optional(),
@@ -316,7 +340,7 @@ export const courtEvent15Codec = z.strictObject({
   strategicItemsVersion: z.literal(1).optional(),
   lifecycleVersion: z.literal(1).optional(),
   // Increment 6: end-of-round encounters, own occupation, staged pillage and controller slots.
-  militaryVersion: z.literal(1).optional(),
+  militaryVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   // 4 Nov: payroll settles its own reservation; the first such event settles older ones.
   payrollVersion: z.literal(1).optional(),
   id,
@@ -326,6 +350,7 @@ export const courtEvent15Codec = z.strictObject({
   request: courtRequest15Codec,
 });
 export type DevelopmentOrder15 = z.output<typeof developmentOrder15Codec>;
+export type MilitaryVersion15 = NonNullable<z.output<typeof courtEvent15Codec>['militaryVersion']>;
 export type CourtRequest15 = z.output<typeof courtRequest15Codec>;
 export type OriginalNPCIntent15 = z.output<typeof originalNPCIntent15Codec>;
 export type DevelopmentQuote15 = z.output<typeof developmentQuote15Codec>;

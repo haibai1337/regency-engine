@@ -1,7 +1,9 @@
 /** Diplomacy presentation adapters. Court remains the sole authority for price and execution. */
 import {
   characterActor35,
+  diplomaticOutlook15,
   diplomaticTargetAvailable,
+  goldUnits,
   playerAuthorization15,
   playerControls,
   previewDevelopmentOrder15,
@@ -17,7 +19,9 @@ import {
   type DevelopmentQuote15,
   type DiplomaticAsset15,
   type CourtRequest15,
+  type RegencyAuthorization15,
 } from '../../../packages/core';
+import { actionPercent } from './action-chance';
 import { parseGoldInput15 } from './player-input15';
 import { provinceName15, realmName15 } from './sierra-navigation15';
 
@@ -100,6 +104,47 @@ export function diplomacyDraftReview15(
   } catch (e) {
     return { reason: (e as Error).message };
   }
+}
+export const consideration15 = (units: bigint) => formatGold(goldUnits(units)).replace(' GB', '%');
+
+/** Compare otherwise identical petitions. Keep the unrounded consideration separate
+ * from the chance to pass the roll, including the audience and minimum checks. */
+export function diplomacyForecast15(
+  s: State,
+  sc: Scenario,
+  b: CharacterOverlays35,
+  authorization: RegencyAuthorization15,
+  draft: DiplomacyDraft15,
+) {
+  const evaluate = (d: DiplomacyDraft15) => {
+    try {
+      const terms = diplomaticOutlook15(s, sc, b, authorization, diplomacyOrder15(d));
+      const chance = terms.refused || terms.belowMinimum ? 0 : actionPercent(terms.threshold);
+      return { ...terms, chance };
+    } catch {
+      // Bad amounts and illegal exchanges have no odds. The Court review supplies the reason.
+      return null;
+    }
+  };
+  const current = evaluate(draft);
+  if (!current) return null;
+  return {
+    ...current,
+    compare(patch: Partial<DiplomacyDraft15>, selected: boolean) {
+      const other = evaluate({ ...draft, ...patch });
+      if (!other) return null;
+      const [withTerm, without] = selected ? [current, other] : [other, current];
+      return {
+        chance: withTerm.chance - without.chance,
+        consideration: withTerm.reaction - without.reaction,
+      };
+    },
+  };
+}
+export type DiplomacyForecast15 = ReturnType<typeof diplomacyForecast15>;
+
+export function chanceChange15(points: number) {
+  return `${points > 0 ? '+' : ''}${points} pp`;
 }
 export function diplomaticCounterpartyProblem15(
   s: State,

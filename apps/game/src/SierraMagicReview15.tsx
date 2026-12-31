@@ -1,12 +1,13 @@
 import { actionChance, checkResult, usePercentageOdds } from './action-chance';
 import { actionThreshold15, type DevelopmentOrder15, formatGold, formatRegency, type DevelopmentQuote15 } from '../../../packages/core';
-import { assetName15, provinceName15 } from './sierra-navigation15';
+import { assetName15, otherResponders15, provinceName15 } from './sierra-navigation15';
 import {
   SierraPending15,
   type ActionProps15,
   type SierraOrderFlow15,
 } from './SierraOrderWorkflow15';
 import { IntelligenceReports15 } from './IntelligenceReports15';
+import { summonConsequences15 } from './magic-commerce-ui15';
 
 export function MagicQuote15({
   props,
@@ -37,7 +38,7 @@ export function MagicQuote15({
           {x.kind === 'ley' && <p>Distance: {x.distance} province connection(s).</p>}
           {q.targets.map((t) => (
             <p key={t.provinceId}>
-              Attempt in {provinceName15(props.scenario, t.provinceId)} · {actionChance(actionThreshold15(order, q, t), percent)} before responses. Responding realms: {t.responders.length}.
+              Attempt in {provinceName15(props.scenario, t.provinceId)} · {actionChance(actionThreshold15(order, q, t), percent)} before responses. Responding realms: {otherResponders15(t, q.realmId).length}.
             </p>
           ))}
         </>
@@ -76,6 +77,7 @@ export function MagicQuote15({
               Raise {u.count} × {props.scenario.units.find((t) => t.id === u.type)?.name ?? 'unit'}.
             </p>
           ))}
+          {x.units15 && <p>{summonConsequences15(props.scenario, x.summonGrievanceRealmId)}</p>}
           {x.transport15 && (
             <p>
               Destination: {provinceName15(props.scenario, x.transport15.destinationId)} · distance{' '}

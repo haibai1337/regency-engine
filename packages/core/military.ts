@@ -4,7 +4,8 @@ import records from '../world-data/pc-units.json';
 import { provinceController } from './domains';
 import { relation } from './selectors';
 import { findById, frozenLookup } from './immutable-data';
-import { hostileFortLevel, unitsHere } from './warfare';
+import { fieldOpponents15, hostileFortLevel, unitsHere } from './warfare';
+import { charterBetween, charterFare } from './maritime';
 import { activeHoldingLevel15 } from './holding-status15';
 import { monsterDefinition15, monsterRecruitmentProblem15 } from './monster-units15';
 import { materializeStack, stackSize, STACK_CAPACITY, strategicArmy, syncStackCharacters } from './army-stacks';
@@ -124,9 +125,10 @@ function checkRecruitment(
     )
   )
     return 'Foreign troops prevent mustering here.';
-  const population = findById(scenario.provinces, p.id)?.original?.population as
+  const district = findById(scenario.provinces, p.id);
+  const population = district?.original?.population as
     Record<string, boolean> | undefined;
-  if (!monster && !unit.pc.mercenary && !population?.[unit.pc.race])
+  if (!monster && !unit.pc.mercenary && !population?.[unit.pc.race] && !district?.musterPopulation?.includes(unit.pc.race))
     return `This province has no recovered ${unit.pc.race} population for this unit.`;
   if ((p.musteredTurn === state.turn ? (p.musteredCount ?? 0) : 0) >= p.level)
     return 'The province has reached its total seasonal muster limit (province level).';
@@ -159,6 +161,8 @@ export function movementCost(
   destination: string,
 ): number | null {
   if (army.provinceId === destination && monsterEncounter(state, army)) return 0;
+  const charter = state.domainRules?.id === 'birthright-1.5' && charterBetween(scenario, army.provinceId, destination);
+  if (charter) return charterFare(charter, army);
   const def = scenario.provinces.find((p) => p.id === army.provinceId);
   if (!def?.adjacent.includes(destination)) return null;
   const borders = def.original?.borders as
@@ -167,7 +171,9 @@ export function movementCost(
   const index = target?.original?.index as number | undefined;
   const code = state.roads?.some((r) => r.from === def.id && r.to === destination)
     ? 8
-    : borders?.find((b) => b.provinceIndex === index)?.movementCode;
+    : borders
+      ? borders.find((b) => b.provinceIndex === index)?.movementCode
+      : def.movement?.find(m => m.to === destination)?.code;
   if (code === undefined || terrainCosts[code] === undefined || terrainCosts[code]! >= 100)
     return null;
   return goldBars(
@@ -234,9 +240,7 @@ export function militaryProblem(
           b.id !== a.id &&
           b.provinceId === a.provinceId &&
           b.realmId !== actor &&
-          !['pact', 'alliance', 'vassal'].includes(
-            relation<StoredCampaign['treaties'][number]>(state, actor, b.realmId)?.kind ?? '',
-          ),
+          fieldOpponents15(state, here, actor, b.realmId),
       )
     )
       return 'Troops are engaged with a foreign force.';
@@ -298,6 +302,8 @@ export function organizeMilitaryArmy(
     army.units.push(...other.units);
     if (other.characterIds?.length) army.characterIds = [...(army.characterIds ?? []), ...other.characterIds];
     army.moved ||= other.moved;
+    if (other.charteredTurn !== undefined)
+      army.charteredTurn = Math.max(army.charteredTurn ?? 0, other.charteredTurn);
     army.retreatedTurn = Math.max(army.retreatedTurn ?? 0, other.retreatedTurn ?? 0);
     state.armies = state.armies.filter((a) => a.id !== other.id);
   }

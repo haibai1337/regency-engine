@@ -1,0 +1,85 @@
+.br15-game.sierra15 .br15-inspector.sierra-realm-action {
+  width: min(600px, calc((100dvh - 148px) * 356 / 372), calc(100vw - 30px));
+  bottom: auto;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.sierra15 .br15-inspector.sierra-realm-action > header {
+  display: none;
+}
+.sierra-realm-action > .br15-panel-body {
+  padding: 0;
+  overflow: visible;
+}
+.sierra-realm-action > .br15-panel-body > [role='alert'] {
+  display: none;
+}
+.realm-magic-frame {
+  position: relative;
+  aspect-ratio: 356 / 372;
+  background: center / 100% 100% no-repeat;
+  color: #24190e;
+}
+.realm-magic-frame > .status-text {
+  position: absolute;
+  pointer-events: none;
+}
+.realm-magic-content {
+  position: absolute;
+  left: calc(24 / 356 * 100%);
+  top: calc(41 / 372 * 100%);
+  width: calc(305 / 356 * 100%);
+  height: calc(290 / 372 * 100%);
+  overflow: auto;
+  padding-right: 8px;
+  box-sizing: border-box;
+  font:
+    16px/1.3 Georgia,
+    serif;
+}
+.realm-magic-title {
+  position: absolute;
+  top: 6.4%;
+  width: 100%;
+  text-align: center;
+}
+.realm-magic-content fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.realm-magic-content fieldset > legend {
+  display: none;
+}
+.realm-magic-content label {
+  margin: 6px 0;
+}
+.realm-magic-content p {
+  margin: 7px 0;
+}
+.realm-magic-content .realm-inline-review {
+  display: none;
+}
+.br15-game .realm-magic-frame .realm-magic-button {
+  position: absolute;
+  top: calc(340 / 372 * 100%);
+  width: calc(100 / 356 * 100%);
+  height: calc(28 / 372 * 100%);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-size: 100% 100%;
+  box-shadow: none;
+  transform: none;
+}
+.realm-magic-button .status-text {
+  position: absolute;
+  pointer-events: none;
+}
+.realm-magic-frame button:focus-visible {
+  outline: 2px solid #73421e;
+}

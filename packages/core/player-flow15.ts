@@ -9,7 +9,7 @@ import {
   validateCharacterOverlays35,
   type CharacterOverlays35,
 } from './character-sheets';
-import { initializeRegency15, validateRegencyState15, applyRegency15 } from './regency15';
+import { initializeRegency15, validateRegencyState15, applyRegency15, regencyResources15 } from './regency15';
 import {
   applyCourtAction15,
   checkpointCampaign15,
@@ -31,6 +31,17 @@ import { campaignOutcomeBoundary15, campaignOutcomeDecision15 } from './campaign
 import { changedToolkit } from './dm-toolkit';
 import { toolkitState, realmControlMode } from './dm-toolkit-state';
 import { courtEventCount15, validateCampaignShape15 } from './journal-sharing15';
+
+/** Opt in through the standing policy only with two full prices and a campaign
+ * reserve. Maintenance rechecks qualification and actual funds after payroll. */
+export function npcGrowthPolicy15(s: State, realmId: string) {
+  const resources = s.regency15?.state;
+  const ruler = resources?.rulers.find(r => r.realmId === realmId);
+  const score = resources?.bloodlines.find(b => b.characterId === ruler?.characterId)?.currentScore;
+  if (!score || s.courtActions15?.state.maintenance?.boundaries.at(-1)?.defaults.some(d => d.realmId === realmId))
+    return false;
+  return regencyResources15(s, realmId).availableForNewObligations >= 2n * (score + 1n) + 10n;
+}
 
 export function maintenanceChoiceRealm15(s: State, sc: Scenario): string | null {
   const m = maintenanceBoundary15(s);
@@ -104,6 +115,7 @@ export const playerCommand15Codec = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('ContinueEmpire15') }),
   z.strictObject({ type: z.literal('SetCampaignOptions'), eventOptions: campaignEventOptionsSchema.optional(), difficulty: campaignDifficultySchema.optional(),
+    expireIdleWars: z.boolean().optional(),
   }),
   z.strictObject({ type: z.literal('AcknowledgeCampaignScene'), stage: z.number().int().min(1).max(3),
   }),
@@ -256,7 +268,8 @@ function executePlayerCommandBody15(
           realmId,
           mode: playerControls(state, sc, realmId) ? policy.mode : 'basic',
           payroll: playerControls(state, sc, realmId) ? policy.payroll : 'gold-first',
-          growth: playerControls(state, sc, realmId) && policy.growth,
+          growth: playerControls(state, sc, realmId) ? policy.growth :
+            !!sc.originalStrategicAI && npcGrowthPolicy15(state, realmId),
           reference: playerControls(state, sc, realmId)
             ? 'player-standing-policy'
             : 'npc-maintenance-policy',
@@ -276,11 +289,14 @@ function executePlayerCommandBody15(
     if (!s.courtActions15)
       return {
         ...s,
+        ...(cmd.expireIdleWars !== undefined && s.ruleset === 'ENHANCED'
+          ? { expireIdleWarsFrom: cmd.expireIdleWars ? s.turn : undefined } : {}),
         eventOptions: { ...(cmd.eventOptions ?? s.eventOptions) },
         difficulty: cmd.difficulty ?? s.difficulty,
       };
     return finishEventPresentation(
-      step(s, { kind: 'campaign-options', options: cmd.eventOptions, difficulty: cmd.difficulty }),
+      step(s, { kind: 'campaign-options', options: cmd.eventOptions, difficulty: cmd.difficulty,
+        expireIdleWars: cmd.expireIdleWars }),
     );
   }
   if (cmd.type === 'AcknowledgeCampaignScene') {

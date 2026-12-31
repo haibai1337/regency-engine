@@ -16,8 +16,8 @@ export const sourceOpenSea = [
   { x: 1760, y: 1480, width: 160, height: 754 },
   { x: 650, y: 2110, width: 1270, height: 124 },
 ] as const;
-// The retail right-edge vignette beside Mhowe is sea, not a vertical shore.
-// Unlike deep-water certainty areas, retain its actual coast-distance shading.
+// Initial edge flood for the original terrain analysis. The Harrowmarsh
+// tongue is recovered below after placement, outside native provinces.
 export const sourceSeaFrame = [
   { x: 1904, y: 1288, width: 16, height: 192 },
   // Independently reviewed open water in the native LGMAP edge vignette.
@@ -53,7 +53,114 @@ export function completeSourceOcean(
   }
   return seeds;
 }
-/** Reviewed against the native LGMAP artwork, never the unavailable fan map.
+// The heavy dither at LGMAP's edges breaks even connected-colour tracing.
+// These small, reviewed silhouettes follow its ink, including the thin outlet
+// of the Ruide headwater. V1.13 corroborates the features, not these vertices.
+const interruptedWater: [number, number][][] = [
+  // Inlet at Leivika, on the north side of Tael Firth.
+  [
+    [49, 0],
+    [139, 0],
+    [133, 12],
+    [117, 22],
+    [101, 30],
+    [104, 46],
+    [110, 56],
+    [126, 61],
+    [140, 52],
+    [151, 60],
+    [154, 73],
+    [181, 88],
+    [150, 95],
+    [0, 93],
+    [0, 63],
+    [19, 67],
+    [50, 76],
+    [63, 62],
+    [60, 43],
+    [54, 25],
+    [46, 18],
+  ],
+  // Lake immediately north of Mettle and its connection to the Ruide.
+  [
+    [1574, 22],
+    [1583, 19],
+    [1594, 26],
+    [1605, 32],
+    [1634, 33],
+    [1645, 30],
+    [1661, 8],
+    [1669, 10],
+    [1681, 34],
+    [1700, 45],
+    [1711, 38],
+    [1722, 42],
+    [1744, 62],
+    [1744, 75],
+    [1731, 88],
+    [1711, 97],
+    [1689, 104],
+    [1669, 125],
+    [1662, 120],
+    [1671, 104],
+    [1685, 88],
+    [1707, 77],
+    [1708, 72],
+    [1683, 68],
+    [1662, 40],
+    [1645, 37],
+    [1628, 41],
+    [1600, 38],
+    [1587, 26],
+  ],
+  // North of the Asarwe mouths. The first tongue of the marsh enters LGMAP.
+  [
+    [1905, 1290],
+    [1920, 1290],
+    [1920, 1311],
+    [1914, 1320],
+    [1904, 1341],
+    [1902, 1359],
+    [1910, 1365],
+    [1920, 1367],
+    [1920, 1385],
+    [1890, 1385],
+    [1895, 1354],
+    [1891, 1331],
+  ],
+];
+
+/** Bounds around misread edge stipple, exclusive right and bottom. These are
+ * inspection windows, not province masks. Keep the approved placement inputs
+ * intact and correct only the final nonprovince shore field. */
+export const sceneryWaterWindows = [
+  { bounds: [455, 0, 571, 53] },
+  { bounds: [1115, 0, 1195, 35] },
+  { bounds: [1715, 0, 1764, 23] },
+  { bounds: [0, 1873, 20, 1910] },
+  { bounds: [0, 0, 182, 96], water: interruptedWater[0] },
+  { bounds: [1574, 8, 1745, 126], water: interruptedWater[1] },
+  { bounds: [1890, 1290, 1920, 1385], water: interruptedWater[2], marsh: true },
+  // Dauren Arm, Aerele and southern frame. Stipple hidden by the old inset still
+  // cast rectangular shallows. Recalculate depth without changing the shore.
+  { bounds: [1894, 450, 1920, 635], depthOnly: true },
+  { bounds: [0, 1664, 20, 1698], depthOnly: true },
+  { bounds: [470, 2206, 545, 2234], depthOnly: true },
+  { bounds: [628, 2090, 683, 2136], depthOnly: true },
+] as const;
+export function sceneryWaterOverride(x: number, y: number) {
+  for (const window of sceneryWaterWindows) {
+    const [l, t, r, b] = window.bounds;
+    if (x < l || x >= r || y < t || y >= b) continue;
+    if ('depthOnly' in window) continue;
+    if (!('water' in window)) return false;
+    if (window.water && insideRing(x, y, window.water)) return true;
+    if ('marsh' in window && x >= 1898 && y >= 1311 && y < 1370) return false;
+  }
+  return undefined;
+}
+
+/** Reviewed against the native LGMAP artwork.
  * These are evidence search areas, not terrain silhouettes or political units.
  * Local canopy/shadow/rock evidence and the original water mask still decide
  * whether a feature exists. Native province profiles take precedence. */

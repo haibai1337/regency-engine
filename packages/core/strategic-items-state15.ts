@@ -9,6 +9,7 @@ export const strategicItem15Codec = z.strictObject({
   sourceIndex: count,
   ownerId: id,
   worn: z.boolean().nullable(),
+  quick: count.min(1).max(6).optional(),
   charges: count.nullable(),
   consumed: z.boolean(),
 });
@@ -17,6 +18,7 @@ export const strategicItems15Codec = z.strictObject({
   editorBackups:z.array(z.strictObject({characterId:id,instances:z.array(strategicItem15Codec)})).optional(),
   version: z.literal(1),
   instances: z.array(strategicItem15Codec),
+  packs:z.array(id).optional(),
   learnedSpells: z.array(
     z.strictObject({ characterId: id, spellId: id, originalItemId: count, instanceId: id }),
   ),
@@ -49,6 +51,8 @@ export const strategicItemRequest15Codec = z.strictObject({
     z.strictObject({ kind: z.literal('transfer'), recipientId: id }),
     z.strictObject({ kind: z.literal('wear'), worn: z.boolean() }),
     z.strictObject({ kind: z.literal('use') }),
+    z.strictObject({kind:z.literal('quick'),slot:count.max(6)}),
+    z.strictObject({kind:z.literal('drop')}),
   ]),
 });
 export type StrategicItem15 = z.output<typeof strategicItem15Codec>;

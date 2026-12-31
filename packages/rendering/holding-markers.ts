@@ -38,9 +38,10 @@ export function holdingMarkers(
   p: Province,
   preferred: Point[],
   displayRings: Point[][],
+  reserved: HoldingMarker[] = [],
 ): HoldingMarker[] {
   if (!preferred.length) return [];
-  const key = preferred.join(';');
+  const key = preferred.join(';') + '|' + reserved.map(m => [m.x, m.y, m.extent].join(',')).join(';');
   const saved = cache.get(p);
   if (saved?.key === key) return saved.markers;
 
@@ -76,7 +77,12 @@ export function holdingMarkers(
         // Prefer the recovered point, leaving the central garrison and counter legible.
         const central =
           Math.abs(x - p.center[0]) < radius + 9 && Math.abs(y - p.center[1] - 4) < radius + 21;
-        const score = (x - px) ** 2 + (y - py) ** 2 + (central ? 625 : 0);
+        let score = (x - px) ** 2 + (y - py) ** 2 + (central ? 625 : 0);
+        // Prefer clearance from existing buildings, but never push a site off a small island.
+        for (const other of reserved) {
+          const gap = Math.max(Math.abs(x - other.x), Math.abs(y - other.y));
+          score += 16 * Math.max(0, radius + other.extent / 2 - gap) ** 2;
+        }
         if (
           score >= cost ||
           markers.some(

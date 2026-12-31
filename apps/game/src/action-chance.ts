@@ -5,11 +5,15 @@ import { createContext, useContext } from 'react';
 export const PercentageOdds = createContext(false);
 export const usePercentageOdds = () => useContext(PercentageOdds);
 
-export function actionChance(threshold: bigint | number | string, percent: boolean) {
+export function actionPercent(threshold: bigint | number | string) {
   const raw = BigInt(threshold);
-  const target = raw < 1n ? 1n : raw;
-  if (percent) return (target > 20n ? 0 : Number(21n - target) * 5) + '%';
-  return 'd20 ≥ ' + target;
+  return raw < 1n ? 100 : raw > 20n ? 0 : Number(21n - raw) * 5;
+}
+
+export function actionChance(threshold: bigint | number | string, percent: boolean) {
+  if (percent) return actionPercent(threshold) + '%';
+  const raw = BigInt(threshold);
+  return 'd20 ≥ ' + (raw < 1n ? 1n : raw);
 }
 
 export function checkResult(check: {roll: number; threshold: string}, percent: boolean) {

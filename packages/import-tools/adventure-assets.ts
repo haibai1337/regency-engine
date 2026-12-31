@@ -4,7 +4,8 @@ import { resolve, dirname } from 'node:path';
 import { OriginalDisc } from './disc.ts';
 import { decodeResourceDirectory, unpackResource } from './resources.ts';
 import { decodeBattlefieldWad, sectorRings, type BattlefieldResource } from './battlefield.ts';
-import { decodePalaceScene, palaceGeometry, PALACE_SOURCES, PALACE_ACTORS, decodeAdventureScene, decodeMalentorScene, checkCaveScene, CAVE_WAD_SHA, CAVE_SCN_SHA, type AdventurePack } from './adventure.ts';
+import { levels, needsBspRings, expeditionList, expeditions, isExpedition, type Expedition } from '../core/adventure-expeditions.ts';
+import { decodeExpeditionScene, decodePalaceScene, palaceGeometry, PALACE_SOURCES, PALACE_ACTORS, decodeAdventureScene, decodeMalentorScene, checkCaveScene, CAVE_WAD_SHA, CAVE_SCN_SHA, type AdventurePack } from './adventure.ts';
 import { decodeSceneBsp, sceneCells } from './scene-space.ts';
 import { decodeStrings } from './strings.ts';
 import { originalArtNames } from './art-identities.ts';
@@ -15,13 +16,25 @@ import { validateDiscoveryProof } from '../core/adventure-discovery.ts';
 import { decodeAdventureDiscoveryProof } from './adventure-discovery.ts';
 const hash = (b: Uint8Array | string) => createHash('sha256').update(b).digest('hex');
 /** Narrow stage of the existing importer: original bytes only, reusing complete outputs. */
-export function prepareAdventureAssets(root: string, existingDisc?: OriginalDisc) {
+export function prepareAdventureAssets(
+  root: string,
+  existingDisc?: OriginalDisc,
+  onScene?: (current: number, total: number, title: string) => void,
+) {
   const directory = resolve(root, 'reference/assets/adventure'),
     index = resolve(directory, 'manifest.json');
   const catalogBytes = readFileSync(resolve(root, 'reference/assets/manifest.json'));
-  prepareExpedition(root, catalogBytes, 'DOOM_MW', existingDisc);
-  prepareExpedition(root, catalogBytes, 'NOWEL_KW', existingDisc);
-  const fingerprint = hash('TUTOR-entrance-encounter-1:' + hash(catalogBytes));
+  const catalogHash = hash(catalogBytes);
+  const scenes = ['DOOM_MW', 'NOWEL_KW', ...expeditionList.map(site => site.pack)] as const;
+  const total = scenes.length + 1; // The Ruidewash tutorial is prepared last.
+  for (const [index, scene] of scenes.entries()) {
+    const title = isExpedition(scene) ? expeditions[scene].title :
+      scene === 'DOOM_MW' ? 'Malentor’s Tower' : 'Rose Palace';
+    onScene?.(index + 1, total, title);
+    prepareExpedition(root, catalogBytes, catalogHash, scene, existingDisc);
+  }
+  onScene?.(total, total, 'Ruidewash');
+  const fingerprint = hash('TUTOR-entrance-encounter-1:' + catalogHash);
   // Metadata only: reuse every recovered media output and the selected-scene fingerprint.
   const existing = existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) as AdventurePack : undefined;
   let discovery: AdventurePack['discovery'];
@@ -183,8 +196,8 @@ export function prepareAdventureAssets(root: string, existingDisc?: OriginalDisc
     });
     if (records.length > 120) throw Error('Adventure selection exceeds bounded budget');
     for (const source of new Set(records.map((r) => r.source))) {
-      const archive = disc.file(source);
-      if (hash(archive) !== catalog.containers.find((c) => c.name === source)?.sha256)
+      const archive = disc.file(source), sourceSha256 = hash(archive);
+      if (sourceSha256 !== catalog.containers.find((c) => c.name === source)?.sha256)
         throw Error('Original archive changed ' + source);
       const members = decodeResourceDirectory(archive);
       for (const r of records.filter((r) => r.source === source)) {
@@ -195,7 +208,7 @@ export function prepareAdventureAssets(root: string, existingDisc?: OriginalDisc
           {
             id: r.id,
             source,
-            sourceSha256: hash(archive),
+            sourceSha256,
             offset: r.offset,
             packedSize: r.packedSize,
             bytes: bytes.length,
@@ -268,18 +281,27 @@ function preparePlayerVisual(root: string, pack: AdventurePack, existingDisc?: O
 }
 
 /** Saved normal expeditions share archive verification and retain separate source selections. */
-function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOOM_MW' | 'NOWEL_KW', existingDisc?: OriginalDisc) {
+function prepareExpedition(
+  root: string,
+  catalogBytes: Buffer,
+  catalogHash: string,
+  sceneId: 'DOOM_MW' | 'NOWEL_KW' | Expedition,
+  existingDisc?: OriginalDisc,
+) {
+  const site = isExpedition(sceneId) ? expeditions[sceneId] : undefined;
   const palace = sceneId === 'NOWEL_KW';
-  const directory = resolve(root, 'reference/assets/adventure'), index = resolve(directory, palace ? 'rose-palace.json' : 'malentor.json');
-  const fingerprint = hash((palace ? 'NOWEL_KW-1:' : 'DOOM_MW-DOOM2MW-3:') + hash(catalogBytes));
+  const directory = resolve(root, 'reference/assets/adventure'), index = resolve(directory, site ? site.slug + '.json' : palace ? 'rose-palace.json' : 'malentor.json');
+  const fingerprint = hash((site ? site.pack+'-1:' : palace ? 'NOWEL_KW-1:' : 'DOOM_MW-DOOM2MW-3:') + catalogHash);
   if (existsSync(index)) {
     const old = JSON.parse(readFileSync(index, 'utf8')) as AdventurePack;
-    if (old.fingerprint === fingerprint && Object.values(old.resources).every(r =>
+    if (old.fingerprint === fingerprint &&
+      (sceneId !== 'BARRO_MW' || old.scenery[440]==='THINGPCX/GARGL1.PCX') &&
+      Object.values(old.resources).every(r =>
       existsSync(resolve(directory, r.file)) && hash(readFileSync(resolve(directory, r.file))) === r.sha256)) return;
   }
-  const pack: AdventurePack = { version: 1, sceneId, slice: palace ? 'NOWEL_KW-v1' : 'DOOM_MW-entrance-v1', fingerprint,
+  const pack: AdventurePack = { version: 1, sceneId, slice: site ? site.pack+'-v1' as AdventurePack['slice'] : palace ? 'NOWEL_KW-v1' : 'DOOM_MW-entrance-v1', fingerprint,
     resources: {}, scenery: {}, animations: {}, dialogs: [], unsupported: [] };
-  const catalog = JSON.parse(Buffer.from(catalogBytes).toString()) as {
+  const catalog = JSON.parse(catalogBytes.toString()) as {
     containers: { name: string; sha256: string }[];
     records: (BattlefieldResource & { packedSize: number })[];
   };
@@ -300,14 +322,24 @@ function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOO
         bytes: b.length, sha256: hash(b) }, b);
       return b;
     };
-    const bytes = loose('WADS/' + sceneId + '.WAD'), wad = decodeBattlefieldWad(bytes),
-      scene = (palace ? decodePalaceScene : decodeMalentorScene)(loose('SCENES/' + sceneId + '.SCN'));
+    const bytes = loose('WADS/' + sceneId + '.WAD'), wad = decodeBattlefieldWad(bytes,sceneId),
+      sceneBytes = loose('SCENES/' + sceneId + '.SCN'),
+      scene = site ? decodeExpeditionScene(sceneBytes, site.pack) : (palace ? decodePalaceScene : decodeMalentorScene)(sceneBytes);
     sceneCells(wad, decodeSceneBsp(wad, bytes));
     loose('GRAPHICS/NOVA_D.COL'); loose('GRAPHICS/NOVA_D.SHD');
     const maps = [palace ? palaceGeometry(wad) : wad];
-    if (palace) {
-      loose('TEXT/NOWEL_KW.ADV');
-      loose('TEXT/NOWEL_KW.TXT');
+    const level=levels[sceneId];
+    if (level && site) {
+      const second=level.second;
+      const raw=loose('WADS/'+second+'.WAD'), other=decodeBattlefieldWad(raw);
+      const details=decodeExpeditionScene(loose('SCENES/'+second+'.SCN'),site.pack,true);
+      if(details.panorama.join()!==scene.panorama.join()) throw Error('Different second panorama.');
+      sceneCells(other,decodeSceneBsp(other,raw));
+      maps.push(other);
+    }
+    if (site || palace) {
+      loose('TEXT/'+sceneId+'.ADV');
+      loose('TEXT/'+sceneId+'.TXT');
     } else {
       const caveBytes = loose('WADS/DOOM2MW.WAD'), scn = loose('SCENES/DOOM2MW.SCN');
       if (hash(caveBytes) !== CAVE_WAD_SHA || hash(scn) !== CAVE_SCN_SHA) throw Error('Changed Malentor cave sources.');
@@ -319,25 +351,28 @@ function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOO
     const selected = new Set<string>();
     const texture = (name: string) => { if (name && name !== '-' && !name.includes('SKY')) selected.add(`TEXTURES/${name}.PCX`); };
     for (const map of maps) {
-      for (const sector of map.sectors) sectorRings(map, sector.id, true);
+      for (const sector of map.sectors) if (!needsBspRings(sceneId,sector.id + (map!==wad && level ? level.sector : 0))) sectorRings(map, sector.id, true);
       map.textures.forEach(texture);
     }
     for (const name of [...scene.panorama, 'BACK05X', 'BACK05Z']) texture(name.toUpperCase());
-    const actors = palace ? PALACE_ACTORS : [15, 121, 130, 133, 138, 141];
-    const animated = palace ? [158, 173, 209] : [227, 154, 405, 272, 197, 210, 271, 273];
-    for (const type of [...animated, ...actors]) {
-      const enemy = actors.includes(type);
+    const actors: readonly number[] = site ? site.actors : palace ? PALACE_ACTORS : [15, 121, 130, 133, 138, 141];
+    const captive=site && [569,572].includes(site.quest.type) ? site.quest.type : undefined;
+    const animated = site ? site.animated : palace ? [158, 173, 209] : [227, 154, 405, 272, 197, 210, 271, 273];
+    for (const type of [...animated, ...actors, ...(captive ? [captive] : [])]) {
+      const enemy = actors.includes(type) || type===captive;
       const stem = (enemy ? 'HIGHRES/' : 'MEDFTRES/') + originalArtNames[type]!.toUpperCase();
       pack.animations[type] = { '0': stem + 'S0.FLC' };
       selected.add(stem + 'S0.FLC');
       if (enemy) {
         const stats = decodeAdventureAvatar(loose('SCENES/ID' + type + '.AVA'));
-        if (stats.type !== type) throw Error('Changed expedition opponent.');
-        if (palace) {
+        // The hash-pinned ID566.AVA in Braeme has base type 136 (spectre).
+        if (stats.type !== type && stats.type !== ({566:136,567:136,568:96,569:101,570:17,571:120,572:90} as Record<number,number>)[type]) throw Error('Changed expedition opponent.');
+        if (site || palace) {
           for (const v of ['0','3','5','7','9']) {
             pack.animations[type]![v] = stem + 'S' + v + '.FLC';
-            for (const action of ['S','W','A','F','D']) selected.add(stem + action + v + '.FLC');
+            for (const action of type===captive?['S']:type===141?['S','W']:['S',type===15?'M':'W','A','F','D']) selected.add(stem + action + v + '.FLC');
           }
+          if(type===141 || type===captive)continue;
           for (const action of ['X','Z']) selected.add(stem + action + '0.FLC');
           continue;
         }
@@ -346,6 +381,8 @@ function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOO
           selected.add(stem + action + '0.FLC');
       }
     }
+    if (site && Object.entries(site.sources).some(([id, sha]) => pack.resources[id]?.sha256 !== sha))
+      throw Error('Unqualified expedition sources '+sceneId);
     if (palace && Object.entries(PALACE_SOURCES).some(([id, sha]) => pack.resources[id]?.sha256 !== sha))
       throw Error('Unqualified Rose Palace sources.');
     for (const type of new Set(maps.flatMap(map => map.things.map(t => t.type)))) {
@@ -354,7 +391,7 @@ function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOO
       pack.scenery[type] = id;
       selected.add(id);
     }
-    if (selected.size > 250) throw Error('Expedition resource budget exceeded');
+    if (selected.size > (level ? 448 : site ? 320 : 250)) throw Error('Expedition resource budget exceeded');
     const records = [...selected].map(id => {
       const r = catalog.records.find(r => r.id === id);
       if (!r) throw Error('Uncatalogued expedition material ' + id);
@@ -373,7 +410,7 @@ function prepareExpedition(root: string, catalogBytes: Uint8Array, sceneId: 'DOO
           resourceFlags: member.flags, file: 'raw/' + r.id }, b);
       }
     }
-    pack.unsupported = palace ? [...scene.unsupported,
+    pack.unsupported = site || palace ? [...scene.unsupported,
       'HD combat uses original actor profiles and art with local pursuit, attack timing and no permanent treasure.'] : [...scene.unsupported,
       'Malentor entrance inspection only: normal catalogue site 13, not a discovered or authorized campaign expedition. No party, combat, rewards or campaign effects.',
       'Inspection ends at the earlier stair and hall limits. Campaign expeditions follow the Hammer route.',

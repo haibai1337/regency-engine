@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { contestDestroysHolding15 } from '../../../packages/core';
 import type { Birthright15Campaign as State, Scenario, DevelopmentOrder15, DevelopmentQuote15 } from '../../../packages/core';
 import { SierraChoiceList15 } from './SierraChoiceList15';
 import { provinceName15, realmName15, assetName15, orderName15 } from './sierra-navigation15';
@@ -7,9 +8,27 @@ import type { contestChoices15, DevelopmentInput15 } from './sierra-development1
 const types = ['law', 'guild', 'temple', 'source'] as const;
 
 /** Saved quote targets identify the action being answered, independently of map selection. */
-export function DevelopmentOrderSummary15({ scenario, order, quote, currentTargetIndex }: {
-  scenario: Scenario; order: DevelopmentOrder15; quote: DevelopmentQuote15; currentTargetIndex?: number;
+export function DevelopmentOrderSummary15({ state, scenario, order, quote, currentTargetIndex }: {
+  state: State; scenario: Scenario; order: DevelopmentOrder15; quote: DevelopmentQuote15; currentTargetIndex?: number;
 }) {
+  const target = quote.targets[currentTargetIndex ?? 0];
+  if ((order.kind === 'contest' || order.kind === 'restore-holding') && target && quote.political) {
+    const holding = state.holdings.find(h => h.id === order.targetHoldingId);
+    const attacker = order.kind === 'contest' ? state.holdings.find(h => h.id === order.attackingHoldingId) : undefined;
+    const name = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
+    return <section aria-label="Pending action details">
+      <h4>Target · {provinceName15(scenario, target.provinceId)} · {holding && realmName15(scenario, holding.realmId)}
+        {' · '}{name(target.holdingType ?? 'holding')} {target.level}</h4>
+        {order.kind === 'contest' ? <p>
+          {attacker && <>{realmName15(scenario, attacker.realmId)} attacks with {name(attacker.type)} {target.intrinsicBonus}.</>}
+        {' '}Success {contestDestroysHolding15(state, scenario, quote.political) ? 'destroys' : 'suppresses'} the holding.
+      </p> : <p>Success restores the holding.</p>}
+    </section>;
+  }
+  if (order.kind === 'seizure' && quote.political) return <section aria-label="Pending action details">
+    <h4>Seizure in {provinceName15(scenario, quote.political.provinceId)}</h4>
+    <p>Affected domains · {[...new Set(quote.political.victims.map(v => realmName15(scenario, v.realmId)))].join(', ')}</p>
+  </section>;
   if (!['create-holding', 'rule-holding', 'realm-rule', 'rule-province'].includes(order.kind)) return null;
   return <section aria-label="Pending action details">
     <h4>{realmName15(scenario, quote.realmId)} · {orderName15(order.kind)}</h4>

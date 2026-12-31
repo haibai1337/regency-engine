@@ -1,2 +1,2 @@
-declare const data: { policy: string; exteriorCoasts: Array<{ id: string; ring: Array<Array<number>> }>; woods: Array<Array<Array<number>>>; ranges: Array<Array<Array<number>>>; marshes: Array<Array<Array<number>>> };
+declare const data: { policy: string; exteriorCoasts: Array<{ id: string; ring: Array<Array<number>> }>; lakes: Array<{ id: string; ring: Array<Array<number>> }>; rivers: Array<{ id: string; radius: number; line: Array<Array<number>> }>; woods: Array<Array<Array<number>>>; ranges: Array<Array<Array<number>>>; hills: Array<Array<Array<number>>>; marshes: Array<Array<Array<number>>> };
 export = data;

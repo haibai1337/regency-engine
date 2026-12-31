@@ -34,6 +34,8 @@ export const characterProgress15Codec = z.strictObject({
       amount: n.positive(),
     }),
   ),
+  purses: z.array(z.strictObject({characterId:id, gp:n, collected:n})).optional(),
+  training: z.array(z.strictObject({characterId:id, level:n, classId:id})).optional(),
   pending: z.array(
     z.strictObject({
       characterId: id,

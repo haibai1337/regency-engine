@@ -235,3 +235,37 @@
   }
 }
 
+
+.adv-minimap, .adv-fullmap {
+  border: 2px ridge #d4ae69;
+  background: #171a13ed;
+  color: #f7e7bd;
+  box-shadow: 0 3px 14px #000b, inset 0 0 26px #0007;
+}
+.adv-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: min(26%, 226px);
+  height: min(33%, 176px);
+  pointer-events: none;
+}
+.bf-scene:has(.adv-minimap) .bf-scene-caption { max-width: calc(74% - 44px); }
+.adv-map-surface { display: block; width: 100%; height: 100%; }
+.adv-fullmap[open] {
+  margin: auto;
+  padding: 14px 20px;
+  width: min(90vw, 1280px);
+  height: 89vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  font: 16px Georgia, serif;
+  background: #272519;
+}
+.adv-fullmap::backdrop { background: #080904bf; }
+.adv-fullmap header,.adv-fullmap footer { display:flex; align-items:center; gap:12px; }
+.adv-fullmap strong { font-size: 24px; color: #f5ce80; }
+.adv-fullmap strong,.adv-fullmap footer span { margin-right:auto; }
+.adv-fullmap canvas { background: radial-gradient(ellipse, #272919, #0d100c); border: 1px solid #796038; }
+.adv-fullmap button { min-width: 40px; font-size: 16px; }

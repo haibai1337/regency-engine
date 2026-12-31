@@ -12,7 +12,7 @@ export interface OriginalSpellMapping {
 }
 
 export const PREPARATION_UNAVAILABLE =
-  'Spell preparation and adventure casting are unavailable. Prepared quantities and remaining uses are unknown.';
+  'This panel shows the original spell catalogue. Use the character’s personal Spellbook to prepare supported Adventure spells.';
 
 /** Verified Sierra formatting directives used by recovered text; do not expose control codes. */
 export function sierraPlainText(value: string) {

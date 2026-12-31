@@ -180,7 +180,7 @@
   grid-column: 2;
   gap: 10px;
   align-items: center;
-  padding: 4px 118px 4px 9px;
+  padding: 4px 9px;
   background:
     linear-gradient(#3919024d, #28120759),
     var(--hd-leather) 25% 60%/320px;
@@ -258,14 +258,14 @@
   border: 2px ridge #ecc783;
   box-shadow: inset 0 0 7px #310e37;
 }
-.app:has(.legacy-game) .autoplay-idle {
-  left: auto;
-  right: 6px;
-  bottom: 5px;
-  padding: 2px;
-}
-.app:has(.legacy-game) .autoplay-idle:has(button:nth-child(2)) {
+.legacy-tools .autoplay-continue {
+  position: fixed;
+  right: 9px;
   bottom: 64px;
+  z-index: 7;
+}
+.legacy-tools .autoplay-idle small {
+  bottom: 106px;
 }
 .legacy-game .legacy-attention {
   position: absolute;

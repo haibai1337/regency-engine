@@ -1,6 +1,8 @@
 import { useMapPick15 } from './SierraOrderWorkflow15';
 import { useMemo, useState } from 'react';
+import { actionChance, usePercentageOdds } from './action-chance';
 import {
+  actionThreshold15,
   commerceState15,
   formatGold,
   formatRegency,
@@ -37,6 +39,7 @@ export const TradeRoute15Panel = (props: Props) => <EndpointAction15 {...props} 
 /** Shared linked-list primitive; network and commercial interiors keep their separate identities. */
 function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
   const { state: s, scenario: sc, family } = props;
+  const percent = usePercentageOdds();
   const realm = props.actingRealm ?? playerCommandRealm15(s, sc),
     ruler = rulingRegent(sc, realm, s)!;
   const [actor, setActor] = useState(props.delegatedActor ?? ruler.id);
@@ -153,6 +156,18 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
         ? 'review'
         : 'endpoints';
   const quote = flow.quoted?.value;
+  const leyPreview = useMemo(() => {
+    if (family !== 'ley' || phase !== 'endpoints' || !origin || !destination) return;
+    try {
+      const draft = make();
+      const { quote, reason } = specialActionReview15(s, sc, props.overlays, flow.authorization, draft);
+      const target = quote?.targets[0];
+      if (!quote || !target) return { reason };
+      return { quote, reason, threshold: actionThreshold15(draft, quote, target) };
+    } catch (e) {
+      return { reason: (e as Error).message };
+    }
+  }, [s, sc, props.overlays, family, phase, realm, actor, from, to, bid]);
   const changeFrom = (id: string) => {
     flow.invalidate();
     setFrom(id);
@@ -186,10 +201,12 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
       error={props.errorMessage}
       contentKey={phase}
       resources={
-        <>
-          Available: {formatGold(funds.goldAvailable)} ·{' '}
-          {formatRegency(funds.availableForNewObligations)}
-        </>
+        <div className={family === 'ley' ? 'sierra-price' : undefined}>
+          <span>Available: {formatGold(funds.goldAvailable)} · {formatRegency(funds.availableForNewObligations)}</span>
+          {leyPreview?.quote && (
+            <strong>Cost · {formatGold(leyPreview.quote.gold)} · {formatRegency(leyPreview.quote.rp)}</strong>
+          )}
+        </div>
       }
       buttons={[
         {
@@ -205,6 +222,7 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
             !!flow.result ||
             !origin ||
             !destination ||
+            !!leyPreview?.reason ||
             (flow.quoted ? !quote?.funded : false),
           onClick: flow.quoted ? flow.confirm : () => flow.review(make),
         },
@@ -388,6 +406,17 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
                 />
               </label>
             )}
+            {leyPreview?.threshold !== undefined && (
+              <p role="status" aria-label="Ley line chance">
+                <strong>Chance before responses · {actionChance(leyPreview.threshold, true)}
+                  {!percent && ` · ${actionChance(leyPreview.threshold, false)}`}
+                </strong>
+                {' · '}{leyPreview.threshold > 1n
+                  ? `${leyPreview.threshold - 1n} more RP for 100%`
+                  : 'No more RP needed'}
+              </p>
+            )}
+            {leyPreview?.reason && <p role="alert">{leyPreview.reason}</p>}
           </fieldset>
         )}
         <details className="sierra-network-records">

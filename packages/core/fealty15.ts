@@ -85,13 +85,18 @@ export function incorporationProblem15(
     return 'Resolve the subject’s outstanding resource reservations first.';
   if (s.courtActions15!.state.orders.some((o) => ['reserved', 'committed'].includes(o.status)))
     return 'Finish or cancel every pending order before incorporation.';
-  if (s.courtActions15!.state.maintenance?.boundaries.some((m) => m.stage !== 'closed'))
-    return 'Finish frozen Maintenance before transferring title.';
+  const boundaries = s.courtActions15!.state.maintenance?.boundaries ?? [];
+  if (boundaries.some(m => m.stage !== 'closed'))
+    return 'Finish collecting taxes and paying expenses in Maintenance before transferring title.';
+  // With Maintenance first, the immutable collection snapshots still carry this
+  // season's index after settlement. Only a matching closed boundary clears them.
+  const unsettled = (season: number) => season >= s.turn &&
+    !boundaries.some(m => m.season === season && m.stage === 'closed');
   if (
-    s.courtActions15!.state.commerce?.collections.some((c) => c.seasonIndex >= s.turn) ||
-    s.courtActions15!.state.politics?.collections.some((c) => c.season >= s.turn)
+    s.courtActions15!.state.commerce?.collections.some(c => unsettled(c.seasonIndex)) ||
+    s.courtActions15!.state.politics?.collections.some(c => unsettled(c.season))
   )
-    return 'Settle frozen seasonal collections before incorporation.';
+    return 'Seasonal income is still unsettled. Complete Maintenance before incorporating this domain.';
   if (
     s.courtActions15!.state.politics?.claims.some(
       (c) =>
@@ -116,6 +121,12 @@ export function incorporationProblem15(
     return 'A real host location is required for the former ruler.';
   return null;
 }
+function requireInvestiture15(s: State, province: State['provinces'][number], actor: string) {
+  const problem = investitureProblem(s, province, actor);
+  if (problem || province.militaryContested)
+    throw Error(problem ?? 'Military control is contested.');
+}
+
 export function titleQuote15(
   s: State,
   sc: Scenario,
@@ -134,9 +145,7 @@ export function titleQuote15(
   if (!target || (!provinces.length && o.kind === 'investiture'))
     throw Error('Choose a real province.');
   if (o.kind === 'investiture') {
-    const problem = investitureProblem(s, provinces[0]!, a.realmId);
-    if (problem || provinces[0]!.militaryContested)
-      throw Error(problem ?? 'Military control is contested.');
+    requireInvestiture15(s, provinces[0]!, a.realmId);
   } else {
     const problem = incorporationProblem15(
       s,
@@ -213,11 +222,10 @@ export function titleQuote15(
   };
 }
 export function completeInvestiture15(s: State, actor: string, provinceId: string) {
-  transferProvinceTitle(
-    s,
-    actor,
-    s.provinces.find((p) => p.id === provinceId)!,
-  );
+  const province = s.provinces.find((p) => p.id === provinceId);
+  if (!province) throw Error('Choose a real province.');
+  requireInvestiture15(s, province, actor);
+  transferProvinceTitle(s, actor, province);
 }
 
 export function refreshTitlePermissions15(s: State, sc: Scenario, b: CharacterOverlays35) {

@@ -1,3 +1,7 @@
+import { personalPreparation15 } from './personal-magic15';
+import { offensiveItem15,gearAllowed15, itemCapacity15, itemSlot15, itemUse15, nativeItem15, normalizeEquipment15 } from './personal-items15';
+import { passages } from './seaward-world';
+import { playableSites as expeditions } from './adventure-expeditions';
 import type { z } from 'zod';
 import {
   partyMembers,
@@ -7,9 +11,11 @@ import {
 import type { DungeonState } from './adventure-dungeon';
 import {
   jumpSpeed,
+  runningJumpSpeed,
   stepGravity,
   adventureLineClear,
   sectorAt,
+  climbStep,
   tryMove,
   type AdventureWorld,
   type AdventureState,
@@ -24,7 +30,7 @@ type Position = AdventureState['position'];
 type Point = Pick<Position, 'x' | 'y'>;
 type State = AdventureState<unknown> | DungeonState;
 
-type Step = Position & { portal?: boolean };
+type Step = Position & { portal?: boolean; takeoff?: boolean };
 export interface PartyMember {
   sheet: Adventurer;
   position: Position;
@@ -44,7 +50,12 @@ export interface PartyMember {
   until: number;
   items: number[];
   ring?: number;
-  spells: { name: string; level: number; remaining: number; enemy: boolean }[];
+  spells: ReturnType<typeof personalPreparation15>;
+  kills: number[];
+  lethal?: boolean;
+  effects: {name:string;until:number;armor?:number;attack?:number;damage?:number}[];
+  pack: Adventurer['values']['inventory'];
+  gear: {attack:number;damage:number;armor:number;saves:number;resistance:number;weapon?:number};
   fireRing: boolean;
   missiles: number;
   potions: number;
@@ -70,38 +81,35 @@ const roll = (s: State, n: number, d: number) => {
   while (n-- > 0) r += randomInt(s, 1, d);
   return r;
 };
-export const weaponDamage = (s: State, p: Adventurer) => {
-  const { count, sides, bonus } = p.equipment.weaponDamage;
-  return Math.max(1, roll(s, count, sides) + bonus + p.strengthDamage + p.equipmentDamage);
-};
-function spells(p: Adventurer) {
-  const v = p.values;
-  return v.preparedSpells.flatMap((sp) => {
-    const name = sp.id.toLowerCase().replace(/[-_]/g, ' ');
-    const level =
-      v.classes.find((c) => c.classId === sp.classId)?.level ??
-      (sp.classId === 'innate' ? v.innateCasterLevel : 0);
-    if (
-      !level ||
-      ![
-        'magic missile',
-        'cure light wounds',
-        'cure serious wounds',
-        'cure critical wounds',
-        'heal',
-        'resurrection',
-      ].includes(name)
-    )
-      return [];
-    if (
-      ![...v.spellbook, ...v.knownSpells].some(
-        (k) => k.id === sp.id && k.classId === sp.classId && k.level === sp.level,
-      )
-    )
-      return [];
-    return [{ name, level, remaining: sp.count, enemy: name === 'magic missile' }];
-  });
+export function gearStats(h:PartyMember) {
+  h.pack=h.pack.map(item=>({...item}));
+  const values={...h.sheet.values,inventory:h.pack};
+  normalizeEquipment15(values);
+  const items=h.pack.filter(i=>i.slot);
+  const sum=(field:'attackBonus'|'damageBonus'|'armorBonus'|'saveBonus')=>items.reduce((n,i)=>n+i[field],0);
+  const weapon=items.find(i=>i.slot==='weapon')?.originalItemId??undefined;
+  const focused=h.sheet.values.feats.some(f=>f.id==='weaponFocus'&&f.target===(weapon===122||weapon===10?'longsword':weapon===7?'dagger':weapon===116||!weapon&&!h.sheet.values.stowedWeapon&&h.sheet.equipment.nativeWeapon===9?'heavy-mace':''));
+  return {
+    attack:sum('attackBonus')-h.sheet.equipment.modifiers.attack+Number(focused),
+    damage:sum('damageBonus')-h.sheet.equipment.modifiers.damage,
+    armor:h.sheet.values.armorClass===null?sum('armorBonus')-h.sheet.equipment.modifiers.armor:0,
+    saves:sum('saveBonus'),weapon,
+    resistance:Math.max(0,...items.map(i=>i.originalItemId&&i.originalItemId>=78&&i.originalItemId<=80?(i.originalItemId-77)*25:0)),
+  };
 }
+export const wears=(h:PartyMember,id:number)=>h.pack.some(i=>i.originalItemId===id&&!!i.slot);
+export const invulnerable=(h:PartyMember)=>h.effects.some(e=>e.name==='invulnerable');
+export const resistsFire=(h:PartyMember)=>invulnerable(h)||h.fireRing||wears(h,71)||h.effects.some(e=>['resist fire','resist energy'].includes(e.name));
+const effectBonus=(h:PartyMember,key:'attack'|'damage'|'armor')=>Math.max(0,...h.effects.map(e=>e[key]??0));
+export const heroAttack=(h:PartyMember)=>h.sheet.attack+h.gear.attack+effectBonus(h,'attack');
+export const weaponDamage = (s: State, p: Adventurer,h=activeHero(s)) => {
+  const extra=h.gear.damage+effectBonus(h,'damage');
+  if(h.gear.weapon===116)return randomInt(s,6,15);
+  if(h.gear.weapon)return Math.max(1,roll(s,1,h.gear.weapon===7?4:8)+p.strengthDamage+p.equipmentDamage+extra);
+  if(p.values.stowedWeapon)return Math.max(1,roll(s,1,3)+p.strengthDamage+p.equipmentDamage+extra);
+  const { count, sides, bonus } = p.equipment.weaponDamage;
+  return Math.max(1, roll(s, count, sides) + bonus + p.strengthDamage + p.equipmentDamage+extra);
+};
 export function createParty(
   p: z.infer<typeof qualifiedAdventureParticipantSchema>,
   s: State,
@@ -113,7 +121,7 @@ export function createParty(
     const h: PartyMember = {
       sheet,
       position: { ...pos },
-      hp: sheet.currentHP ?? sheet.maximumHP,
+      hp: sheet.maximumHP,
       next: 0,
       defending: inKeep(s),
       crouching: false,
@@ -127,13 +135,16 @@ export function createParty(
       since: 0,
       until: 0,
       items: [],
-      spells: spells(sheet),
+      spells: personalPreparation15(sheet.values),
+      kills:[],effects:[],pack:sheet.values.inventory.filter(i=>i.instanceId||i.slot).map(i=>({...i})),
+      gear:{attack:0,damage:0,armor:0,saves:0,resistance:0},
       fireRing: false,
       missiles: 0,
       potions: 0,
       amuletUses: 0,
       wandUses: 0,
     };
+    h.gear=gearStats(h);
     if (members.length) {
       let placed = false;
       for (const radius of [38, 62, 86]) {
@@ -166,6 +177,7 @@ export function copyParty(t: AdventureParty): AdventureParty {
       position: { ...h.position },
       route: [...h.route],
       items: [...h.items],
+      kills:[...h.kills],effects:[...h.effects],pack:[...h.pack],
       spells: h.spells.map((sp) => ({ ...sp })),
     })),
   };
@@ -179,13 +191,17 @@ function swing(h: PartyMember, tick: number) {
   animate(h, 'A', tick, 13);
 }
 export function hurt(h: PartyMember, damage: number, tick: number) {
+  if(invulnerable(h))return;
+  if(h.hp>0 && damage>=h.hp+10)h.lethal=true;
   h.hp = Math.max(0, h.hp - damage);
   h.message = damage ? '−' + damage + ' HP' : 'Blocked';
   animate(h, h.hp ? 'D' : 'X', tick, h.hp ? 9 : 72001);
 }
 export function heroArmor(h: PartyMember, w: AdventureWorld) {
   const type = h.ring === undefined ? 0 : w.wad.things[h.ring]!.type;
-  return h.sheet.armorClass + (type >= 350 && type <= 353 ? type - 349 : 0);
+  const protection=Math.max(0,...h.pack.map(i=>i.slot&&i.originalItemId&&[30,31,32,73,74,75,76].includes(i.originalItemId)?i.armorBonus:0));
+  return h.sheet.armorClass+h.gear.armor+effectBonus(h,'armor')+Number(h.sheet.values.feats.some(f=>f.id==='dodge'))+
+    (type >= 350 && type <= 353 ? Math.max(0,type-349-protection):0);
 }
 // These fields are the existing movement/combat engine's view of the controlled body.
 // Only semantic commands and the admitted sheets cross the replay boundary.
@@ -218,7 +234,7 @@ export function capture(s: State, w: AdventureWorld) {
     if (!s.team.members.some((m) => m.items.includes(id))) {
       h.items.push(id);
       const type = w.wad.things[id]!.type;
-      const charges = ({ 368: 3, 362: 2, 375: 3, 377: 3, 325: 8 } as Record<number, number>)[type];
+      const charges = itemCapacity15(nativeItem15[type]??0);
       if (charges) s.team.charges[id] = charges;
     }
   if (moved > 0 && s.tick >= h.until)
@@ -244,7 +260,7 @@ export function project(s: State, w: AdventureWorld) {
   } else
     Object.assign(s.tower!, {
       next: h.next,
-      attack: h.sheet.attack,
+      attack: heroAttack(h),
       armor: heroArmor(h, w),
       damage:
         h.sheet.strengthDamage + h.sheet.equipmentDamage + h.sheet.equipment.weaponDamage.bonus,
@@ -271,6 +287,7 @@ function control(s: State, w: AdventureWorld, index: number) {
   scene(s).held = { forward: 0, strafe: 0, turn: 0, pitch: 0, run: false };
   if (inKeep(s)) s.vertical = 0;
   else {
+    if (s.tower!.vertical) s.tower!.vertical = 0;
     s.tower!.crouchHeld = false;
     s.tower!.caveEntryArmed = false;
   }
@@ -330,6 +347,7 @@ function enemies(s: State, w: AdventureWorld): Enemy[] {
 function deal(s: State, h: PartyMember, g: Enemy, amount: number) {
   const a = g.actor;
   a.hp = Math.max(0, a.hp - amount);
+  if(!a.hp)h.kills.push(g.thing);
   if ('actionTick' in a) {
     if (!a.hp) {
       a.action = 'expire';
@@ -340,7 +358,7 @@ function deal(s: State, h: PartyMember, g: Enemy, amount: number) {
     a.since = s.tick;
   }
   h.message = amount ? (a.hp ? 'Hit ' + amount : 'Defeated') : 'Miss';
-  s.feedback = h.sheet.name + ' · ' + h.message;
+  s.feedback = h.sheet.name + ' · ' + (h.message === 'Defeated' ? 'Enemy defeated' : h.message);
 }
 export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string | undefined {
   const team = s.team;
@@ -393,12 +411,37 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
     s.feedback = 'Order · ' + o.mode + ' (' + c.slots.length + ')';
     return;
   }
+  if(c.kind==='pack'){
+    const item=h.pack[c.copy], id=item?.originalItemId;
+    if(!item?.instanceId||!id)return 'Unknown campaign copy.';
+    if(c.operation==='wear'){
+      const slot=itemSlot15(id);
+      if(!slot||!gearAllowed15(id,h.sheet.values.classes.map(c=>c.classId),h.sheet.values.race))return 'Cannot equip this item.';
+      if([104,105,117].includes(id))return 'Manage this ring at Court before departure.';
+      if(!item.slot&&h.pack.filter(x=>x.slot===slot).length+Number(slot==='ring'&&(h.ring!==undefined||h.fireRing))>=(slot==='ring'?2:1))return 'Remove another item first.';
+      h.pack=h.pack.map((i,j)=>({...i,...(j===c.copy?{slot:item.slot?null:slot}:{})}));
+      h.gear=gearStats(h);
+    }else{
+      if(item.slot)return 'Remove equipment first.';
+      if(c.operation==='give'){
+        const m=c.slot===undefined?undefined:team.members[c.slot];
+        if(!m?.hp||h===m)return 'Choose a different living companion.';
+        const given={...item};
+        delete given.quick;
+        m.pack.push(given);
+      }
+      h.pack.splice(c.copy,1);
+    }
+    project(s,w);
+    return;
+  }
   if (c.kind === 'give' || c.kind === 'equip') {
     if (!h.items.includes(c.thing) || (!inKeep(s) && s.tower!.healing?.used.includes(c.thing)))
       return 'Item is not available.';
     const type = w.wad.things[c.thing]!.type;
     if (c.kind === 'equip') {
       if (type < 350 || type > 353) return 'Cannot equip this object.';
+      if(h.ring===undefined&&h.pack.filter(i=>i.slot==='ring').length>=2)return 'Two rings already worn.';
       h.ring = h.ring === c.thing ? undefined : c.thing;
       s.feedback = h.ring === undefined ? 'Ring removed.' : 'Protection ring equipped.';
     } else {
@@ -432,48 +475,81 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
     return;
   }
   if (h.next > s.tick) return 'Wait for recovery.';
-  const sp = c.kind === 'cast' ? h.spells[c.spell] : undefined;
-  const type =
-    c.kind === 'activate' && h.items.includes(c.thing) && team.charges[c.thing]
-      ? w.wad.things[c.thing]!.type
-      : 0;
-  if (c.kind === 'cast' ? !sp?.remaining : ![362, 368, 375, 377, 325].includes(type) || inKeep(s))
-    return 'No available charge.';
-  if (type === 362 && !h.sheet.values.classes.some((k) => k.classId === 'cleric'))
-    return 'Requires a cleric.';
-  if (sp?.enemy || [375, 377, 325].includes(type)) {
-    const g = enemies(s, w).find((g) => g.thing === c.target);
-    if (!g || distance(p, g.pos) > 900 || !sight(w, s, p, g.pos)) return 'No clear target.';
-    const n = sp ? Math.ceil(sp.level / 2) : 0;
-    deal(s, h, g, sp ? roll(s, n, 4) + n : type === 325 ? roll(s, 2, 6) : roll(s, 6, 6));
+  const sp=c.kind==='cast'?h.spells[c.spell]:undefined;
+  const copy=c.kind==='activate'&&c.thing>=4096?h.pack[c.thing-4096]:undefined;
+  const id=c.kind==='activate'?(c.thing>=4096?copy?.originalItemId:h.items.includes(c.thing)?nativeItem15[w.wad.things[c.thing]!.type]:0)??0:0;
+  if(c.kind==='cast'?!sp?.remaining:!itemUse15(id)||!(copy?copy.charges:c.kind==='activate'&&team.charges[c.thing])||
+    (!copy&&(inKeep(s)||s.tower?.healing?.used.includes(c.thing))))return 'No available charge.';
+  if(!copy&&[26,67,68,69].includes(id))return 'Use the collected supply in the expedition inventory.';
+  if(id&&!gearAllowed15(id,h.sheet.values.classes.map(k=>k.classId),h.sheet.values.race))return 'Requires a cleric.';
+  const name=sp?.name??'', level=sp?.level??1;
+  const buff=(m:PartyMember,name:string,seconds:number,armor=0,attack=0,damage=0)=>{
+    m.effects=m.effects.filter(e=>e.name!==name);
+    m.effects.push({name,until:s.tick+seconds*20,armor,attack,damage});
+  };
+  if(sp?.enemy||offensiveItem15(id)){
+    const g=enemies(s,w).find(g=>g.thing===c.target);
+    const reach=sp?['fireball','disintegrate'].includes(name)?750:1500:900;
+    if(!g||distance(p,g.pos)>reach||!sight(w,s,p,g.pos))return 'No clear target.';
+    const type=w.wad.things[g.thing]!.type;
+    if(id===89&&![125,128,135,136,140,566].includes(type))return 'Holy water requires an undead target.';
+    const resist=({130:95,134:25,137:15} as Record<number,number>)[type]??0;
+    const blocked=resist&&randomInt(s,1,100)<=Math.max(0,resist-(h.sheet.values.feats.some(f=>f.id==='spellPenetration')?10:0));
+    const missiles=Math.min(5,Math.ceil(level/2));
+    let amount=blocked?0:!sp?id===89?roll(s,1,6):id===50?roll(s,2,6):id===123?roll(s,12,8):roll(s,6,6):
+      name==='magic missile'?roll(s,missiles,4)+missiles:
+      name==='scorching ray'?roll(s,4*Math.min(3,1+Math.floor(Math.max(0,level-3)/4)),6):
+      name==='ice storm'?roll(s,5,6):
+      roll(s,Math.min(['fireball','lightning bolt'].includes(name)?10:20,level),6);
+    let saved=false;
+    if(amount&&sp&&!['magic missile','ice storm','scorching ray'].includes(name)){
+      const face=randomInt(s,1,20);
+      saved=face===20||(face!==1&&face+Math.floor((opponents[type]?.attack??1)/2)>=sp.dc);
+      if(saved)amount=Math.floor(amount/2);
+    }
+    deal(s,h,g,amount);
+    if(blocked)s.feedback='Magic resisted.';
+    if(saved)s.feedback+=' · Saved for half';
   } else {
-    const m = team.members[c.target],
-      revive = type === 362 || sp?.name === 'resurrection';
-    if (
-      !m ||
-      !!m.hp === revive ||
-      m.hp === m.sheet.maximumHP ||
-      distance(p, m.position) > 100 ||
-      !sight(w, s, p, m.position)
-    )
-      return 'Choose a valid ally within reach.';
-    const amount = revive
-      ? 1
-      : type === 368
-        ? roll(s, 3, 6) + 3
-        : sp?.name === 'cure light wounds'
-          ? roll(s, 1, 8)
-          : sp?.name === 'cure serious wounds'
-            ? roll(s, 2, 8) + 1
-            : sp?.name === 'cure critical wounds'
-              ? roll(s, 3, 8) + 3
-              : m.sheet.maximumHP;
-    m.hp = Math.min(m.sheet.maximumHP, m.hp + amount);
-    if (revive) animate(m, 'S', s.tick);
-    s.feedback = m.sheet.name + ' · ' + m.hp + ' HP';
+    const m=team.members[c.target],revive=id===82||name==='resurrection';
+    if(!m||!!m.hp===revive||distance(p,m.position)>100||!sight(w,s,p,m.position))return 'Choose a valid ally within reach.';
+    if(revive||name.startsWith('cure')||name==='heal'||[26,68,69,88].includes(id)){
+      if(m.hp===m.sheet.maximumHP)return 'Already at full health.';
+      const amount=revive?1:id===26?roll(s,1,3):id===68?roll(s,2,4)+2:id===69||id===88?roll(s,3,6)+3:
+        name==='heal'?m.sheet.maximumHP:roll(s,['cure light wounds','cure moderate wounds','cure serious wounds','cure critical wounds'].indexOf(name)+1,8)+Math.min(level,10);
+      m.hp=Math.min(m.sheet.maximumHP,m.hp+amount);
+      if(revive){delete m.lethal;animate(m,'S',s.tick);}
+      s.feedback=m.sheet.name+' · '+m.hp+' HP';
+    }else{
+      const flight=name==='fly'||name==='levitate'||id===67||id===65;
+      if(flight){
+        const bodyState=inKeep(s)?s:s.tower!;
+        if(bodyState.flightTicks)return 'Already flying.';
+        bodyState.flightTicks=id?2400:Math.min(7200,level*600);
+        bodyState.velocity=0;bodyState.vertical=0;
+      }else if(name==='light'||id===93)for(const member of team.members)buff(member,'light',id?180:60*level);
+      else if(id===22||id===23)for(const member of team.members)buff(member,id===22?'speed':'striding',60);
+      else if(id===64)buff(m,'invulnerable',60);
+      else if(id===72)buff(m,'jumping',60);
+      else if(name==='detect magic'||name==='detect secret doors')buff(m,name==='detect magic'?name:'detect secrets',60*level);
+      else if(name==='expeditious retreat')buff(m,'speed',10*level);
+      else if(name==='protection from energy')buff(m,'resist energy',20*level);
+      else if([90,95,97].includes(id))buff(m,id===90?'detect enemies':id===95?'detect magic':'detect secrets',60);
+      else if(id===66)for(const member of team.members)buff(member,'resist fire',180);
+      else if(id>=51&&id<=55)buff(m,'sharpness',180,0,id-50,id-50);
+      else if(id>=56&&id<=62){const bonus=Math.max(0,Math.floor((id-47)/2)-m.sheet.strengthDamage);buff(m,'strength',180,0,bonus,bonus)}
+      else if(id>=83&&id<=87)buff(m,'armor enhancement',180,id-82);
+      else if(['resist energy','resist fire'].includes(name))buff(m,name,20*level);
+      else if(name==='haste')buff(m,name,6*level,1,1);
+      else buff(m,name,20*level,({shield:4,'mage armor':4,'mirror image':3,stoneskin:5,barkskin:Math.min(5,2+Math.floor(level/3)),'magical vestment':Math.max(1,Math.floor(level/4))} as Record<string,number>)[name]??2);
+      s.feedback=m.sheet.name+' · '+(name||copy?.name||'Magic item')+' active';
+    }
   }
-  if (sp) sp.remaining--;
-  else if (c.kind === 'activate') team.charges[c.thing]!--;
+  if(sp)sp.remaining--;
+  else if(c.kind==='activate'){
+    if(copy)h.pack[c.thing-4096]={...copy,charges:copy.charges!-1};
+    else team.charges[c.thing]!--;
+  }
   h.next = s.tick + 20;
   animate(h, 'F', s.tick, 15);
   project(s, w);
@@ -481,6 +557,22 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
 
 // Probe the very same radius, sector, stair, door and headroom tests as WASD.
 // Planning never fires a walkover. A one-way crossing requires a real swept step.
+const usesJumpTrail = (w: AdventureWorld) =>
+  (!!w.expedition && expeditions[w.expedition].version >= 12) ||
+  w.expedition === 'ANSIE_TW' ||
+  w.expedition === 'STORM_KW' ||
+  w.expedition === 'ILIEN_MW';
+const follows = (order: Order) =>
+  order.mode === 'follow' || order.mode === 'regroup' || order.mode === 'guard';
+function followerMotion(s: State, w: AdventureWorld, p: Position) {
+  if (
+    usesJumpTrail(w) &&
+    (scene(s).tower!.flightTicks ||
+      p.floor > (scene(s).tower!.floors[p.sector] ?? w.wad.sectors[p.sector]!.floor))
+  )
+    return { feet: p.floor, ceilings: {}, height: 32, airborne: true, ticks: 72000, inputs: 8192 };
+  return motion(s, p, 32);
+}
 function stride(s: State, w: AdventureWorld, from: Position, to: Point, armed = false) {
   const a = scene(s);
   const t = a.tower;
@@ -489,15 +581,17 @@ function stride(s: State, w: AdventureWorld, from: Position, to: Point, armed = 
     position: { ...from },
     tower: t ? { ...t, crouching: true, caveEntryArmed: armed } : undefined,
   };
-  if (!tryMove(probe, w, to, motion(s, from, 32), true)) return;
+  if (!tryMove(probe, w, to, followerMotion(s, w, from), true)) return;
   const p = probe.position;
   if (inKeep(s)) {
     if (s.guards.some((g) => g.hp && distance(w.wad.things[g.thing]!, to) < 24)) return;
   }
-  if (Math.abs(p.floor - from.floor) > 35) return;
+  if (Math.abs(p.floor - from.floor) > climbStep(w, p.sector, from.sector)) return;
   if (
-    (w.wad.sectors[p.sector]!.special === 62 && (!inKeep(s) || !s.flightTicks)) ||
-    (p.sector === CAVE.sector + 82 && !w.palace && w.tower)
+    (w.wad.sectors[p.sector]!.special === 62 &&
+      (!inKeep(s) || !s.flightTicks) &&
+      !(w.expedition && s.team!.trail.some((v) => v.sector === p.sector && distance(p, v) < 48))) ||
+    (p.sector === CAVE.sector + 82 && !w.expedition && !w.palace && w.tower)
   )
     return;
   return p;
@@ -584,6 +678,7 @@ function advanceMember(
           (m) =>
             m !== h &&
             m.hp &&
+            (!w.expedition || Math.abs(m.position.floor - from.floor) < 70) &&
             distance(m.position, target) < 27 &&
             distance(m.position, target) <= distance(m.position, from),
         )
@@ -601,12 +696,23 @@ function advanceMember(
           tower: { ...a.tower, crouching: true, caveEntryArmed: armed },
           door: { ...a.door },
         };
-        if (!tryMove(probe, w, target)) continue;
+        if (!tryMove(probe, w, target, followerMotion(s, w, from))) continue;
         if (distance(probe.position, target) > 100) {
-          h.position = probe.position;
           const gate = team.trail.findIndex(
             (v, i) => i >= h.cursor && v.portal && distance(from, v) < 65,
           );
+          // Close, opposing transport lines can return a follower to the
+          // wrong room. Only advance the trail on its actual landing.
+          if (
+            w.expedition &&
+            follows(h.order) &&
+            (gate < 0 ||
+              !team.trail[gate + 1] ||
+              distance(probe.position, team.trail[gate + 1]!) > 16)
+          )
+            continue;
+          h.position = probe.position;
+          h.velocity = 0;
           if (gate >= 0) h.cursor = Math.min(team.trail.length - 1, gate + 1);
           h.route = [];
           h.stuck = 0;
@@ -630,6 +736,7 @@ export function advanceParty(
   w: AdventureWorld,
   prior: Position,
   previousActive = s.team?.active,
+  launchVelocity?: number,
 ) {
   if (!s.team) return;
   const team = s.team,
@@ -639,13 +746,33 @@ export function advanceParty(
   if (tick >= hero.until && distance(prior, a.position) < 0.01)
     animate(hero, body(s).crouching ? 'C' : 'S', tick);
   capture(s, w);
+  for (const m of team.members) {
+    if(m.effects.length)m.effects=m.effects.filter(e=>e.until>tick);
+    if(m.hp&&m.hp<m.sheet.maximumHP&&tick>0&&tick%200===0&&(wears(m,45)||wears(m,77)))m.hp++;
+    if (m.hp && tick >= m.until && /^−\d+ HP$/.test(m.message)) m.message = '';
+  }
+  body(s).hp=hero.hp;
+  if(!inKeep(s)){s.tower!.armor=heroArmor(hero,w);s.tower!.attack=heroAttack(hero)}
   if (team.members.length === 1) return;
   const leader = hero.position,
     trail = team.trail;
   const portal = distance(prior, leader) > 60 && s.team.active === previousActive;
   if (!trail.length) trail.push({ ...(previousActive === team.active ? prior : leader) });
+  // Record the actual sill before a running jump, even for a vertical
+  // take-off. A follower jumping a step early loses the sill's height.
+  if (
+    w.expedition &&
+    (launchVelocity??0) >= runningJumpSpeed &&
+    !portal &&
+    previousActive === team.active
+  ) {
+    trail.push({ ...prior, takeoff: true }, { ...leader });
+  }
   if (portal) {
-    const dir = (prior.yaw * Math.PI) / 1800;
+    // At an oblique entry the leader may strafe or move another substep
+    // after landing. Aim followers across the actual source edge.
+    const crossing = w.expedition === 'SEAWARD' && passages.find(p => distance(p.to, leader) < 60);
+    const dir = crossing ? Math.atan2(crossing.dy, crossing.dx) : (prior.yaw * Math.PI) / 1800;
     trail.push({
       ...prior,
       portal: true,
@@ -668,19 +795,49 @@ export function advanceParty(
       animate(h, h.crouching ? 'C' : 'S', tick);
     const ground = a.tower?.floors[p.sector] ?? w.wad.sectors[p.sector]!.floor;
     const o = h.order;
-    const follow = o.mode === 'follow' || o.mode === 'regroup' || o.mode === 'guard';
+    const follow = follows(o);
     let nearest = h.cursor;
     // Spiral stairs and return trips overlap in plan. Never walk the trail backwards.
+    const nextStop = follow
+      ? trail.findIndex((v, i) => i >= nearest && (v.portal || v.takeoff))
+      : -1;
+    const waypoint = trail[nextStop];
     if (follow) {
       const metric = (v: Step) => Math.hypot(distance(p, v), v.floor - p.floor);
-      for (let i = nearest + 1; i < trail.length && !trail[i - 1]!.portal; i++) {
+      for (let i = nearest + 1; i < trail.length && (nextStop < 0 || i <= nextStop); i++) {
         if (metric(trail[i]!) <= metric(trail[nearest]!) + 2) nearest = i;
       }
       h.cursor = nearest;
     }
-    const ahead = trail[Math.min(nearest + 2, trail.length - 1)]!;
-    const top = (body(s).doors[p.sector]?.height ?? w.wad.sectors[p.sector]!.ceiling) - 32;
-    if (inKeep(s) && s.flightTicks) {
+    const ahead = trail[Math.min(nearest + 2, nextStop < 0 ? trail.length - 1 : nextStop)]!;
+    const top =
+      (a.tower?.ceilings?.[p.sector] ??
+        body(s).doors[p.sector]?.height ??
+        w.wad.sectors[p.sector]!.ceiling) - 32;
+    // A one-person pedestal leaves the rest of the party at its foot.
+    // Once within reach, do not replay a stale jump onto the occupied top.
+    const besideStep =
+      follow &&
+      !waypoint &&
+      w.expedition &&
+      nearest >= trail.length - 2 &&
+      leader.floor > ground + climbStep(w, p.sector, leader.sector) &&
+      distance(p, leader) <= 68 &&
+      adventureLineClear(w, { ...a, position: p }, p, leader, undefined, true);
+    // Queue at the sill. Give the first jumper space to leave it.
+    const queued =
+      waypoint?.takeoff &&
+      distance(p, waypoint) < 65 &&
+      team.members.some(
+        (m) =>
+          m !== h &&
+          m.hp &&
+          (m === hero || follows(m.order)) &&
+          (m === hero || m.cursor > nextStop
+            ? distance(m.position, waypoint) < 60
+            : distance(m.position, waypoint) < distance(p, waypoint)),
+      );
+    if (inKeep(s) ? s.flightTicks : a.tower?.flightTicks) {
       h.velocity = 0;
       const height = Math.min(follow ? ahead.floor : p.floor, top);
       p.floor = Math.max(ground, p.floor + Math.max(-4, Math.min(4, height - p.floor)));
@@ -688,13 +845,49 @@ export function advanceParty(
       if (follow && p.floor === ground && ahead.floor > ground + 35 && distance(p, ahead) < 105)
         h.velocity = jumpSpeed * (s.utility.stridingTicks ? 2 : 1);
       p.floor = stepGravity(h, p.floor, ground, top);
+    } else if (usesJumpTrail(w)) {
+      if (follow && p.floor === ground && !h.velocity) {
+        if (
+          !queued &&
+          waypoint?.takeoff &&
+          distance(p, waypoint) <= 12 &&
+          p.sector === waypoint.sector
+        ) {
+          h.velocity = runningJumpSpeed;
+          h.cursor = nextStop + 1;
+          h.route = [];
+        } else if (
+          !besideStep &&
+          // After a running jump, the final airborne trail sample can
+          // overlap the landing. Don't keep jumping beside a grounded leader.
+          !(w.expedition === 'CALRI_KW' &&
+            !waypoint && p.sector===leader.sector && leader.floor===ground &&
+            distance(p,leader)<154 && sight(w,s,p,leader)) &&
+          (!waypoint?.takeoff || distance(p, waypoint) > 90) &&
+          trail
+            .slice(nearest, nearest + 4)
+            .some(
+              (v) =>
+                distance(p, v) <= 45 &&
+                (v.floor > (a.tower!.floors[v.sector] ?? w.wad.sectors[v.sector]!.floor) + 8 ||
+                  (w.expedition &&
+                    expeditions[w.expedition].version >= 12 &&
+                    ground - v.floor > climbStep(w, p.sector, v.sector))),
+            )
+        ) {
+          h.velocity = jumpSpeed;
+        }
+      }
+      p.floor = stepGravity(h, p.floor, ground, top);
     } else p.floor = ground;
     if (
       tick % 20 === 0 &&
-      ((w.wad.sectors[p.sector]!.special === 62 && !h.fireRing && p.floor === ground) ||
-        (w.tower && !w.palace && p.sector === CAVE.sector + 82))
+      ((w.expedition && a.tower?.platforms?.[p.sector] !== undefined && top < ground) ||
+        (w.expedition && w.wad.sectors[p.sector]!.special === 66 && p.floor === ground) ||
+        (w.wad.sectors[p.sector]!.special === 62 && !resistsFire(h) && p.floor === ground) ||
+        (w.tower && !w.expedition && !w.palace && p.sector === CAVE.sector + 82 && !resistsFire(h)))
     ) {
-      hurt(h, 1, tick);
+      if(!invulnerable(h))hurt(h, 1, tick);
       if (!h.hp) continue;
     }
     let goal: Point = leader,
@@ -724,7 +917,7 @@ export function advanceParty(
       h.defending = true;
       continue;
     }
-    if (target && distance(p, target.pos) <= 100 && sight(w, s, p, target.pos)) {
+    if (target && distance(p, target.pos) <= (h.gear.weapon===116?600:100) && sight(w, s, p, target.pos)) {
       p.yaw = yaw(p, target.pos);
       if (tick >= h.next) {
         const r = randomInt(s, 1, 20);
@@ -732,7 +925,7 @@ export function advanceParty(
           s,
           h,
           target,
-          r === 20 || (r !== 1 && r + h.sheet.attack >= target.ac) ? weaponDamage(s, h.sheet) : 0,
+          r === 20 || (r !== 1 && r + heroAttack(h) >= target.ac) ? weaponDamage(s, h.sheet,h) : 0,
         );
         h.next = tick + (inKeep(s) ? 60 : 20);
         swing(h, tick);
@@ -743,9 +936,18 @@ export function advanceParty(
       if (tick >= h.until) animate(h, h.crouching ? 'C' : 'S', tick);
       continue;
     }
+    // Gaelin's 64 x 56 lift fits a compact pair of ranks. Aim for the
+    // other corners while boarding, with ordinary collision and spacing.
+    const boarding = w.expedition === 'MOONS_KW' && leader.sector === 362 &&
+      follow && distance(p,leader) < 120 && leader.floor < 128;
     if (target) {
       goal = target.pos;
       stop = 70;
+    } else if (boarding) {
+      const right = leader.x >= 544, front = leader.y >= -1180;
+      goal = { x: (rank === 2 ? right : !right) ? 561 : 527,
+               y: (rank === 1 ? front : !front) ? -1165 : -1195 };
+      stop = 3;
     } else if (o.mode === 'move') {
       goal = o.to;
       // All recipients may share one click. Stop beside an arrived ally.
@@ -760,7 +962,10 @@ export function advanceParty(
       goal = formation;
       stop = 12;
     }
-    if (distance(p, goal) <= stop && sight(w, s, p, goal)) {
+    if (
+      (besideStep && !target) ||
+      ((!w.expedition || !waypoint || target) && distance(p, goal) <= stop && sight(w, s, p, goal))
+    ) {
       if (tick >= h.until) animate(h, h.crouching ? 'C' : 'S', tick);
       if (o.mode === 'move') {
         h.order = { mode: 'hold' };
@@ -774,20 +979,40 @@ export function advanceParty(
       h.stuck = 0;
       continue;
     }
-    if (follow && !target) {
-      if (w.tower && !w.palace && p.sector >= CAVE.sector && leader.sector < CAVE.sector) {
+    if (follow && !target && !boarding) {
+      if (
+        w.tower &&
+        !w.expedition &&
+        !w.palace &&
+        p.sector >= CAVE.sector &&
+        leader.sector < CAVE.sector &&
+        !(waypoint?.portal && waypoint.sector >= CAVE.sector)
+      ) {
         h.message = 'One-way passage';
         if (tick >= h.until) animate(h, 'S', tick);
         continue;
       }
       if (h.message === 'One-way passage') h.message = '';
       // A trail is traversed in the recorded direction only. Never aim across maps.
-      const gate = trail.findIndex((v, i) => i >= nearest && v.portal);
-      if (gate >= 0 && distance(p, trail[gate]!) < 68) {
-        goal = trail[gate]!;
+      if (waypoint?.takeoff && distance(p, waypoint) < 70) {
+        goal = waypoint;
         h.route = [];
-      } else if (distance(p, leader) > 140 || !sight(w, s, p, leader))
-        goal = trail[Math.min(nearest + 2, gate < 0 ? trail.length - 1 : gate)]!;
+        if (queued || h.cursor > nextStop) continue;
+      } else if (waypoint?.portal && w.expedition && distance(p, waypoint) < 130) {
+        // Trace the last bend into a portal before aiming across the line.
+        const index = nearest + (distance(p, trail[nearest]!) <= 25 ? 1 : 0);
+        goal = trail[Math.min(index, nextStop)]!;
+        h.route = [];
+      } else if (waypoint?.portal && distance(p, waypoint) < 68) {
+        goal = waypoint;
+        h.route = [];
+      } else if (
+        (w.expedition && waypoint) ||
+        distance(p, leader) > 140 ||
+        !sight(w, s, p, leader)
+      ) {
+        goal = ahead;
+      }
     }
     while (h.route.length && distance(p, h.route[0]!) < 9) h.route.shift();
     const armed = !!(goal as Step).portal;
@@ -796,8 +1021,12 @@ export function advanceParty(
       h.stuck = 0;
     }
     const dest = h.route[0] ?? goal;
+    // The leader may already be stationary at the far bank when the
+    // next runner leaves the sill. Keep the runner's own takeoff speed.
+    const runningLeap = w.expedition && expeditions[w.expedition].version >= 21 && follow && p.floor>ground &&
+      trail.slice(Math.max(0,h.cursor-14),h.cursor).some(v=>v.takeoff);
     const speed =
-      (o.mode === 'regroup' || distance(p, goal) > 140 || a.held.run ? 16 : 9) *
+      (runningLeap || o.mode === 'regroup' || distance(p, goal) > 140 || a.held.run ? 16 : 9) *
       (inKeep(s) && s.utility.stridingTicks ? 1.5 : 1);
     const moved = advanceMember(s, w, h, dest, speed, armed);
     if (!moved || distance(h.position, dest) >= distance(p, dest) - 2) h.stuck++;

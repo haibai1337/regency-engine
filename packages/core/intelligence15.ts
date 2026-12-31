@@ -114,6 +114,24 @@ export function recordIntelligence15(
   return units.map((u) => u.unitId);
 }
 
+/** UNITS.CPP DeleteUnit scans living officers in native record order. The
+ * planner checks the same succession pool as the authoritative death event. */
+export function survivingLieutenant15(
+  s: State, sc: Scenario, realmId: string, rulerId: string,
+  successionVersion?: 2, b?: CharacterOverlays35,
+) {
+  const candidates = sc.realms.find(r => r.id === realmId)?.regentCandidates;
+  return s.characters?.filter(c =>
+    c.realmId === realmId && c.regentId && c.regentId !== rulerId &&
+    !characterDeceased15(s, c.regentId) &&
+    (successionVersion !== 2 || (!!b?.characters &&
+      casting35(character35(b.characters, c.regentId, s)).approved &&
+      !s.realms.some(r => r.id !== realmId && !r.eliminated && r.controller !== 'passive' &&
+        rulingRegent(sc, r.id, s)?.id === c.regentId))) &&
+    (c.role === 'lieutenant' || (!c.role && candidates?.includes(c.regentId)))
+  ).sort((a, b) => compareIds(a.regentId!, b.regentId!))[0];
+}
+
 export function recordCharacterDeath15(
   s: State,
   sc: Scenario,
@@ -129,23 +147,8 @@ export function recordCharacterDeath15(
   const realm = s.realms.find((r) => r.id === deployment.realmId)!;
   const ruler =
     (realm.regentId ?? sc.realms.find((r) => r.id === realm.id)!.regent.id) === characterId;
-  // UNITS.CPP DeleteUnit scans living characters of this realm in native record order.
-  // Only actual surviving lieutenant deployments qualify; no generated heirs or asset transfer.
   const successor = ruler
-    ? s
-        .characters!.filter(
-          (c) =>
-            c.realmId === realm.id &&
-            c.regentId &&
-            c.regentId !== characterId &&
-            !characterDeceased15(s, c.regentId) &&
-            (successionVersion !== 2 || (!!b?.characters && casting35(character35(b.characters, c.regentId, s)).approved &&
-              !s.realms.some((r) => r.id !== realm.id && !r.eliminated && r.controller !== 'passive' && rulingRegent(sc,r.id,s)?.id === c.regentId))) &&
-            (c.role === 'lieutenant' ||
-              (!c.role &&
-                sc.realms.find((r) => r.id === realm.id)?.regentCandidates?.includes(c.regentId))),
-        )
-        .sort((a, b) => compareIds(a.regentId!, b.regentId!))[0]
+    ? survivingLieutenant15(s, sc, realm.id, characterId, successionVersion, b)
     : undefined;
   projection(s).deaths.push({
     id,

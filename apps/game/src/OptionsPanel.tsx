@@ -55,6 +55,8 @@ export function OptionsPanel({
   allowIncorporation = false,
   incorporationAvailable = true,
   onIncorporation,
+  expireIdleWars,
+  onExpireIdleWars,
 }: {
   pack: OriginalAssets;
   settings: Settings;
@@ -71,6 +73,8 @@ export function OptionsPanel({
   allowIncorporation?: boolean;
   incorporationAvailable?: boolean;
   onIncorporation?: (v: boolean) => void;
+  expireIdleWars?: boolean;
+  onExpireIdleWars: (enabled: boolean) => void;
 }) {
   const [tab, setTab] = useState<'general' | 'events' | 'access'>('general');
   const [playback, setPlayback] = useState(originalAudio.status);
@@ -153,6 +157,23 @@ export function OptionsPanel({
               />
             </div>
             <p className="options-event-note">{access.note}</p>
+            {expireIdleWars !== undefined && (
+              <div className="options-setting">
+                <div>
+                  <strong>End wars after 8 idle seasons</strong>
+                  <p>
+                    Battles, invasions, occupations and sieges restart the count for both sides.
+                    Only full seasons count. Turning this off clears all counts.
+                  </p>
+                </div>
+                <Toggle
+                  label="End wars after 8 idle seasons"
+                  checked={expireIdleWars}
+                  disabled={campaignBusy}
+                  onChange={onExpireIdleWars}
+                />
+              </div>
+            )}
             <div className="options-setting">
               <div>
                 <strong>Allow Landed Vassal Incorporation</strong>

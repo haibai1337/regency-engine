@@ -253,6 +253,11 @@ export const references35 = (bundle: CharacterOverlays35): DomainOverlays => ({
     ? { version: bundle.handlers.version, fingerprint: overlayFingerprint(bundle.handlers) }
     : null,
 });
+// A trained 1.5 sheet can be requested for many historical authorizations. Only
+// the pinned sheet, exact edit and live score supply its data. Never retain a world.
+const editedSheets15 = new WeakMap<CharacterSheet35, WeakMap<object, {
+  score: bigint | number | undefined; sheet: CharacterSheet35;
+}>>();
 export function character35(overlay: CharacterOverlay35, id: string, state?: CharacterEditorState & {
   realms?: readonly {regentId?:string;bloodlineStrength?:number}[];
   regency15?: {state:{bloodlines:readonly {characterId:string;currentScore:bigint}[]}};
@@ -261,12 +266,15 @@ export function character35(overlay: CharacterOverlay35, id: string, state?: Cha
   if (!sheet) throw new Error(`Missing character overlay: ${id}`);
   const v = characterEdit(state,id);
   if (!v) return sheet;
+  const liveScore=state?.regency15?.state.bloodlines.find((b)=>b.characterId===id)?.currentScore ??
+    (v.bloodline.score<=255?state?.realms?.find((r)=>r.regentId===id)?.bloodlineStrength:undefined);
+  const reuse = state?.regency15 && isImmutableData(sheet) && isImmutableData(v);
+  const hit = reuse && editedSheets15.get(sheet)?.get(v);
+  if (hit && Object.is(hit.score, liveScore)) return hit.sheet;
   const result = structuredClone(sheet);
   result.editorValues = v;
   result.editorOriginalMartialLevel=sheet.exceptionalProfile?.progression.effectiveMartialLevel??null;
   result.name=v.name; result.bloodline=structuredClone(v.bloodline);
-  const liveScore=state?.regency15?.state.bloodlines.find((b)=>b.characterId===id)?.currentScore ??
-    (v.bloodline.score<=255?state?.realms?.find((r)=>r.regentId===id)?.bloodlineStrength:undefined);
   if(liveScore!==undefined)result.bloodline.score=Number(liveScore);
   result.knownRealmSpells=[...v.realmSpells];
   if(v.inventoryOverride) {
@@ -302,6 +310,11 @@ export function character35(overlay: CharacterOverlay35, id: string, state?: Cha
       spontaneousSpells:v.knownSpells.filter((p) => p.classId === 'bard').map((p) => ({spell:p.id,spellLevel:p.level})),
     };
     else result.reconstruction=null;
+  }
+  if (reuse) {
+    let edits = editedSheets15.get(sheet);
+    if (!edits) editedSheets15.set(sheet, (edits = new WeakMap()));
+    edits.set(v, { score: liveScore, sheet: freezeData(result) });
   }
   return result;
 }

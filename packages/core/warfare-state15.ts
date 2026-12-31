@@ -79,7 +79,11 @@ export const warOrder15Codec = z.strictObject({
   targetRealmId: id,
 });
 export const militaryAction15Codec = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('muster'), provinceId: id, unitType: id }),
+  z.strictObject({
+    kind: z.literal('muster'), provinceId: id, unitType: id,
+    // A province has at most fifteen muster slots per season, including the first unit.
+    additionalUnitTypes: z.array(id).min(1).max(14).optional(),
+  }),
   z.strictObject({ kind: z.literal('march'), armyId: id, destination: id }),
   z.strictObject({ kind: z.literal('travel'), armyId: id, destination: id }),
   z.strictObject({ kind: z.literal('withdraw'), armyId: id, destination: id }),
@@ -129,12 +133,12 @@ const engagement = z.strictObject({
   armyId: id,
   realmId: id,
   provinceId: id,
-  // Null for magical arrival: a defeated arrival retreats along its own legal borders.
+  // Magical arrivals and stationary forces retreat along their own legal borders.
   from: id.nullable(),
   season: count.positive(),
   round: count.min(1).max(3),
   reference: id,
-  origin: z.enum(['march', 'controller', 'transport']),
+  origin: z.enum(['march', 'controller', 'transport', 'summon', 'stationary']),
   status: z.enum(['pending', 'resolved', 'void']),
 });
 const pillage = z.strictObject({
@@ -166,6 +170,11 @@ export const militaryProjection15Codec = z.strictObject({
       season: z.number().int().positive(),
       kind: z.string(),
       armyId: id.nullable(),
+      battle: z.strictObject({
+        method: z.enum(['auto', 'tactical']),
+        attackers: z.array(id).min(1),
+        defenders: z.array(id).min(1),
+      }).optional(),
       from: id.nullable(),
       to: id.nullable(),
       gold,

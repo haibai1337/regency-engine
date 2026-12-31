@@ -28,6 +28,15 @@ export function reduceCampaignEvents15(
   if (request.kind === 'campaign-options') {
     if (request.options) s.eventOptions = { ...request.options };
     if (request.difficulty) s.difficulty = request.difficulty;
+    if (s.ruleset === 'ENHANCED' && request.expireIdleWars !== undefined) {
+      if (request.expireIdleWars) {
+        // A switch during the action rounds cannot make the partial season count.
+        s.expireIdleWarsFrom ??= s.turn + (s.seasonFlow?.phase === 'actions' ? 1 : 0);
+      } else {
+        delete s.expireIdleWarsFrom;
+        delete cp.idleWars;
+      }
+    }
     return true;
   }
   if (request.kind === 'campaign-scene') {

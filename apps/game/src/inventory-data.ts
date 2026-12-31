@@ -1,4 +1,4 @@
-import { characterItems15, strategicItemCharacter15, isBirthright15Campaign, STRATEGIC_ITEMS15, character35, characterEdit } from '../../../packages/core';
+import { isPhysical15,personalItems15, characterItems15, strategicItemCharacter15, isBirthright15Campaign, character35 } from '../../../packages/core';
 import type { CharacterOverlays35, Scenario, StoredCampaign } from '../../../packages/core';
 import { characterStatusModel, type CharacterStatusTarget } from './character-status-data';
 import { characterMagicDetails } from './spellbook-data';
@@ -51,9 +51,13 @@ export function inventoryModel(
         .flatMap((match) => (match ? [Number(match[1])] : []));
   const runtime = isBirthright15Campaign(state) ? characterItems15(state,scenario,status.id) : [];
   const current = isBirthright15Campaign(state) && !!state.courtActions15?.state.strategicItems;
-  const currentIds = current ? ids.filter((id,index) => !STRATEGIC_ITEMS15[id] || runtime.some((i) =>
-    i.originalOwnerId === status.id && i.sourceIndex === index)).concat(runtime.filter((i) =>
-      i.originalOwnerId !== status.id).map((i) => i.originalItemId)) : ids;
+  const remaining=runtime.slice();
+  const currentIds = ids.filter((id,index)=>{
+    if(!current||!isPhysical15(id))return true;
+    const pos=remaining.findIndex(i=>i.originalOwnerId===status.id&&i.sourceIndex===index&&i.originalItemId===id);
+    if(pos<0)return false;
+    remaining.splice(pos,1);return true;
+  }).concat(current?remaining.map(i=>i.originalItemId):[]);
   const recipients = isBirthright15Campaign(state) && overlays ? (scenario.regents ?? []).filter((c) =>
     c.id !== status.id && strategicItemCharacter15(state,scenario,overlays,viewerRealm,c.id))
       .map((c) => ({id:c.id,name:c.name})) : [];
@@ -65,13 +69,13 @@ export function inventoryModel(
     name: status.name,
     avatarId: status.avatarId,
     verified: sheet ? sheet.inventory.verified : native.inventoryVerified === true,
-    itemIds: characterEdit(state,status.id)?.inventoryOverride ? ids : currentIds,
+    itemIds: currentIds,
     masked: status.masked,
     magic: sheet && !status.masked ? characterMagicDetails(sheet) : null,
     currentState: current ? 'strategic-items-v1' as const : 'unimplemented' as const,
     worn: null,
     charges: null,
-    hotBoxes: Array.from({ length: 6 }, (_, index) => ({ number: index + 1, assignment: null })),
+    hotBoxes: Array.from({ length: 6 }, (_, index) => ({ number: index + 1, assignment: personalItems15[runtime.find(i=>i.quick===index+1)?.originalItemId??0]?.name??null })),
   };
 }
 export type InventoryModel = NonNullable<ReturnType<typeof inventoryModel>>;

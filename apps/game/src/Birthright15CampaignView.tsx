@@ -13,6 +13,7 @@ import {
   formatRegency,
   playerAuthorization15,
   responseAuthorization15,
+  responseHoldingGroups15,
   regencyPoints,
   sacrificeQuote15,
   rulingRegent,
@@ -34,8 +35,12 @@ import { RealmMagicFrame } from './RealmMagicFrame';
 import { SierraActionFrame } from './SierraActionFrame';
 import { CharacterField15, useMapPick15 } from './SierraOrderWorkflow15';
 import { DevelopmentActionFields15, DevelopmentOrderSummary15 } from './DevelopmentActionFields15';
-import { guildEndpoints15 } from './magic-commerce-ui15';
-import { contestChoices15, palaceSites15, taxTargets15, developmentOrder15, developmentReview15, isDevelopmentScreen15, SIERRA_ACTION_HELP15, type DevelopmentInput15 } from './sierra-development15';
+import { guildEndpoints15, summonConsequences15 } from './magic-commerce-ui15';
+import {
+  contestChoices15, palaceAt15, palaceOrderLevel15, palaceSites15, palaceStatus15, taxTargets15,
+  developmentOrder15, developmentReview15, isDevelopmentScreen15, SIERRA_ACTION_HELP15, type DevelopmentInput15,
+} from './sierra-development15';
+import { palaceIcon } from '../../../packages/rendering/architecture';
 import { IntelligenceReports15 } from './IntelligenceReports15';
 import { RecruitLieutenant15 } from './RecruitLieutenant15';
 import { CastleConstructionStatus15, StrategicActionFields15, StrategicQuoteDetails15 } from './StrategicActionFields15';
@@ -45,6 +50,8 @@ import type { RoadPreview15 } from '../../../packages/rendering/types';
 import type { SierraProps15 as Props } from './SierraCampaign15';
 import {
   orderName15,
+  orderResponder15,
+  otherResponders15,
   assetName15,
   characterName15,
   actionForOrder15,
@@ -77,6 +84,10 @@ const orderKinds: [DevelopmentOrder15['kind'], string][] = [
 ];
 const multi = (e: React.ChangeEvent<HTMLSelectElement>) =>
   Array.from(e.target.selectedOptions, (o) => o.value);
+function PalaceIcon15() {
+  return <img src={palaceIcon} alt="" width={52} height={52} onError={e => { e.currentTarget.hidden = true; }} />;
+}
+
 function OrderReport15({ state, scenario, record }: {
   state: Props['state']; scenario: Props['scenario']; record: CourtProjection15['orders'][number];
 }) {
@@ -84,8 +95,11 @@ function OrderReport15({ state, scenario, record }: {
   const { order, quote, results } = record;
   const cancelled = record.status === 'released';
   const province = (id: string) => scenario.provinces.find(p => p.id === id)?.name ?? id;
+  const builtLevel = order.kind === 'build-palace' ? palaceOrderLevel15(state, record.id) : undefined;
+  const title = order.kind !== 'build-palace' ? orderName15(order.kind)
+    : !builtLevel ? 'Palace construction' : builtLevel === 1 ? 'Build Palace' : 'Upgrade Palace';
   return <div className="strategic-order-report">
-    <h3>{orderName15(order.kind)} · {cancelled ? 'Cancelled' : 'Resolved'}</h3>
+    <h3>{title} · {cancelled ? 'Cancelled' : 'Resolved'}</h3>
     {cancelled ? <p>The reservation was released. No attempt was made.</p> : <>
       {!isStrategicUI15(order.kind) && results.map((r, i) => {
         const target = quote.targets[i];
@@ -102,7 +116,7 @@ function OrderReport15({ state, scenario, record }: {
         </p>;
       })}
       {order.kind === 'increase-court' && <p>Court improved by one level. New actions take effect next round and upkeep changes next season.</p>}
-      {order.kind === 'build-palace' && <p>Palace construction started in {province(order.provinceId)}.</p>}
+      {order.kind === 'build-palace' && <p>{province(order.provinceId)} · Palace construction started{builtLevel && ` for level ${builtLevel}`}.</p>}
       {order.kind === 'tax-decree' && <p>Taxes {order.direction === 'raise' ? 'raised' : 'lowered'} one step in {order.provinceIds.map(province).join(', ')}.</p>}
       {strategicResult15(state, scenario, record, percent).map((line, i) => <p key={i}>{line}</p>)}
       <p>Order cost · {formatGold(quote.gold)} · {formatRegency(quote.rp)}
@@ -202,12 +216,17 @@ export function Orders15(
   const canUseStandard = opportunities.standardAvailable && opportunities.personalAvailable;
   const opportunity = !canUseStandard && opportunities.courtSlots.length ? 'court' :
     opportunities.courtSlots.length ? chosenOpportunity ?? 'standard' : 'standard';
+  const palaceSites = useMemo(() => kind === 'fortify' || kind === 'build-palace'
+    ? palaceSites15(s, actingRealm) : [], [kind, s, actingRealm]);
+  // Keep the chosen action when a map pick misses an eligible site.
+  const [upgrading, setUpgrading] = useState(() =>
+    kind === 'build-palace' && !!palaceAt15(s, actingRealm, props.selected)?.level);
   const sites = useMemo(() => {
     if (kind === 'tax-decree') return taxTargets15(s, sc, b, authorization, direction);
-    if (kind === 'build-palace') return palaceSites15(s, actingRealm);
+    if (kind === 'build-palace') return palaceSites.filter(site => !!site.palaceLevel === upgrading);
     if (kind === 'recruit-lieutenant') return s.provinces.filter(p => legalCourtSeat15(s, actingRealm, p.id));
     return null;
-  }, [s, sc, b, kind, actingRealm, actorId, direction]);
+  }, [s, sc, b, kind, actingRealm, actorId, direction, palaceSites, upgrading]);
   const targetId = sites ? sites.find(p => p.id === props.selected)?.id ?? '' : props.selected;
   useEffect(() => {
     if (kind === 'tax-decree') setTargets([]);
@@ -215,6 +234,13 @@ export function Orders15(
   useEffect(() => { setVictims([]); }, [holdingId]);
   const p = s.courtActions15!.state;
   const pending = p.orders.find(o => o.status === 'reserved' || o.status === 'committed');
+  const palaceOrder = pending?.order ?? quoted?.order;
+  const palaceTarget = palaceOrder?.kind === 'build-palace' ? palaceOrder.provinceId : targetId;
+  const palaceLevel = kind === 'build-palace'
+    ? palaceAt15(s, pending?.authorization.realmId ?? actingRealm, palaceTarget)?.level ?? 0 : 0;
+  const orderTitle = kind === 'build-palace' && (palaceTarget ? palaceLevel > 0 : upgrading)
+    ? 'Upgrade Palace' : orderName15(kind);
+  const frameTitle = kind === 'build-palace' ? orderTitle : actionForOrder15(kind)?.label ?? orderTitle;
   const [watched, setWatched] = useState<string>();
   const [historyOpen, setHistoryOpen] = useState(false);
   useEffect(() => {
@@ -226,9 +252,10 @@ export function Orders15(
   const strategic = isStrategicUI15(kind);
   const development = isDevelopmentScreen15(kind);
   const provinceBids = kind === 'rule-province' && !!s.domainRules.allowProvinceBids;
-  const developmentDraft: DevelopmentInput15 = { provinceId: props.selected, holdingId, targetHoldingId: toHoldingId, holdingType, targets, bid: kind === 'rule-province' && !provinceBids ? '0' : bid };
-  const developmentReview = useMemo(() => development ? developmentReview15(s, sc, b, authorization, kind, developmentDraft) : null,
-    [s, sc, b, actorId, kind, props.selected, holdingId, toHoldingId, holdingType, targets, bid]);
+  const developmentDraft: DevelopmentInput15 = { provinceId: targetId, holdingId, targetHoldingId: toHoldingId, holdingType, targets, opportunity, bid: kind === 'rule-province' && !provinceBids ? '0' : bid };
+  const developmentReview = useMemo(() => development || (kind === 'build-palace' && targetId && !pending)
+    ? developmentReview15(s, sc, b, authorization, kind, developmentDraft) : null,
+    [s, sc, b, actorId, kind, targetId, holdingId, toHoldingId, holdingType, targets, bid, opportunity, pending]);
   const draftQuote = developmentReview?.quote;
   const draftOrder = developmentReview?.order;
   const previewChance = draftQuote?.targets[0] && draftOrder
@@ -242,7 +269,11 @@ export function Orders15(
   useEffect(() => { props.onRoadPreview?.(roadPreview); }, [roadPreview, props.onRoadPreview]);
   useEffect(() => () => props.onRoadPreview?.([]), [props.onRoadPreview]);
   const pendingTarget = pending?.quote.targets[pending.index];
-  const responseRealm = pending?.quote.targets[pending.index]?.responders[pending.responseIndex];
+  const responseRealm = orderResponder15(pending);
+  const responseGroups = pending && responseRealm === actingRealm && !isStrategicUI15(pending.order.kind)
+    ? responseHoldingGroups15(s, sc, b, pending, responseAuthorization15(s, sc, b, pending, authorization))
+    : [];
+  const chosenGroups = responseGroups.filter(g => targets.includes(g.records[0]!.id));
   const own = s.holdings.filter((h) => h.realmId === actingRealm);
   const contest = useMemo(() => kind === 'contest' || kind === 'restore-holding'
     ? contestChoices15(s, actingRealm, kind === 'restore-holding') : undefined, [kind, s, actingRealm]);
@@ -339,7 +370,7 @@ export function Orders15(
   };
   const makeOrder = (): DevelopmentOrder15 => {
     if (strategic) return strategicOrderFromInput15(kind, props.selected, strategicDraft);
-    if (development) return developmentOrder15(kind, developmentDraft);
+    if (development || kind === 'build-palace') return developmentOrder15(kind, developmentDraft);
     const provinceId = targetId;
     switch (kind) {
       case 'recruit-lieutenant':
@@ -361,8 +392,6 @@ export function Orders15(
         return { kind, provinceId };
       case 'increase-court':
         return { kind, opportunity };
-      case 'build-palace':
-        return { kind, provinceId, opportunity };
       case 'trade-route':
         return {
           kind,
@@ -448,7 +477,7 @@ export function Orders15(
   const casterSheet = b.characters?.records.find((c) => c.id === actorId);
   const content = (
     <fieldset className="domain-order" disabled={busy || !!p.awaitingMaintenance}>
-      <legend>{orderName15(kind)}</legend>
+      <legend>{orderTitle}</legend>
       {quoted || pending ? <p>Acting character · {characterName15(sc, pending?.authorization.characterId ?? actorId)}</p> : (
         <CharacterField15 props={props} id={actorId}>
           <label>
@@ -467,13 +496,22 @@ export function Orders15(
         Domain {opportunities.standardAvailable ? 'available' : 'used'} · Personal {opportunities.personalAvailable ? 'available' : 'used'} · Court {opportunities.courtSlots.length}
       </p>}
       {!opportunities.actor.eligible && <p>{opportunities.actor.reason}</p>}
+      {kind === 'build-palace' && palaceTarget && (
+        <div className="sierra-palace">
+          <PalaceIcon15 />
+          <div>
+            <strong>{provinceName15(sc, palaceTarget)} · {palaceLevel ? `Level ${palaceLevel} → ${palaceLevel + 1}` : 'New palace · Level 1'}</strong>
+            <p>Ready next round. Each funded level at your Court seat adds 1 capacity and costs 0.5 GB per season.</p>
+          </div>
+        </div>
+      )}
       {pending ? (
         <div className="br15-order-result">
           <h3>
-            {orderName15(pending.order.kind)} ·{' '}
+            {pending.order.kind === 'build-palace' ? orderTitle : orderName15(pending.order.kind)} ·{' '}
             {pending.status === 'reserved' ? 'Awaiting confirmation' : 'In progress'}
           </h3>
-          <DevelopmentOrderSummary15 scenario={sc} order={pending.order} quote={pending.quote}
+          <DevelopmentOrderSummary15 state={s} scenario={sc} order={pending.order} quote={pending.quote}
             currentTargetIndex={pending.status === 'committed' ? pending.index : undefined} />
           <p>
             {formatGold(pending.quote.gold)} / {formatRegency(pending.quote.rp)} · actor{' '}
@@ -518,16 +556,16 @@ export function Orders15(
                   <option value="oppose">Oppose</option>
                 </select>
               </label>
-              {!isStrategicUI15(pending.order.kind) && <label>
+              {responseGroups.length > 0 ? <label>
                 Contributing holdings
-                <select multiple value={targets} onChange={(e) => setTargets(multi(e))}>
-                  {own.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {holdingName(h.id)}
+                <select multiple size={Math.max(2, Math.min(4, responseGroups.length))} value={targets} onChange={(e) => setTargets(multi(e))}>
+                  {responseGroups.map((g) => (
+                    <option key={g.key} value={g.records[0]!.id}>
+                      {provinceName15(sc, g.provinceId)} · {g.type[0]!.toUpperCase() + g.type.slice(1)} {String(g.activeLevel)} · {realmName(g.realmId)}
                     </option>
                   ))}
                 </select>
-              </label>}
+              </label> : !isStrategicUI15(pending.order.kind) && <p>No eligible holdings here. You can bid RP or pass.</p>}
               <label>
                 RP bid
                 <input value={bid} onChange={(e) => setBid(e.target.value)} />
@@ -540,7 +578,7 @@ export function Orders15(
                       orderId: pending.id,
                       authorization: responseAuthorization15(s, sc, b, pending, authorization),
                       side: responseSide,
-                      holdingIds: isStrategicUI15(pending.order.kind) ? [] : targets,
+                      holdingIds: chosenGroups.map(g => g.records[0]!.id),
                       bid: points(),
                     }),
                   )
@@ -580,11 +618,6 @@ export function Orders15(
         <>
           <div className="domain-draft" hidden={!!quoted}>
 
-          {kind === 'build-palace' && (
-            <p>
-              Palace construction improves Court capacity. Choose Fortify in the Action selector for ordinary castle construction.
-            </p>
-          )}
           {development && !quoted && <DevelopmentActionFields15 state={s} scenario={sc} realmId={actingRealm}
             kind={kind} onKind={setKind} draft={developmentDraft} contest={contest} onSelect={props.onSelect}
             onChange={(patch) => {
@@ -599,9 +632,16 @@ export function Orders15(
             <label>
               Action
               <select
-                value={kind}
+                value={kind === 'build-palace' && upgrading ? 'upgrade-palace' : kind}
                 onChange={(e) => {
-                  setKind(e.target.value as typeof kind);
+                  const choice = e.target.value;
+                  if (choice === 'build-palace' || choice === 'upgrade-palace') {
+                    const upgrade = choice === 'upgrade-palace';
+                    setUpgrading(upgrade);
+                    const eligible = palaceSites.filter(p => !!p.palaceLevel === upgrade);
+                    if (eligible.length && !eligible.some(p => p.id === props.selected)) props.onSelect(eligible[0]!.id);
+                    setKind('build-palace');
+                  } else setKind(choice as typeof kind);
                   setTargets([]);
                 }}
               >
@@ -610,10 +650,12 @@ export function Orders15(
                     (actionForOrder15(kind)?.orders as readonly string[] | undefined)?.includes(id),
                   )
                   .map(([id]) => (
-                    <option key={id} value={id}>
+                    <option key={id} value={id} disabled={id === 'build-palace' && !palaceSites.some(p => !p.palaceLevel)}>
                       {orderName15(id)}
                     </option>
                   ))}
+                {(kind === 'fortify' || kind === 'build-palace') &&
+                  <option value="upgrade-palace" disabled={!palaceSites.some(p => p.palaceLevel > 0)}>Upgrade Palace</option>}
               </select>
             </label>
           )}
@@ -635,7 +677,8 @@ export function Orders15(
               Target province
               <select value={targetId} disabled={sites?.length === 0} onChange={(e) => props.onSelect(e.target.value)}>
                 {!targetId && <option value="" disabled>{sites?.length === 0
-                  ? kind === 'tax-decree' ? 'No eligible province for this change' : 'No eligible province'
+                  ? kind === 'tax-decree' ? 'No eligible province for this change' :
+                    kind === 'build-palace' && upgrading ? 'No palace available to upgrade' : 'No eligible province'
                   : 'Choose a province'}</option>}
                 {sc.provinces.filter(p => !sites || sites.some(x => x.id === p.id)).map(p => (
                   <option key={p.id} value={p.id}>{p.name}</option>
@@ -1035,6 +1078,7 @@ export function Orders15(
                   {quoted.quote.extension.units15
                     .map((u) => `${u.count} × ${sc.units.find((x) => x.id === u.type)?.name ?? u.type}`)
                     .join(', ')}
+                  {' · '}{summonConsequences15(sc, quoted.quote.extension.summonGrievanceRealmId)}
                 </p>
               )}
               {quoted.quote.extension?.kind === 'cast' && quoted.quote.extension.transport15 && (
@@ -1049,13 +1093,16 @@ export function Orders15(
                 </p>
               )}
               {strategic && <><p>{strategicTargetSummary15(s, sc, quoted.order)}</p><StrategicQuoteDetails15 state={s} scenario={sc} order={quoted.order} quote={quoted.quote} /></>}
-              {!strategic && quoted.quote.targets.map((t, i) => (
-                <p key={i}>
-                  {sc.provinces.find((p) => p.id === t.provinceId)?.name} · {actionChance(actionThreshold15(quoted.order, quoted.quote, t), percent)}{t.responders.length > 0 && ' before responses'} ·{' '}
-                  {formatGold(t.gold)} · {formatRegency(t.bid)} · responses{' '}
-                  {t.responders.map(realmName).join(', ') || 'none'}
-                </p>
-              ))}
+              {!strategic && quoted.quote.targets.map((t, i) => {
+                const responders = otherResponders15(t, quoted.quote.realmId);
+                return (
+                  <p key={i}>
+                    {sc.provinces.find((p) => p.id === t.provinceId)?.name} · {actionChance(actionThreshold15(quoted.order, quoted.quote, t), percent)}{responders.length > 0 && ' before responses'} ·{' '}
+                    {formatGold(t.gold)} · {formatRegency(t.bid)} · responses{' '}
+                    {responders.map(realmName).join(', ') || 'none'}
+                  </p>
+                );
+              })}
               {!quoted.quote.funded && <p>Available funds do not cover this quote.</p>}
             </div>
           )}
@@ -1069,7 +1116,7 @@ export function Orders15(
     </fieldset>
   );
   if (result) return <SierraActionFrame pack={props.pack}
-    title={actionForOrder15(kind)?.label ?? orderName15(kind)} contentKey={'result-' + result.id}
+    title={frameTitle} contentKey={'result-' + result.id}
     onClose={props.onClose}
     buttons={[
       {label: 'Back', onClick: () => setWatched(undefined)},
@@ -1086,7 +1133,7 @@ export function Orders15(
   </SierraActionFrame>;
   const reviewDisabled = historyOpen || (!!sites && !targetId) || (kind === 'seizure' && (!holdingId || !victims.length)) || busy || !!p.awaitingMaintenance || !!pending ||
     (props.delegatedActor !== undefined && !actors.some((c) => c.id === actorId)) ||
-    (quoted ? !quoted.quote.funded : strategic ? !strategicReview?.order : development ? !developmentReview?.order : kind === 'cast-realm' && !realmSpellSupport15(sc, spellId).implemented);
+    (quoted ? !quoted.quote.funded : strategic ? !strategicReview?.order : development || kind === 'build-palace' ? !developmentReview?.order : kind === 'cast-realm' && !realmSpellSupport15(sc, spellId).implemented);
   const cost = pending?.quote ?? quoted?.quote ?? developmentReview?.quote ?? strategicReview?.quote;
   const resources = <div className="sierra-price">
     <span>Available · {formatGold(funds.goldAvailable)} · {formatRegency(funds.availableForNewObligations)}</span>
@@ -1108,13 +1155,17 @@ export function Orders15(
     >
       {content}
     </RealmMagicFrame>
-  ) : <SierraActionFrame pack={props.pack} title={actionForOrder15(kind)?.label ?? orderName15(kind)}
+  ) : <SierraActionFrame pack={props.pack} title={frameTitle}
     contentKey={pending?.status ?? (quoted ? 'review' : historyOpen ? 'history' : 'draft')}
     onClose={props.onClose} primary={{ label: quoted ? 'Confirm Order' : 'Review Order', onClick: quoted ? confirmQuote : review, disabled: reviewDisabled }}
     cancelDisabled={busy || !!pending} error={props.errorMessage} resources={resources}>{content}</SierraActionFrame>;
 }
 
-export function Court15(props: Props & { onError: (s: string) => void; page: string }) {
+export function Court15(props: Props & {
+  onError: (s: string) => void; page: string;
+  canOrderPalace: (id: string) => boolean;
+  onUpgradePalace: (provinceId: string) => void;
+}) {
   const { state: s, scenario: sc, overlays: b, busy, issue } = props;
   const actingRealm = props.actingRealm ?? playerCommandRealm15(s, sc);
   const auth = playerAuthorization15(s, sc);
@@ -1377,18 +1428,25 @@ export function Court15(props: Props & { onError: (s: string) => void; page: str
           <button onClick={() => send({ kind: 'fund-court', authorization: auth })}>
             Fund current Court · {formatGold(court.upkeep)}
           </button>
-          {s
-            .courtActions15!.state.palaces.filter((p) => p.realmId === actingRealm)
-            .map((p) => (
-              <p key={p.id}>
-                Palace {p.level}, funded {p.fundedSeason === s.turn ? p.fundedLevel : 0}
-                <button
-                  onClick={() => send({ kind: 'fund-palace', authorization: auth, palaceId: p.id })}
-                >
-                  Fund completed unpaid levels · 0.5 GB each
-                </button>
-              </p>
-            ))}
+          {s.courtActions15!.state.palaces.filter(p => p.realmId === actingRealm).map(p => {
+            const funded = p.fundedSeason === s.turn ? p.fundedLevel : 0;
+            const name = provinceName15(sc, p.provinceId);
+            return <div key={p.id} className="sierra-palace" role="group" aria-label={`${name} palace`}>
+              <PalaceIcon15 />
+              <div>
+                <strong>{name} Palace · {palaceStatus15(p)}</strong>
+                {!!p.level && <> · Funded {funded}/{p.level}</>}
+                <div>
+                  {!!p.level && <button disabled={!props.canOrderPalace(p.provinceId)}
+                    onClick={() => props.onUpgradePalace(p.provinceId)}>Upgrade Palace</button>}
+                  {funded < p.level && <button disabled={!legalCourtSeat15(s, actingRealm, p.provinceId)}
+                    onClick={() => send({ kind: 'fund-palace', authorization: auth, palaceId: p.id })}>
+                    Fund completed unpaid levels · 0.5 GB each
+                  </button>}
+                </div>
+              </div>
+            </div>;
+          })}
         </>
       )}
       {props.page === 'occupation' && (

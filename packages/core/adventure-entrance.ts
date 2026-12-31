@@ -1,3 +1,5 @@
+import { levels, needsBspRings, bySite, playableSites as expeditions, seaward, isExpedition, type Expedition } from './adventure-expeditions';
+import { initialHarbour } from './seaward';
 import { createParty, partyResult } from './adventure-party';
 import { partyMembers, PARTY_LIMIT } from './adventure-participant-state';
 /** Source worlds and replay contracts. The Court owns admission and result consumption. */
@@ -7,7 +9,7 @@ import { qualifiedAdventureParticipantSchema, validateAdventureParticipant, admi
 import { overlayFingerprint, sameJSONForm } from './overlay-fingerprint';
 import { sectorRings } from '../import-tools/battlefield';
 import { startTower } from './adventure-malentor';
-import { PALACE_SOURCES, PALACE_QUEST, palaceGeometry, MALENTOR_PRESENTED_SECTORS, MALENTOR_WALK_SECTORS, TOWER_SECTORS, joinMalentorMaps, CAVE_WAD_SHA, CAVE_SCN_SHA, type AdventureSpace,
+import { PALACE_SOURCES, PALACE_QUEST, palaceGeometry, MALENTOR_PRESENTED_SECTORS, MALENTOR_WALK_SECTORS, TOWER_SECTORS, joinAdventureMaps, joinMalentorMaps, CAVE_WAD_SHA, CAVE_SCN_SHA, type AdventureSpace,
   type AdventurePack, type decodePalaceScene, type decodeMalentorScene } from '../import-tools/adventure';
 import { adventureCommand, towerCommand, idleAdventureInput, issueAdventure, stepAdventure, sectorAt,
   type AdventureWorld, type AdventureState } from './adventure-exploration';
@@ -69,6 +71,44 @@ export function createPalaceWorld(input: AdventureSpace & {pack: AdventurePack; 
     dialogs: [], opening: 0, spawn: {id:spawn.id,x:spawn.x,y:spawn.y,angle:spawn.angle},
     door: {sector:461,lines:[1883,1886],closed:128,open:246,rate:6} };
   return freezeData({ ...data, fingerprint: overlayFingerprint(JSON.parse(JSON.stringify(data))) });
+}
+export function createExpeditionWorld(input: AdventureSpace & {pack:AdventurePack;scene:{wad:string;questType:number};other?:AdventureSpace}): AdventureWorld {
+  const {pack,scene,other}=input, key=pack.sceneId;
+  if (!isExpedition(key)) throw Error('Unknown expedition.');
+  const level=levels[key];
+  if (!!other!==!!level || level && (level.sector!==input.wad.sectors.length || level.line!==input.wad.lines.length || level.thing!==input.wad.things.length))
+    throw Error('Wrong expedition level layout.');
+  const source = level && other ? joinAdventureMaps(input,other,level.offset) : input;
+  const { cells } = source;
+  let wad = source.wad;
+  if (key === 'FELLP_KW') {
+    // The isolated coin pile is outside every floor. Restore the original
+    // placement ID beside chest 400 and the other piles 401, 403–407.
+    const pile = wad.things[402];
+    if (pile?.type !== 229 || pile.x !== 1312 || pile.y !== 2520 || pile.offset !== 4032)
+      throw Error('Unexpected Kal-Saitharak coin source.');
+    const things = wad.things.slice();
+    things[402] = { ...pile, x:520, y:-1024 };
+    wad = { ...wad, things };
+  }
+  if (level) for(const [from,to] of level.links) {
+    const gate=wad.lines[from]!, arrival=wad.lines[to]!;
+    if(gate.special!==11 || arrival.special!==0 || !gate.tag || gate.tag!==arrival.tag ||
+       (from<level.line)===(to<level.line) || !level.exits[from<level.line?0:1]!.includes(gate.tag))
+      throw Error('Wrong inter-level crossing.');
+  }
+  const site=expeditions[key], spawn=input.wad.things.find(t=>t.type===1);
+  if (pack.slice!==key+'-v1' || Object.entries(site.sources).some(([id,sha])=>pack.resources[id]?.sha256!==sha) ||
+    scene.wad.toUpperCase()!==key+'.WAD' || scene.questType!==site.quest.type ||
+    wad.things[site.quest.thing]?.type!==scene.questType || wad.things.filter(t=>t.type===scene.questType).length!==1 ||
+    !spawn || input.wad.things.filter(t=>t.type===1).length!==1)
+    throw Error('Unqualified expedition sources '+key);
+  const sector=site.doors[0] ?? -1, closed=wad.sectors[sector]?.floor ?? 0;
+  const data={wad,cells,tower:true,expedition:key,qualifiedSectors:wad.sectors.map(s=>s.id),
+    regions:wad.sectors.map(({id:sector})=>({sector,rings:needsBspRings(key,sector) ? cells.filter(c=>c.sector===sector).map(c=>c.points) : sectorRings(wad,sector,true)})),
+    dialogs:[],opening:0,spawn:{id:spawn.id,x:spawn.x,y:spawn.y,angle:spawn.angle},
+    door:{sector,lines:[] as number[],closed,open:closed,rate:6}};
+  return freezeData({...data,fingerprint:overlayFingerprint(JSON.parse(JSON.stringify(data)))});
 }
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const entranceDescriptor = z.strictObject({
@@ -147,7 +187,20 @@ const palaceDescriptor = towerDescriptor.extend({
   wad: z.literal(PALACE_SOURCES['WADS/NOWEL_KW.WAD']),
   scene: z.literal(PALACE_SOURCES['SCENES/NOWEL_KW.SCN']),
 });
-export const rulerEntranceDescriptor = z.discriminatedUnion('contract', [towerDescriptor, palaceDescriptor]);
+function expeditionDescriptor<T extends Expedition>(key:T) {
+  const site=expeditions[key], sources:Record<string,string>=site.sources;
+  return towerDescriptor.extend({
+    contract:z.literal(`${key}-ruler-entrance-v3` as const), siteId:z.literal(site.siteId),
+    id:z.string().regex(new RegExp('^'+key+'-ruler:[a-f0-9]{16}$')),
+    wad:z.literal(sources['WADS/'+key+'.WAD']!),scene:z.literal(sources['SCENES/'+key+'.SCN']!)
+  });
+}
+const seawardDescriptor=towerDescriptor.omit({wad:true,scene:true}).extend({
+  contract:z.literal('SEAWARD-ruler-entrance-v3'), siteId:z.literal(seaward.siteId),
+  id:z.string().regex(/^SEAWARD-ruler:[a-f0-9]{16}$/), world:z.literal(seaward.world),
+  route:z.literal('sea-to-seaward-v1'),
+});
+export const rulerEntranceDescriptor = z.discriminatedUnion('contract', [seawardDescriptor,towerDescriptor, expeditionDescriptor('ENDIE_MW'), expeditionDescriptor('BORD_KG'), expeditionDescriptor('BARRO_MW'), expeditionDescriptor('WINTE_XX'), expeditionDescriptor('SHADC_MW'), expeditionDescriptor('SHADG_TW'), expeditionDescriptor('SONNE_KW'), expeditionDescriptor('CALRI_KW'), expeditionDescriptor('ROURV_MW'), expeditionDescriptor('LOFTO_MW'), expeditionDescriptor('MOONS_KW'), expeditionDescriptor('HAES_KW'), expeditionDescriptor('BRAEM_MW'), expeditionDescriptor('AEREL_MW'), expeditionDescriptor('FALCOMW'), expeditionDescriptor('FELLP_KW'), expeditionDescriptor('RHOUB_KW'), expeditionDescriptor('SPIDFELL'), expeditionDescriptor('STORM_KW'), expeditionDescriptor('ILIEN_MW'), expeditionDescriptor('CAERL_KW'), expeditionDescriptor('ANSIE_TW'), expeditionDescriptor('BINDI_MW'), expeditionDescriptor('BLACK_PW'), palaceDescriptor]);
 export type RulerEntranceState = AdventureState<z.infer<typeof rulerEntranceDescriptor>>;
 export type VisitEntranceState = AdventureState<EntranceDescriptor | z.infer<typeof rulerEntranceDescriptor>>;
 export function createRulerEntrance(w: AdventureWorld, input: AdventureParticipant,
@@ -156,26 +209,30 @@ export function createRulerEntrance(w: AdventureWorld, input: AdventureParticipa
   const initialize = hpPolicy === 'hd-first-admission-maximum-v1';
   if (p.origin !== 'live-campaign' || p.campaign === null || (initialize
     ? p.hpAuthority !== 'unrecorded' || p.currentHP !== null
-    : p.hpAuthority !== 'character-editor' || p.currentHP === null || p.currentHP <= 0))
-    throw Error('The entrance requires a living leader with positive recorded HP or first-entry initialization.');
-  const name = w.palace ? 'NOWEL_KW' : 'DOOM_MW', contract = name + '-ruler-entrance-v3';
+    : p.hpAuthority !== 'character-editor' || p.currentHP === null || p.currentHP < 0))
+    throw Error('The entrance requires a living leader and matching HP source.');
+  const site=w.expedition && expeditions[w.expedition];
+  const name = w.expedition ?? (w.palace ? 'NOWEL_KW' : 'DOOM_MW'), contract = name + '-ruler-entrance-v3';
   const identity = overlayFingerprint({ contract, world: w.fingerprint, participant: p.fingerprint, hpPolicy });
-  const start = w.palace ? {
-    descriptor: { world:w.fingerprint, siteId:'original-adventure-05', wad:PALACE_SOURCES['WADS/NOWEL_KW.WAD'],
-      scene:PALACE_SOURCES['SCENES/NOWEL_KW.SCN'], returnAuthority:'none' },
-    tick:0, position:{ x:w.spawn.x, y:w.spawn.y, sector:687, floor:0, yaw:w.spawn.angle*10, pitch:0 },
+  const source:Record<string,string>=site && 'sources' in site ? site.sources : PALACE_SOURCES;
+  const sector=site||w.palace ? sectorAt(w,w.spawn)! : 56;
+  const start = site || w.palace ? {
+    descriptor: { world:w.fingerprint, siteId:site?.siteId??'original-adventure-05', ...(name==='SEAWARD'?{route:'sea-to-seaward-v1'}:{wad:source['WADS/'+name+'.WAD'],
+      scene:source['SCENES/'+name+'.SCN']}), returnAuthority:'none' },
+    tick:0, position:{ x:w.spawn.x, y:w.spawn.y, sector, floor:w.wad.sectors[sector]!.floor, yaw:w.spawn.angle*10, pitch:0 },
     held:idleAdventureInput(), door:{height:w.door.closed,goal:w.door.closed}, seen:[], dialog:0,
-    feedback:'Find the Stone Key in the west wing.', inputs:[], phase:'exploring' as const,
+    feedback:site ? ('rescue' in site?'Rescue ':'Recover ')+site.quest.name+' and return alive.' : 'Find the Stone Key in the west wing.', inputs:[], phase:'exploring' as const,
   } : createEntrance(w);
   const descriptor = rulerEntranceDescriptor.parse({ ...start.descriptor,
     version: 3, contract, id: name + '-ruler:' + identity.slice(0, 16),
     seed: parseInt(identity.slice(0, 8), 16), mode: 'ruler-entrance', hpPolicy,
-    party: partyMembers(p).map(m=>({id:m.id,participant:m.fingerprint,hp:m.currentHP??m.maximumHP,maximumHP:m.maximumHP})) });
+    party: partyMembers(p).map(m=>({id:m.id,participant:m.fingerprint,hp:m.maximumHP,maximumHP:m.maximumHP})) });
   const visit: RulerEntranceState = { ...start, descriptor, rng: descriptor.seed };
   if (w.tower) {
+    if(w.expedition==='SEAWARD'){visit.seaward=initialHarbour(); visit.feedback=seaward.guide;}
     visit.tower = startTower(w,visit,p,descriptor.party[0]!.hp);
     visit.team=createParty(p,visit,w);
-    if (!w.palace) visit.feedback = 'Seek the Hammer of Thunder. Follow the lower stair past the wooden hall.';
+    if (!site && !w.palace) visit.feedback = 'Seek the Hammer of Thunder. Follow the lower stair past the wooden hall.';
   }
   return visit;
 }
@@ -213,14 +270,15 @@ export function visitEntranceResult(s: VisitEntranceState) {
   if (s.descriptor.version === 1) return entranceResult(s as EntranceState);
   if (s.phase !== 'ended') return;
   const tower = s.tower;
-  const objective = s.descriptor.siteId === 'original-adventure-05' ? {thing:PALACE_QUEST.thing, type:PALACE_QUEST.type} : {thing:44,type:393};
-  const success = tower && s.reason==='returned' && tower.hp>0 && tower.taken.includes(objective.thing);
+  const quest=bySite(s.descriptor.siteId)?.quest;
+  const objective = quest ? {thing:quest.thing,type:quest.type} : s.descriptor.siteId === 'original-adventure-05' ? {thing:PALACE_QUEST.thing, type:PALACE_QUEST.type} : {thing:44,type:393};
+  const success = tower && s.reason==='returned' && tower.hp>0 && (s.seaward ? !!s.seaward.result : tower.taken.includes(objective.thing));
   return { version: 3 as const, contract: s.descriptor.contract, id: s.descriptor.id, world: s.descriptor.world,
     tick: s.tick, reason: s.reason!, position: { ...s.position }, rng: s.rng,
     returnAuthority: 'none' as const, campaignEffects: [], party: s.team?partyResult(s.team):s.descriptor.party,
     ...(tower ? { outcome: success ? 'success' : tower.hp===0 ? 'defeat' : 'withdrawal',
       recovered: [...tower.taken], defeated: tower.foes.filter(g=>!g.hp).map(g=>g.thing),
-      ...(success ? {completed:true, objective} : {}) } : {}),
+      ...(success ? {completed:true, ...(s.seaward?{crossing:s.seaward.result}:{objective})} : {}) } : {}),
     replayDigest: overlayFingerprint(exportVisitEntrance(s)) };
 }
 export function validateVisitEntranceResult(input: unknown, replay: unknown, w: AdventureWorld, p?: AdventureParticipant, hpPolicy?: AdmissionHPPolicy) {

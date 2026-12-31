@@ -29,6 +29,7 @@ export function compactCourtEvidence15(state: Birthright15Campaign): CourtEvent[
       if (
         (r.kind === 'commit' && initialized.has(r.orderId)) ||
         (r.kind === 'adventure-checkpoint' && visits.has(r.orderId)) ||
+        (r.kind === 'resolve' && visits.has(r.orderId)) ||
         (r.kind === 'strategic-item' && r.operation.kind === 'use' && tomes.has(r.instanceId))
       ) {
         const old = evidence.get(e.id);
@@ -146,7 +147,8 @@ export function compactCourtProjection15(state: Birthright15Campaign): CourtProj
   for (const c of next.politics?.claims ?? []) linked.add(c.orderId);
   for (const c of next.politics?.contested ?? []) linked.add(c.orderId);
   for (const x of next.politics?.military ?? []) linked.add(x.id);
-  for (const e of next.military?.engagements ?? []) if (e.origin === 'transport') linked.add(e.reference);
+  for (const e of next.military?.engagements ?? [])
+    if (e.origin === 'transport' || e.origin === 'summon') linked.add(e.reference);
   const unsettled = state.regency15?.state.reservations.filter(
     (r) => r.status === 'reserved' || r.status === 'committed',
   );
@@ -155,7 +157,8 @@ export function compactCourtProjection15(state: Birthright15Campaign): CourtProj
     o.order.kind === 'adventure-entrance' || linked.has(o.id) ||
     // assetPaymentRealms15 traces unit payroll across accepted transfers, even after a split.
     (o.order.kind === 'diplomacy' && o.status === 'completed' && o.results[0]?.success &&
-      o.quote.diplomatic?.assets?.some((asset) => asset.armies?.length)) ||
+      o.quote.diplomatic?.assets?.some((asset) =>
+        asset.armies?.length || o.quote.seasonIndex + 12 > state.turn)) ||
     unsettled?.some((r) => r.id.startsWith(`inc5-${o.id}-`)),
   );
   return next;

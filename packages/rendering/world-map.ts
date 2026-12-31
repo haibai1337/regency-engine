@@ -18,9 +18,11 @@ import { sourcePotential } from '../core/selectors';
 import type { MapCallbacks, MapView } from './types';
 import type { AnuireResearch } from '../world-data/anuire-research';
 import { MapBorders } from './map-borders';
+import { MaritimeRoutes } from './maritime-routes';
+import { charterBetween } from '../core/maritime';
 import { holdingMarkers, type HoldingMarker } from './holding-markers';
 import { TerrainIllustration } from './terrain-art';
-import { architecturalSites, type ArchitecturalSite } from './architecture';
+import { architecturalSites, mapPalaces, palaceIcon, palaceMarkers, type ArchitecturalSite } from './architecture';
 import { originalPlaceGraphicIndex } from '../import-tools/art-identities';
 import { landscapeBoundsFor } from './landscape-extent';
 import { figureColorGroup, figureLiveryHex, recolorFigurePixels } from './figure-livery';
@@ -91,6 +93,7 @@ export class WorldMap {
   private architecturalBottom = new Map<string, number>();
   private lastSiteScale: number | undefined;
   private routes = new Graphics();
+  private sailings = new MaritimeRoutes();
   private roadPreview = new Graphics();
   private terrain = new TerrainIllustration(() => {
     if (this.ready && !this.stopped) this.render();
@@ -112,6 +115,7 @@ export class WorldMap {
       mirrored?: boolean;
       architecture?: ArchitecturalSite;
       holdingExtent?: number;
+      palaceBadge?: Text;
     }
   >();
   private highlights = new Graphics();
@@ -218,6 +222,7 @@ export class WorldMap {
         ...art.icons,
         ...Object.values(art.troopIcons ?? {}),
         'A_INF',
+        'CROWNA_A',
         ...originalCharacterFigureNames,
       ]),
     ];
@@ -261,8 +266,13 @@ export class WorldMap {
     // Keep the earlier atlas as fallback if the small corrected monster pack is absent.
     const creatures = Assets.load<Texture>('/original/enhanced/strategic-figures/' + monsterFigures.file)
       .catch(() => undefined);
-    const [, , corrected] = await Promise.all([icons, atlases, creatures]);
+    const palace = Assets.load<Texture>(palaceIcon).catch(() => undefined);
+    const [, , corrected, building] = await Promise.all([icons, atlases, creatures, palace]);
     if (this.stopped) return;
+    if (building) {
+      building.source.autoGenerateMipmaps = true;
+      this.textures.set('palace', building);
+    }
     if (corrected?.width === monsterFigures.width && corrected.height === monsterFigures.height) {
       corrected.source.scaleMode = 'linear';
       for (const f of monsterFigures.frames) {
@@ -376,6 +386,7 @@ export class WorldMap {
       }
       this.world.addChild(
         this.routes,
+        this.sailings.graphics,
         this.borders,
         this.frontiers.graphics,
         this.sites,
@@ -484,6 +495,10 @@ export class WorldMap {
             this.host.clientWidth / this.size.width,
             this.host.clientHeight / this.size.height,
           ) * 1.12;
+        // Frame the peninsula and the whole strait on the native bitmap.
+        // The extra southern margin remains available when panning.
+        const southern = this.scenario.provinces.find(p=>p.id === this.view.selected)?.regionId === 'mieres';
+        if (southern) this.scale = Math.max(this.scale, Math.min(this.host.clientWidth/830,this.host.clientHeight/500));
         this.world.scale.set(this.scale);
         const center = this.scenario.provinces.find((p) => p.id === this.view.selected)?.center ?? [
           this.size.width / 2,
@@ -507,6 +522,7 @@ export class WorldMap {
     }
   }
   private render() {
+    this.sailings.draw(this.scenario.maritimeRoutes,this.view,this.scale,this.hovered);
     if (this.originalBackground)
       this.originalBackground.visible = !this.illustrated || !this.terrain.baseStats.opaque;
     this.host.dataset.cameraX = String(this.world.x);
@@ -677,7 +693,7 @@ export class WorldMap {
       (event.clientY - b.top) * this.host.clientHeight / b.height,
     ] as const;
   }
-  private hit(x: number, y: number) {
+  private hit(x: number, y: number, routes = false) {
     const wx = (x - this.world.x) / this.scale,
       wy = (y - this.world.y) / this.scale;
     return (
@@ -686,7 +702,7 @@ export class WorldMap {
         return (
           wx >= b[0]! && wy >= b[1]! && wx <= b[2]! && wy <= b[3]! && insideProvince(wx, wy, p)
         );
-      })?.id ?? null
+      })?.id ?? (routes ? this.sailings.hit(wx,wy) : null)
     );
   }
   private down = (e: PointerEvent) => {
@@ -722,7 +738,7 @@ export class WorldMap {
       }
       return;
     }
-    const id = this.hit(x!, y!);
+    const id = this.hit(x!, y!, true);
     if (id !== this.hovered) {
       this.hovered = id;
       this.host.style.cursor = id ? 'pointer' : 'grab';
@@ -757,12 +773,13 @@ export class WorldMap {
         this.render();
       }
       else {
-        const id = meta?.provinceId ?? this.hit(x!, y!);
+        const id = meta?.provinceId ?? this.hit(x!, y!, true);
         if (id) {
-          // A holding or fort icon is an inspection target, not bare ground for a paid march.
+          // Building icons are inspection targets. Only open ground starts a paid march.
           const site = this.view.marchTargets?.includes(id) && [...this.sceneMarkers].some(
             ([sprite, marker]) => marker.role === 'site' && sprite.visible && sprite.renderable &&
-              sprite.getBounds().containsPoint(x, y),
+              (sprite.getBounds().containsPoint(x, y) ||
+                (marker.palaceBadge?.visible && marker.palaceBadge.getBounds().containsPoint(x, y))),
           );
           this.callbacks.select(id, site);
         }
@@ -880,9 +897,10 @@ export class WorldMap {
     }
     const forceRight = new Map<string, number>();
     const counters: Text[] = [];
+    let selectedPalace = false;
     for (const child of this.markers.children) {
       if (child instanceof Text) {
-        counters.push(child);
+        if (child.label !== 'palace-badge') counters.push(child);
         continue;
       }
       if (!(child instanceof Sprite)) continue;
@@ -897,6 +915,22 @@ export class WorldMap {
               this.view.overlay === 'military' ||
               meta.provinceId === this.view.selected ||
               this.visibleForces.has(meta.owner))));
+      if (meta.palaceBadge) {
+        const badge = meta.palaceBadge;
+        const size = Math.min(72, Math.max(15, meta.width * z));
+        child.scale.set(size / (z * Math.max(child.texture.width, child.texture.height)));
+        badge.visible = child.visible && size >= 23;
+        if (child.visible) {
+          occupied.push({ x: sx(child.x), y: sy(child.y), w: size, h: size });
+          if (badge.visible) {
+            if (meta.provinceId === this.view.selected) selectedPalace = true;
+            badge.scale.set(1 / z);
+            badge.position.set(child.x + child.width * 0.39, child.y + child.height * 0.35);
+            occupied.push({ x: sx(badge.x), y: sy(badge.y), w: badge.width * z, h: badge.height * z });
+          }
+        }
+        continue;
+      }
       if (!child.visible && this.lastSiteScale === z) continue;
       const markerScale =
         (meta.holdingExtent !== undefined
@@ -979,17 +1013,22 @@ export class WorldMap {
       place(
         item.label,
         id === this.view.selected ? (compact ? 17 : 19) : compact ? 14 : 16,
-        [[x, Math.max(y + 24 / z, bottom + 20 / z)], [x, y]],
+        // The coastal port and keep flank the capital. Leave the space
+        // between them for its two-line name and province levels.
+        [[x, id === 'mieres-seaward' ? y + 31 / z : Math.max(y + 24 / z, bottom + 20 / z)], [x, y]],
         false,
         force,
         id,
       );
     };
     for (const item of this.shapes.values()) item.label.visible = false;
+    // At inspection zoom a realm title can otherwise take the only gap below the palace.
+    const selectedFirst = selectedPalace || this.view.selected.startsWith('mieres-');
+    if (selectedFirst) province(this.view.selected, true);
     for (const realm of this.realmLabels) {
       place(realm.text, compact ? (z < 0.36 ? 13 : z < 0.65 ? 15 : 18) : 20, realm.anchors, true);
     }
-    province(this.view.selected, true);
+    if (!selectedFirst) province(this.view.selected, true);
     if (this.hovered && this.hovered !== this.view.selected) province(this.hovered, true);
     for (const child of counters) {
       const army = child.label.startsWith('army-');
@@ -1404,6 +1443,7 @@ export class WorldMap {
       state.characters !== this.lastState.characters ||
       state.holdings !== this.lastState.holdings ||
       state.fortifications !== this.lastState.fortifications ||
+      mapPalaces(state) !== mapPalaces(this.lastState) ||
       state.ports !== this.lastState.ports ||
       state.playerRealm !== this.lastState.playerRealm;
     if (changed || visualKey !== this.overlay) {
@@ -1424,6 +1464,7 @@ export class WorldMap {
         anchors.length = 0;
         if (Array.isArray(point) && owned.some((p) => insideProvince(+point[0], +point[1], p)))
           anchors.push([+point[0], +point[1]]);
+        if (owned.some(p=>p.id==='mieres-mielen')) anchors.push([475,1992]);
         for (const p of owned) anchors.push(p.center);
       }
       this.realmLabels.sort(
@@ -1447,7 +1488,7 @@ export class WorldMap {
           item = this.shapes.get(def.id)!;
         const source = sourcePotential(this.scenario, p.id, p.level);
         item.label.text = this.originalArt ? `${def.name}\n${p.level}/${source}` : def.name;
-        item.detail = 1.38 - Math.min(5, p.level) * 0.1;
+        item.detail = Math.min(def.regionId === 'mieres' ? 1.2 : 1.38, 1.38 - Math.min(5, p.level) * 0.1);
         let tint = Number.parseInt((realms.get(p.owner)?.color ?? '#aaaa88').slice(1), 16);
         if (view.overlay === 'economic')
           tint = [0xb4ae81, 0xa6aa79, 0x8e9e6e, 0x6d8c62, 0x467858][
@@ -1503,6 +1544,9 @@ export class WorldMap {
         texture: number | string;
         representedIds: string[];
         sourceId?: string;
+        level?: number;
+        building?: boolean;
+        owner?: string;
       }[] = [];
       const retainedSites = new Set<string>();
       const renderedFigures: {
@@ -1518,9 +1562,10 @@ export class WorldMap {
         colorGroup: number;
         artwork: string;
       }[] = [];
-      for (const plan of this.illustrated
-        ? architecturalSites(this.scenario, state, this.terrain.locations)
-        : []) {
+      const palaces = mapPalaces(state);
+      const buildings = this.illustrated || palaces?.length
+        ? architecturalSites(this.scenario, state, this.terrain.locations) : [];
+      for (const plan of this.illustrated ? buildings : []) {
         const { id, provinceId, owner, x, y, width, role, texture, representedIds, sourceId } =
           plan;
         const sprite = this.terrain.site(
@@ -1704,7 +1749,8 @@ export class WorldMap {
                 this.marches.delete(key);
                 march = undefined;
               }
-              if (!march && prior && prior.provinceId !== p.id && prior.owner === owner && prior.resource === name && view.animateMarches !== false) {
+              if (!march && prior && prior.provinceId !== p.id && prior.owner === owner && prior.resource === name &&
+                  view.animateMarches !== false && !charterBetween(this.scenario,prior.provinceId,p.id)) {
                 const origin = this.shapes.get(prior.provinceId)?.center;
                 const hasRoute = origin && movementDirection(def.center[0] - origin[0], def.center[1] - origin[1]);
                 const direction = hasRoute && movementDirection(x - prior.x, y - prior.y);
@@ -1734,25 +1780,51 @@ export class WorldMap {
             }
           };
           const raw = this.scenario.originalData as unknown as AnuireResearch | undefined;
+          const localPalaces = palaces?.filter(a => a.provinceId === p.id) ?? [];
+          const palacePositions = localPalaces.length
+            ? palaceMarkers(def, this.frontiers.rings(p.id), buildings, localPalaces.length) : [];
+          palacePositions.forEach(({ x, y, extent }, i) => {
+            const { id, level, realmId: owner, builds } = localPalaces[i]!;
+            const building = builds.some(b => !b.completed);
+            const texture = this.textures.has('palace') ? 'palace' : 'CROWNA_A';
+            const art = this.textures.get(texture);
+            if (!art) return;
+            const palace = new Sprite(art);
+            palace.anchor.set(0.5);
+            palace.position.set(x, y);
+            palace.label = 'palace';
+            palace.alpha = level ? 1 : 0.65;
+            const badge = this.text(building ? '⚒' : String(level), x, y, 16, '#ffec9c');
+            badge.label = 'palace-badge';
+            const width = extent + 4;
+            this.sceneMarkers.set(palace, { role: 'site', provinceId: p.id, owner, width, palaceBadge: badge });
+            this.markers.addChild(palace, badge);
+            renderedSites.push({ id, provinceId: p.id, x, y, role: 'palace', width, texture,
+              owner, level, building, representedIds: [id] });
+          });
           for (const f of this.illustrated
             ? []
             : (state.fortifications?.filter((f) => f.provinceId === p.id && f.level > 0) ?? [])) {
             const source = raw?.campaign.forts.find(
                 (s) => `anuire-place-${s.index}` === f.sourceId,
               ),
-              center = sourcePoint(source?.center, def.center);
+              center = sourcePoint(source?.center, f.id==='mieres-keep' ? [758,1985] : def.center);
             const graphic = source
               ? originalPlaceGraphicIndex(Number(source.iconCode), f.level)
               : undefined;
             const name = graphic !== undefined ? this.originalArt.icons[graphic] : 'CASTLE1';
             if (name) sprite(name, center[0], center[1]);
           }
+          if (!this.illustrated && p.id === 'mieres-seaward' && this.originalArt.icons[94] &&
+              state.ports?.some(port => port.provinceId === p.id))
+            sprite(this.originalArt.icons[94],666,1978);
           const selected = view.selectedStack ?? this.selectedStack;
           const stacks = view.showUnits === false ? [] : availableStacks
             .filter((a) => a.provinceId === p.id)
             .map((band) => {
               const character = stackFigureCharacter(state, band, this.scenario);
               const priority = band.id === selected ? Infinity
+                : def.regionId === 'mieres' && band.realmId === state.playerRealm ? 2000
                 : character ? characterFigurePriority(state, character, this.scenario) : 0;
               return { band, character, priority };
             });
@@ -1801,7 +1873,7 @@ export class WorldMap {
                 owner: h.realmId,
               };
             });
-            const positions = holdingMarkers(def, holdings.map(h => h.preferred), this.frontiers.rings(p.id));
+            const positions = holdingMarkers(def, holdings.map(h => h.preferred), this.frontiers.rings(p.id), palacePositions);
             positions.forEach((point, i) => {
               const { name, owner } = holdings[i]!;
               if (name) sprite(name, point.x, point.y, 'site', owner, '', undefined, undefined, point);

@@ -2,7 +2,7 @@
  * No commands, collection, payments, RNG, receipts or save migrations occur here. */
 import type { Birthright15Campaign, Scenario } from './schema';
 import { courtCostProjection15 } from './court-actions-state15';
-import { activeSourceHandler15, inspectContract15 } from './trade-magic15';
+import { activeSourceHandler15, contractReader15 } from './trade-magic15';
 import { activeHoldingLevel15 } from './holding-status15';
 import { provinceTaxQuote15 } from './politics15';
 import { regencyCollectionQuotes15, regencyForecast15, regencyPayrollQuote15 } from './regency15';
@@ -478,11 +478,9 @@ export function npcDecisionForecast15(
   return (realmId: string) => {
     if (!rows.has(realmId)) {
       inputs ??= forecastInputs15(state, scenario, { overlays, includeRegency: false });
-      // Only tribute uses another row's result. Settle its entire graph together,
-      // preserving payer order, apportionment, transfer validation and no relay.
-      // Bilateral trade continues to inspect the whole world even for one row.
-      const requested = state.tributes?.length ? undefined : realmId;
-      for (const row of forecastRows15(state, scenario, inputs, requested))
+      // Only a participant needs transfer settlement. Bilateral trade still
+      // inspects the whole world even when a single row is requested.
+      for (const row of forecastRows15(state, scenario, inputs, realmId))
         rows.set(row.realmId, row);
     }
     const row = rows.get(realmId);
@@ -534,19 +532,25 @@ function forecastInputs15(
     if (owners) owners.add(p.owner);
     else provinceOwners.set(p.id, new Set([p.owner]));
   }
-  return { options, groupsByRealm, provinceOwners };
+  return { options, groupsByRealm, provinceOwners, inspect: contractReader15(state, scenario, groups) };
 }
 function forecastRows15(
   state: Birthright15Campaign,
   scenario: Scenario,
-  { options, groupsByRealm, provinceOwners }: ReturnType<typeof forecastInputs15>,
+  { options, groupsByRealm, provinceOwners, inspect }: ReturnType<typeof forecastInputs15>,
   onlyRealm?: string,
 ): EconomicForecast15[] {
   const seen = new Set<string>(),
     all: EconomicForecast15[] = [];
-  const realms = onlyRealm === undefined
-    ? [...state.realms].sort((a, b) => cmp(a.id, b.id))
-    : state.realms.filter((r) => r.id === onlyRealm);
+  const requested = onlyRealm === undefined ? undefined : new Set([onlyRealm]);
+  if (requested && state.tributes?.some(t => requested.has(t.payer) || requested.has(t.recipient))) {
+    for (const t of state.tributes) {
+      requested.add(t.payer);
+      requested.add(t.recipient);
+    }
+  }
+  const realms = state.realms.filter(r => !requested || requested.has(r.id))
+    .sort((a, b) => cmp(a.id, b.id));
   for (const realm of realms) {
     const def = findById(scenario.realms, realm.id);
     if (!def) throw new Error(`Unknown forecast realm ${realm.id}`);
@@ -711,7 +715,7 @@ function forecastRows15(
       if (route.contract15) {
         let quote;
         try {
-          quote = inspectContract15(state, scenario, route);
+          quote = inspect(route);
         } catch {
           quote = { eligible: false, reason: 'Current real endpoint is missing', shares: [] };
         }
@@ -1012,13 +1016,14 @@ function forecastRows15(
   // Recorded transfers: forecast available funding once, before incoming transfers.
   // No empty reciprocal promises, same-boundary relay or duplicated credits.
   const byRealm = new Map(all.map((r) => [r.realmId, r])),
+    validRealm = (id: string) => byRealm.has(id) || (requested && state.realms.some(r => r.id === id)),
     transferIds = new Set<string>();
   for (const t of state.tributes ?? []) {
     if (
       transferIds.has(t.id) ||
       t.payer === t.recipient ||
-      !byRealm.has(t.payer) ||
-      !byRealm.has(t.recipient)
+      !validRealm(t.payer) ||
+      !validRealm(t.recipient)
     )
       throw new Error('Invalid recorded transfer identity');
     transferIds.add(t.id);

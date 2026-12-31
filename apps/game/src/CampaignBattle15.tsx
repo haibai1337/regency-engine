@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react';
 import { playerAuthorization15 } from '../../../packages/core';
+import { CAMPAIGN_UNITS_PER_SIDE } from '../../../packages/core/tactical-combat';
 import type { SierraProps15 } from './SierraCampaign15';
 import { realmName15 } from './sierra-navigation15';
 import { strategicMaterials } from './StrategicArt';
@@ -9,11 +10,14 @@ import './campaign-battle.css';
 import { approvedBattleCards } from '../../../packages/import-tools/battlecard-release';
 
 const unitArtKey = 'birthright-hd.battlecard-encounter';
+const originalMapKey = 'birthright-hd.original-map-encounter';
 export type CampaignUnitArt = 'original' | 'cards';
 export type CampaignBattlefieldProps = SierraProps15 & {
   onReturn: () => void;
   unitArt: CampaignUnitArt;
   selectUnitArt: (material: CampaignUnitArt) => void;
+  originalMap: boolean;
+  selectOriginalMap: (original: boolean) => void;
 };
 const CampaignBattlefield = lazy(() =>
   import('./CampaignBattlefield15').catch(() => ({ default: FailedBattlefield })),
@@ -90,30 +94,34 @@ export function CampaignBattlePolicy15(p: SierraProps15) {
       <small>
         {enabled && policy?.battleVersion !== 8
           ? 'This save uses the older plains battles. Turn offers off and back on to use terrain and commanders.'
-          : 'Command eligible battles or let the armies fight automatically.'}
+          : `Battles follow the last action of each round. Command up to ${CAMPAIGN_UNITS_PER_SIDE} units per side, including reserves.`}
       </small>
       {error && <p role="alert">{error}</p>}
     </section>
   );
 }
+// Keep explicit artwork overrides for this battle in this tab, outside the save.
+function useBattleArtOverride(key: string, fingerprint: string) {
+  const [active, setActive] = useState(() => {
+    try {
+      return sessionStorage.getItem(key) === fingerprint;
+    } catch { return false; }
+  });
+  const select = (enabled: boolean) => {
+    setActive(enabled);
+    try {
+      if (enabled) sessionStorage.setItem(key, fingerprint);
+      else sessionStorage.removeItem(key);
+    } catch { /* The decision still retains the choice across re-entry. */ }
+  };
+  return [active, select] as const;
+}
+
 export function CampaignBattleDecision15(p: SierraProps15) {
   const [open, setOpen] = useState(false);
   const offer = p.state.courtActions15!.state.military!.tactical!.pending!;
-  // This decision is keyed by the opening fingerprint. Remember only the
-  // pending battle in this tab, independently of campaign saves and map art.
-  const [unitArt, setUnitArt] = useState<CampaignUnitArt>(() => {
-    try {
-      if (approvedBattleCards && sessionStorage.getItem(unitArtKey) === offer.fingerprint) return 'cards';
-    } catch { /* Storage is optional. */ }
-    return 'original';
-  });
-  const selectUnitArt = (material: CampaignUnitArt) => {
-    setUnitArt(material);
-    try {
-      if (material === 'cards') sessionStorage.setItem(unitArtKey, offer.fingerprint);
-      else sessionStorage.removeItem(unitArtKey);
-    } catch { /* The decision still retains the choice across re-entry. */ }
-  };
+  const [cards, selectCards] = useBattleArtOverride(unitArtKey, offer.fingerprint);
+  const [originalMap, selectOriginalMap] = useBattleArtOverride(originalMapKey, offer.fingerprint);
   const request = {
     authorization: playerAuthorization15(p.state, p.scenario),
     engagementId: offer.engagementId,
@@ -133,7 +141,8 @@ export function CampaignBattleDecision15(p: SierraProps15) {
         }
       >
         <CampaignBattlefield key={offer.fingerprint} {...p} onReturn={() => setOpen(false)}
-          unitArt={unitArt} selectUnitArt={selectUnitArt} />
+          unitArt={approvedBattleCards && cards ? 'cards' : 'original'} selectUnitArt={art => selectCards(art === 'cards')}
+          originalMap={originalMap} selectOriginalMap={selectOriginalMap} />
       </Suspense>
     );
   const engagement = p.state.courtActions15!.state.military!.engagements!.find(

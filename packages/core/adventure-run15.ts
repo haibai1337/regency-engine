@@ -1,13 +1,15 @@
 /** Campaign authority for saved entrance visits and the explicit Ruidewash tutorial. */
+import { adventureSettlement15, rememberSettlement15, settlementHistory15 } from './adventure-settlement15';
 import { z } from 'zod';
 import { birthright15CampaignCodec, type Birthright15Campaign as State, type Scenario } from './schema';
-import { visitSites, adventureRun15Schema, adventureRunCommand15Schema, type AdventureRunSession15 } from './adventure-campaign-state15';
+import { expeditionList, byVersion, rescueReward } from './adventure-expeditions';
+import { VISIT_LIMIT, visitSites, adventureRun15Schema, adventureRunCommand15Schema, type AdventureRunSession15 } from './adventure-campaign-state15';
 import { createSavedVisit as createEntrance, exportSavedVisit as exportEntrance,
   replaySavedVisit as replayEntrance, savedVisitResult as entranceResult,
   endSavedVisit, isDungeonVisit, type SavedVisitWorld } from './adventure-saved-visit';
 import type { DungeonWorld } from './adventure-dungeon';
 import { expeditionParticipant, validateLiveAdventureParticipantInputs } from './adventure-participant';
-import { partyMembers, type Adventurer, qualifiedAdventureParticipantSchema, validateAdventureParticipant, genuinelyUnrecordedHP, type AdmissionHPPolicy } from './adventure-participant-state';
+import { partyMembers, type Adventurer, qualifiedAdventureParticipantSchema, validateAdventureParticipant, type AdmissionHPPolicy } from './adventure-participant-state';
 import { characterEdit, characterEditorAtRevision, CHARACTER_EDITOR_REVISION_LIMIT } from './character-editor-state';
 import { editorCombatPowerDelta } from './character-editor';
 import { character35 } from './character-sheets';
@@ -23,8 +25,8 @@ import type { CharacterOverlays35 } from './character-sheets';
 import { rulingRegent } from './regents';
 
 export const PALACE_WORLD15 = '6370eecbf11ca2ae995bea8140ab8ff961ba15d05273e2451b9e7c71b293ed34';
-type NormalScene = 'doom_mw' | 'nowel_kw';
-const versionFor = (tutorial: boolean, scene: NormalScene) => tutorial ? 4 : scene === 'nowel_kw' ? 5 : 3;
+type NormalScene = Exclude<typeof visitSites[keyof typeof visitSites]['scene'], 'tutor'>;
+const versionFor = (tutorial: boolean, scene: NormalScene) => tutorial ? 4 : scene === 'nowel_kw' ? 5 : scene === 'doom_mw' ? 3 : scene === 'seaward' ? 30 : expeditionList.find(e=>e.scene===scene)!.version;
 export const ENTRANCE_WORLD15 = '72328ec7dca4dfa1b70cf7e64dea71ee2d82d82143b733fa0ad3dfcdc8be85a2';
 export const DUNGEON_WORLD15 = '45f090ed5dc90fe53fa8cb7537b587996b556c17cd3780d161ea2d609733ff6e';
 const json = (v: unknown): z.infer<ReturnType<typeof z.json>> => JSON.parse(JSON.stringify(v));
@@ -36,10 +38,13 @@ export function checkedDungeonWorld15(input: unknown): DungeonWorld {
 }
 function checkedVisitWorld(input: unknown, version: AdventureRunSession15['version']): SavedVisitWorld {
   const value = z.json().parse(input);
-  if (!value || Array.isArray(value) || typeof value !== 'object' || JSON.stringify(value).length > 2_000_000)
+  // Only Ilien (2,725 BSP cells) and the paired Drak-mal world need
+  // larger bounds. Use their exact serialized lengths and pinned hashes.
+  const limit = version === 10 ? 2_038_657 : version === 23 ? 2_068_234 : 2_000_000;
+  if (!value || Array.isArray(value) || typeof value !== 'object' || JSON.stringify(value).length > limit)
     throw Error('Adventure world exceeds the qualified entrance contract.');
   const { fingerprint, ...body } = value;
-  const expected = version === 4 ? DUNGEON_WORLD15 : version === 5 ? PALACE_WORLD15 : ENTRANCE_WORLD15;
+  const expected = version === 4 ? DUNGEON_WORLD15 : version === 5 ? PALACE_WORLD15 : version === 3 ? ENTRANCE_WORLD15 : byVersion(version)!.world;
   if (fingerprint !== expected || overlayFingerprint(body) !== expected)
     throw Error('This visit requires its exact qualified original Adventure world.');
   return freezeData(value) as unknown as SavedVisitWorld;
@@ -53,10 +58,10 @@ export function entranceVisitProblem15(s: State, sc: Scenario, b: CharacterOverl
     s.courtActions15?.state.military?.tactical?.pending ||
     s.courtActions15?.state.orders.some(o => ['reserved', 'committed'].includes(o.status)))
     return 'Finish the pending order, battle or encounter first.';
-  if ((s.adventureRun15?.receipts.length ?? 0) >= 4) return 'The bounded entrance trial retains four visits, including cancellations.';
+  if ((s.adventureRun15?.receipts.length ?? 0) >= VISIT_LIMIT) return 'Adventure history is full ('+VISIT_LIMIT+' visits including cancellations).';
   const version = versionFor(tutorial, scene);
   if (!tutorial && s.adventureRun15?.receipts.some(r => r.status === 'returned' && r.session.version === version &&
-    (r.result as { completed?: boolean })?.completed)) return version === 5 ? "Rose Palace completed. Danica's Crystal of Scrying was recovered." : 'Malentor’s Tower completed. The Hammer of Thunder was recovered.';
+    (r.result as { completed?: boolean })?.completed)) return version === 30 ? 'The Seaward expedition is complete.' : byVersion(version) ? byVersion(version)!.title + ' completed. ' + byVersion(version)!.quest.name + ' was recovered.' : version === 5 ? "Rose Palace completed. Danica's Crystal of Scrying was recovered." : 'Malentor’s Tower completed. The Hammer of Thunder was recovered.';
   if (tutorial && s.adventureRun15?.receipts.some(r => r.status === 'returned' && r.session.version === 4 &&
     (r.result as { completed?: boolean })?.completed)) return 'Ruidewash tutorial is already completed in this campaign.';
   const problem = tutorial ? undefined : adventureSiteProblem15(s, visitSites[version].siteId, scene);
@@ -77,10 +82,9 @@ export function rulerEntranceEligibility15(s: State, sc: Scenario, b: CharacterO
     const leader=members?.[0] ?? rulingRegent(sc,s.playerRealm,s)?.id;
     if(!leader) throw Error('A living expedition leader is required.');
     const initialize = hpPolicy === 'hd-first-admission-maximum-v1';
-    if(initialize && !genuinelyUnrecordedHP(s,leader)) throw Error('HP was previously recorded. Reset cannot authorize first-admission initialization.');
     const p=expeditionParticipant(s,sc,b,members??[leader]);
     const participant=validateLiveAdventureParticipantInputs(p,s,sc,b,initialize);
-    if((s.characterEditor?.revisions.length??0)+partyMembers(p).reduce((n,m)=>n+(m.currentHP===null?2:1),0)>CHARACTER_EDITOR_REVISION_LIMIT)
+    if((s.characterEditor?.revisions.length??0)+partyMembers(p).reduce((n,m)=>n+(m.currentHP!==m.maximumHP?2:1),0)>CHARACTER_EDITOR_REVISION_LIMIT)
       throw Error('Character Editor history has no capacity for admission and the required HP return.');
     previewDevelopmentOrder15(s, sc, b, playerAuthorization15(s, sc, leader, s.playerRealm),
       visitOrder(participant, hpPolicy, versionFor(tutorial, scene)));
@@ -93,11 +97,27 @@ const visitOrder = (participant: AdventureRunSession15['participant'], hpPolicy:
   kind: 'adventure-entrance' as const, version, siteId: visitSites[version].siteId, scene: visitSites[version].scene, participant, hpPolicy,
 });
 function checkedReplay(session: AdventureRunSession15, input: unknown, world: SavedVisitWorld) {
-  const p = participantOf(session), prior = replayEntrance(session.checkpoint, world, p, session.hpPolicy), next = replayEntrance(input, world, p, session.hpPolicy);
+  // validateAdventureRun15 already replayed the pending checkpoint. Compare
+  // its sealed input prefix with the new, fully simulated command stream.
+  const p = participantOf(session), next = replayEntrance(input, world, p, session.hpPolicy);
+  const prior = session.checkpoint as unknown as ReturnType<typeof exportEntrance>;
   if (!sameJSONForm(next.descriptor, prior.descriptor) || next.tick < prior.tick || next.inputs.length < prior.inputs.length ||
+    (next.inputs[prior.inputs.length]?.tick ?? prior.tick) < prior.tick ||
     !sameJSONForm(next.inputs.slice(0, prior.inputs.length), prior.inputs))
     throw Error('Adventure checkpoint cannot be rewound, replaced or changed to another scene.');
   return next;
+}
+// The rescued visitor stays alive in party custody. Give changes the escort.
+function exchange(version: number, state: ReturnType<typeof replayEntrance>) {
+  const site = byVersion(version);
+  if (!site || !('rescue' in site) || isDungeonVisit(state) || state.phase !== 'ended' ||
+      state.reason !== 'returned' || !state.tower?.hp || !state.tower.taken.includes(site.quest.thing)) return;
+  const party = state.team;
+  const escort = party?.members.find(m => m.items.includes(site.quest.thing));
+  if (!party || !escort) throw Error('Missing rescued visitor.');
+  const owner = escort.hp > 0 ? escort : party.members[party.active];
+  if (!owner?.hp) throw Error('Missing living rescue recipient.');
+  return rescueReward(version, owner.sheet.id);
 }
 const validated = new WeakSet<State>();
 export function validateAdventureRun15(s: State) {
@@ -114,14 +134,20 @@ export function validateAdventureRun15(s: State) {
     new Set(sessions.map(a => a.orderId)).size !== sessions.length)
     throw Error('Adventure openings and Court action identities disagree.');
 
+  if (Object.keys(run.worlds).some(key=>!sessions.some(v=>visitSites[v.version].scene===key)))
+    throw Error('Adventure world has no corresponding Court order.');
   const court = s.courtActions15;
   const events = court?.checkpoint?.evidence?.length
     ? [...court.checkpoint.evidence, ...court.events]
     : court?.events ?? [];
-  const completed = new Set<number>();
+  const completed = new Set<number>(), history=settlementHistory15();
+  const checked = new Map<AdventureRunSession15['version'],SavedVisitWorld>();
   for (const session of sessions) {
+    if (session.version === 30 && adventureSiteProblem15(s, visitSites[30].siteId, visitSites[30].scene))
+      throw Error('Missing Seaward invitation.');
     if (completed.has(session.version)) throw Error('Adventure was already completed.');
-    const world = checkedVisitWorld(run.worlds[visitSites[session.version].scene], session.version);
+    const world = checked.get(session.version) ?? checkedVisitWorld(run.worlds[visitSites[session.version].scene], session.version);
+    checked.set(session.version,world);
     const o = orders.find(o => o.id === session.orderId), p = participantOf(session), state = replayEntrance(session.checkpoint, world, p, session.hpPolicy);
     if (!o || !sameJSONForm(o.authorization, session.authorization) || o.authorization.realmId !== s.playerRealm ||
       o.order.kind !== 'adventure-entrance' || o.quote.seasonIndex !== session.season || o.quote.round !== session.round ||
@@ -133,18 +159,15 @@ export function validateAdventureRun15(s: State) {
       p.id !== session.authorization.characterId || p.scenario !== s.scenarioId || p.scenarioFingerprint !== s.scenarioFingerprint ||
       !sameJSONForm(p.overlays, s.domainRules.overlays) || p.campaign.editorRevision > (s.characterEditor?.revisions.length ?? 0)))
       throw Error('Invalid captured ruler identity or campaign revision.');
-    const members=partyMembers(p), initial=members.filter(m=>m.currentHP===null);
+    const members=partyMembers(p), initial=members.filter(m=>m.currentHP!==m.maximumHP);
     const initializes = session.hpPolicy === 'hd-first-admission-maximum-v1';
     if (p.campaign && p.campaign.editorRevision + initial.length + members.length > CHARACTER_EDITOR_REVISION_LIMIT)
       throw Error('Adventure admission did not retain capacity for its required HP revisions.');
     if (p.version !== 3 || !p.campaign || (initializes
       ? p.currentHP !== null || p.hpAuthority !== 'unrecorded'
-      : p.currentHP === null || p.currentHP <= 0 || p.hpAuthority !== 'character-editor'))
+      : p.currentHP === null || p.currentHP < 0 || p.hpAuthority !== 'character-editor'))
       throw Error('Invalid admission HP policy.');
     const opening=p.campaign.editorRevision;
-    const beforeEntry={characterEditor:characterEditorAtRevision(s,opening)};
-    for(const member of initial) if(!genuinelyUnrecordedHP(beforeEntry,member.id))
-      throw Error('Previously recorded HP cannot be initialized again.');
     const verifyHP=(m:Adventurer,index:number,hp:number)=>{
       const before=characterEdit({characterEditor:characterEditorAtRevision(s,index)},m.id)??m.values;
       const after=s.characterEditor?.revisions[index];
@@ -154,16 +177,20 @@ export function validateAdventureRun15(s: State) {
     if(initial.length && session.stage==='entered'){
       const entry=events.find(e=>e.request.kind==='commit' && e.request.orderId===session.orderId);
       if(!entry || session.initialization?.editorRevision!==opening+initial.length || (entry.characterRevision??0)!==opening)
-        throw Error('First admission does not match its once-only HP initialization revision.');
+        throw Error('Admission does not match its full HP revision.');
       initial.forEach((m,i)=>verifyHP(m,opening+i,m.maximumHP));
-    } else if(session.initialization) throw Error('Only confirmed first admission may initialize HP.');
+    } else if(session.initialization) throw Error('Only committed entry may restore HP.');
     const marks = events.filter(e => e.request.kind === 'adventure-checkpoint' && e.request.orderId === session.orderId);
     for (const event of marks) {
       const m = event.request;
       if (m.kind !== 'adventure-checkpoint' || m.tick > state.tick || m.inputs > state.inputs.length) throw Error('Adventure checkpoint mark exceeds its replay.');
       const prefix = { version: state.descriptor.version, descriptor: state.descriptor, tick: m.tick, inputs: state.inputs.slice(0, m.inputs) };
-      // Reconstruct every retained hash-only save mark from the current append-only input stream.
-      if (overlayFingerprint(exportEntrance(replayEntrance(prefix, world, p, session.hpPolicy))) !== m.digest)
+      // The entire stream was replayed above. An export contains only its
+      // descriptor, clock and commands. Verify both boundaries of each mark,
+      // including any idle ticks before the first command in the suffix.
+      if ((state.inputs[m.inputs-1]?.tick ?? 0) > m.tick ||
+          (state.inputs[m.inputs]?.tick ?? m.tick) < m.tick ||
+          overlayFingerprint(prefix) !== m.digest)
         throw Error('Adventure checkpoint history does not match its saved replay.');
     }
     const mark = s.courtActions15!.state.adventureCheckpoints?.find(m => m.orderId === session.orderId);
@@ -177,6 +204,16 @@ export function validateAdventureRun15(s: State) {
     } else if (receipt?.status === 'returned') {
       if (session.stage !== 'entered' || o.status !== 'completed') throw Error('Adventure return is not a completed action.');
       if (!sameJSONForm(receipt.result, entranceResult(state))) throw Error('Adventure result does not match its saved replay.');
+      const settlement=adventureSettlement15(s,session,state,world,history);
+      const recorded=events.flatMap(({request:r})=>r.kind==='resolve'&&r.orderId===session.orderId?[r.expedition]:[]);
+      if(!sameJSONForm(settlement,receipt.settlement)||!sameJSONForm(recorded,[settlement]))throw Error('Adventure rewards do not match the saved replay.');
+      rememberSettlement15(history,settlement);
+      const reward = exchange(session.version, state);
+      const awards = events.flatMap(({request:r}) =>
+        r.kind === 'resolve' && r.orderId === session.orderId && r.rescueOwnerId ? [r.rescueOwnerId] : []);
+      if (!sameJSONForm(receipt.reward ?? null, reward ?? null) ||
+          !sameJSONForm(awards, reward ? [reward.ownerId] : []))
+        throw Error('Rescue settlement does not match the saved expedition.');
       if ((receipt.result as {completed?:boolean}).completed) completed.add(session.version);
       const changes=returnHP(state,members);
       const index=opening+initial.length;
@@ -188,7 +225,7 @@ export function validateAdventureRun15(s: State) {
       bodyHash(s) !== session.baseHash)
       throw Error('Pending Adventure action or campaign body has changed.');
     if (!receipt && ((session.initialization?.editorRevision ?? p.campaign.editorRevision) !== (s.characterEditor?.revisions.length ?? 0) ||
-      members.some(m=>(characterEdit(s,m.id)?.currentHP??null)!==(m.currentHP??(session.initialization?m.maximumHP:null)))))
+      members.some(m=>(characterEdit(s,m.id)?.currentHP??null)!==(session.stage==='entered'?m.maximumHP:m.currentHP))))
       throw Error('Pending ruler HP authority has changed.');
   }
   if (isImmutableData(s)) validated.add(s);
@@ -196,7 +233,7 @@ export function validateAdventureRun15(s: State) {
 function returnHP(state:ReturnType<typeof replayEntrance>,members:Adventurer[]){
   return members.flatMap((member,i)=>{
     const hp=state.team?.members[i]?.hp;
-    return hp!==undefined && (isDungeonVisit(state)||hp!==(member.currentHP??member.maximumHP))?[{member,hp}]:[];
+    return hp!==undefined && (isDungeonVisit(state)||hp!==member.maximumHP)?[{member,hp}]:[];
   });
 }
 function recordHP(n:State,p:Adventurer,hp:number,b:CharacterOverlays35){
@@ -235,7 +272,7 @@ export function applyAdventureRun15(s: State, sc: Scenario, actor: string, b: Ch
   const pending = s.adventureRun15?.pending;
   if (!pending || pending.id !== c.id) throw Error('Adventure visit is absent, stale or already consumed.');
   const world = checkedVisitWorld(s.adventureRun15!.worlds[visitSites[pending.version].scene], pending.version), a = pending.authorization;
-  const members=partyMembers(pending.participant), initial=members.filter(m=>m.currentHP===null);
+  const members=partyMembers(pending.participant), initial=members.filter(m=>m.currentHP!==m.maximumHP);
   validateLiveAdventureParticipantInputs(pending.participant,
     { ...s, characterEditor: characterEditorAtRevision(s, pending.participant.campaign!.editorRevision) }, sc, b,
     pending.hpPolicy === 'hd-first-admission-maximum-v1');
@@ -268,7 +305,11 @@ export function applyAdventureRun15(s: State, sc: Scenario, actor: string, b: Ch
       kind: 'adventure-checkpoint', authorization: a, orderId: pending.orderId,
       tick: state.tick, inputs: state.inputs.length, digest: overlayFingerprint(checkpoint),
     });
-    if (c.kind === 'return') n = applyCourtAction15(n, sc, b, `${pending.orderId}-return`, { kind: 'resolve', orderId: pending.orderId, authorization: a });
+    const reward = c.kind === 'return' ? exchange(pending.version, state) : undefined;
+    const history=settlementHistory15();
+    for(const r of s.adventureRun15!.receipts)if(r.status==='returned')rememberSettlement15(history,r.settlement);
+    const settlement=c.kind==='return'?adventureSettlement15(s,pending,state,world,history):undefined;
+    if (c.kind === 'return') n = applyCourtAction15(n, sc, b, `${pending.orderId}-return`, { kind: 'resolve', orderId: pending.orderId, authorization: a, expedition:settlement, ...(reward ? { rescueOwnerId: reward.ownerId } : {}) });
     n = structuredClone(n);
     const session = { ...structuredClone(pending), stage: 'entered' as const, checkpoint: json(checkpoint), baseHash: bodyHash(n),
       ...(c.kind === 'enter' && initial.length>0
@@ -282,7 +323,7 @@ export function applyAdventureRun15(s: State, sc: Scenario, actor: string, b: Ch
         editorRevision = n.characterEditor.revisions.length;
         if (n.courtActions15?.state.strategicItems) initializeStrategicItems15(n, sc);
       }
-      n.adventureRun15!.receipts.push({ status: 'returned', session, result: json(entranceResult(state)), ...(editorRevision ? { editorRevision } : {}) });
+      n.adventureRun15!.receipts.push({ status: 'returned', session, settlement:settlement!,result: json(entranceResult(state)), ...(reward ? {reward} : {}), ...(editorRevision ? { editorRevision } : {}) });
       delete n.adventureRun15!.pending;
     } else n.adventureRun15!.pending = session;
   }

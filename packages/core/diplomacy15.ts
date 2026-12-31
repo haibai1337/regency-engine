@@ -133,6 +133,7 @@ export function diplomaticAssetTerms15(
               units: a.units.map((u) => ({ id: u.id, type: u.type, strength: u.strength })),
               moved: a.moved,
               ...(a.retreatedTurn === undefined ? {} : { retreatedTurn: a.retreatedTurn }),
+              ...(a.charteredTurn === undefined ? {} : { charteredTurn: a.charteredTurn }),
               musterValueUnits: a.units
                 .reduce((sum, u) => {
                   const profile = sc.units.find((p) => p.id === u.type);
@@ -236,17 +237,15 @@ export function completeDiplomaticAssets15(
   refreshTitlePermissions15(s, sc, b);
 }
 
-export function quoteDiplomacy15(
+/** A blank or under-minimum petition can be priced for display, but cannot be submitted. */
+export function diplomaticOutlook15(
   s: State,
   sc: Scenario,
   b: CharacterOverlays35,
   a: RegencyAuthorization15,
   order: DiplomaticOrder15,
   ownOrderId?: string,
-): Omit<
-  DevelopmentQuote15,
-  'seasonIndex' | 'round' | 'realmId' | 'characterId' | 'standard' | 'personal' | 'courtSlots'
-> {
+) {
   const target = s.realms.find((r) => r.id === order.targetRealmId);
   if (
     !diplomaticTargetAvailable(s, a.realmId, order.targetRealmId) ||
@@ -266,15 +265,13 @@ export function quoteDiplomacy15(
     throw Error('This domain has already considered your proposal this season.');
   if (order.offerGold && order.demandGold) throw Error('Offer or request a payment, not both.');
   const assets = diplomaticAssetTerms15(s, sc, a.realmId, order, ownOrderId);
-  if (
+  const empty =
     order.treaty === 'unchanged' &&
     !assets &&
     !order.offerGold &&
     !order.demandGold &&
     order.offerTribute === undefined &&
-    order.demandTribute === undefined
-  )
-    throw Error('Select assets or payment terms to negotiate.');
+    order.demandTribute === undefined;
   if (order.treaty === 'vassal') {
     if (sc.realms.find((r) => r.id === target.id)?.domainType === 'holding') {
       const problem = incorporationProblem15(s, sc, b, a.realmId, target.id, true, true);
@@ -315,19 +312,37 @@ export function quoteDiplomacy15(
           !order.demandTribute
         ? 0
         : factors.minimum;
-  if (!s.unrestrictedDiplomacy && factors.ambassador < 10)
-    throw Error('The target refuses an audience at its current reaction and alignment.');
-  if (!s.unrestrictedDiplomacy && reaction < BigInt(minimum) * 120n)
+  const refused = !s.unrestrictedDiplomacy && factors.ambassador < 10;
+  const belowMinimum = !s.unrestrictedDiplomacy && reaction < BigInt(minimum) * 120n;
+  const threshold = diplomacyRollThreshold(reaction / 600n, order.bid, court);
+  return { empty, refused, belowMinimum, reaction, minimum, threshold, assets, provinceId: factors.provinceId };
+}
+
+export function quoteDiplomacy15(
+  s: State,
+  sc: Scenario,
+  b: CharacterOverlays35,
+  a: RegencyAuthorization15,
+  order: DiplomaticOrder15,
+  ownOrderId?: string,
+): Omit<
+  DevelopmentQuote15,
+  'seasonIndex' | 'round' | 'realmId' | 'characterId' | 'standard' | 'personal' | 'courtSlots'
+> {
+  const { empty, refused, belowMinimum, reaction, minimum, threshold, assets, provinceId } =
+    diplomaticOutlook15(s, sc, b, a, order, ownOrderId);
+  if (empty) throw Error('Select assets or payment terms to negotiate.');
+  if (refused) throw Error('The target refuses an audience at its current reaction and alignment.');
+  if (belowMinimum)
     throw Error(
-      `The offer is below the ${minimum}% consideration threshold. Improve its terms; RP cannot buy an audience.`,
+      `The offer is below the ${minimum}% consideration threshold. RP affects the roll only after your offer qualifies.`,
     );
   if (a.characterId !== rulingRegent(sc, a.realmId, s)!.id && order.bid > 0n)
     throw Error('A lieutenant may negotiate but cannot modify the roll with the regent’s RP.');
-  const threshold = diplomacyRollThreshold(reaction / 600n, order.bid, court);
   return {
     targets: [
       {
-        provinceId: factors.provinceId,
+        provinceId,
         holdingId: null,
         holdingType: null,
         groupKey: null,
@@ -336,7 +351,7 @@ export function quoteDiplomacy15(
         personalBonus: 0,
         gold: goldFromGB(1n),
         bid: regencyPoints(1n + order.bid),
-        responders: [target.id],
+        responders: [order.targetRealmId],
       },
     ],
     gold: goldUnits(goldFromGB(1n) + order.offerGold),

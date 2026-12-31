@@ -1,6 +1,6 @@
-import { adventureGear } from './adventure-gear';
-import { partyIds, partyMembers, type Adventurer, qualifiedAdventureParticipantSchema } from './adventure-participant-state';
-import { REVIEW_CHARACTER, REVIEW_AVATAR_SHA, participantData, referenceParticipantData, qualifiedParticipantData, validateAdventureParticipant, equipmentModifiers, genuinelyUnrecordedHP, type AdventureParticipant } from './adventure-participant-state';
+import { adventureGear,baseArmor15 } from './adventure-gear';
+import { partyIds, partyMembers, qualifiedAdventureParticipantSchema } from './adventure-participant-state';
+import { REVIEW_CHARACTER, REVIEW_AVATAR_SHA, participantData, referenceParticipantData, qualifiedParticipantData, validateAdventureParticipant, equipmentModifiers, type AdventureParticipant } from './adventure-participant-state';
 export * from './adventure-participant-state';
 import { z } from 'zod';
 import {
@@ -32,7 +32,7 @@ function qualify(
   const qualified = qualifiedParticipantData.parse({
     ...base, version: 3, origin: campaign ? 'live-campaign' : 'original-reference', campaign,
     hpAuthority: campaign ? data.currentHP === null ? 'unrecorded' : 'character-editor' : 'original-reference',
-    armorClass: data.values.armorClass ?? 10 + gear.nativeArmorBonus + abilityModifier35(data.values.abilities.dexterity) + m.modifiers.armor,
+    armorClass: data.values.armorClass ?? 10 + baseArmor15(data.values,gear.nativeArmorBonus) + abilityModifier35(data.values.abilities.dexterity) + m.modifiers.armor,
     equipment: {
       ...gear,
       armorAuthority: data.values.armorClass === null ? 'native-default' : 'editor-total',
@@ -122,10 +122,6 @@ export function expeditionParticipant(state:Birthright15Campaign, sc:Scenario,b:
   const data={...base,companions};
   return qualifiedAdventureParticipantSchema.parse(validateAdventureParticipant({...data,fingerprint:overlayFingerprint(data)}));
 }
-export function checkMemberHealth(state:Birthright15Campaign,p:Adventurer){
-  if(p.currentHP===null ? !genuinelyUnrecordedHP(state,p.id) : p.currentHP<=0)
-    throw Error(p.name+' needs positive recorded HP. Reset cannot restore a previous injury.');
-}
 
 /** Reconstruct captured inputs during Court replay without recursively serializing that journal.
  * The opening hash is historical identity, never a substitute for the live selectors below. */
@@ -134,13 +130,10 @@ export function validateLiveAdventureParticipantInputs(input: unknown, state: Bi
   const p = validateAdventureParticipant(input);
   if (p.version !== 3 || p.origin !== 'live-campaign' || !p.campaign ||
     (initialize
-      ? p.hpAuthority !== 'unrecorded' || p.currentHP !== null || !genuinelyUnrecordedHP(state, p.id)
-      : p.hpAuthority !== 'character-editor' || p.currentHP === null || p.currentHP <= 0))
-    throw Error(initialize
-      ? 'First-admission initialization requires genuinely never-recorded HP. Reset or clearing cannot erase known health.'
-      : 'Admission requires positive recorded HP in the Character Editor or explicit first-entry initialization.');
+      ? p.hpAuthority !== 'unrecorded' || p.currentHP !== null
+      : p.hpAuthority !== 'character-editor' || p.currentHP === null || p.currentHP < 0))
+    throw Error('Admission must match the recorded HP source of a living character.');
   const members=partyMembers(p);
-  for(const hero of members) checkMemberHealth(state,hero);
   const expected = expeditionParticipant(state,scenario,overlays,members.map(m=>m.id),p.campaign.hash);
   if (!sameJSONForm(p, expected)) throw Error('Captured Adventure character inputs do not match their campaign revision.');
   return p;

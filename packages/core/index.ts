@@ -49,6 +49,7 @@ export * from './ports';
 export * from './bloodlines';
 export * from './regents';
 export * from './military';
+export * from './maritime';
 export * from './army-stacks';
 export * from './diplomacy';
 export * from './diplomacy15';
@@ -68,6 +69,9 @@ export * from './military-payment15';
 export * from './monster-units15';
 
 export * from './strategic-items15';
+export * from './personal-magic15';
+export * from './personal-items15';
+export { advancement15 } from './character-advancement15';
 export type { StrategicItem15 } from './strategic-items-state15';
 export * from './adventure-health-state15';
 export * from './adventure-health15';

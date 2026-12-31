@@ -4,6 +4,8 @@ export { provenanceSchema };
 import { characterEditorSchema } from './character-editor-state.ts';
 import { adventureHealth15Schema } from './adventure-health-state15.ts';
 import { adventureRun15Schema } from './adventure-campaign-state15';
+import { campaignEventOptionsSchema, campaignDifficultySchema } from './campaign-events-state15.ts';
+export { campaignEventOptionsSchema, campaignDifficultySchema };
 import { dmToolkitSchema, realmControlMode } from './dm-toolkit-state.ts';
 import { originalNPCAISchema } from '../world-data/original-npc-ai.ts';
 import { regencyState15Codec } from './regency-state15.ts';
@@ -124,6 +126,7 @@ export const regionSchema = z.object({
   provenance: provenanceSchema,
 });
 export const provinceDefinitionSchema = z.object({
+  musterPopulation: z.array(z.string()).optional(),
   id: idSchema,
   name: z.string(),
   regionId: idSchema,
@@ -139,6 +142,7 @@ export const provinceDefinitionSchema = z.object({
   provenance: provenanceSchema,
 });
 export const realmDefinitionSchema = z.object({
+  capital: idSchema.optional(),
   id: idSchema,
   name: z.string(),
   adjective: z.string(),
@@ -211,6 +215,7 @@ export const unitSchema = z.object({
   }).optional(),
 });
 export const armySchema = z.object({
+  charteredTurn: integer.optional(),
   id: idSchema,
   realmId: idSchema,
   provinceId: idSchema,
@@ -349,6 +354,12 @@ export const characterDeploymentSchema = z.object({
   salary: gold.optional(),
 });
 export const scenarioSchema = z.object({
+  maritimeRoutes: z.array(z.object({
+    from: idSchema,
+    to: idSchema,
+    // Harbour mouths and sailing waypoints, in the same units as the province rings.
+    course: z.array(pointSchema).min(2),
+  })).optional(),
   originalStrategicAI: originalNPCAISchema.optional(),
   id: idSchema,
   revision: z.literal(1),
@@ -418,19 +429,8 @@ export const scenarioSchema = z.object({
     excludedBonusRealms: z.array(idSchema).optional(),
   }),
 });
-export const campaignEventOptionsSchema = z.object({
-  economicEvents: z.boolean().default(true),
-  magicalEvents: z.boolean().default(true),
-  militaryEvents: z.boolean().default(true),
-  randomRebellions: z.boolean().default(true),
-  gorgonPlot: z.boolean().default(true),
-  specialReinforcements: z.boolean().default(true),
-  diplomaticEvents: z.boolean().default(true),
-  treasuryIncidents: z.boolean().default(false),
-});
 export type CampaignEventOptions = z.infer<typeof campaignEventOptionsSchema>;
 export const DEFAULT_CAMPAIGN_EVENTS: CampaignEventOptions = campaignEventOptionsSchema.parse({});
-export const campaignDifficultySchema = z.enum(['easy', 'medium', 'hard']);
 export type CampaignDifficulty = z.infer<typeof campaignDifficultySchema>;
 export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('AutoplayStep'), delegationVersion: z.literal(1).optional() }),
@@ -821,6 +821,7 @@ export const courtActions15Codec = z.strictObject({
   campaignOpening: z.strictObject({
     atEventIndex: integer,
     eventOptions: campaignEventOptionsSchema,
+    expireIdleWarsFrom: integer.positive().optional(),
     difficulty: campaignDifficultySchema,
     gorgonPlotStage: campaignSchema.shape.gorgonPlotStage,
     gorgonAllyRealmId: idSchema.optional(),
@@ -898,9 +899,12 @@ export const courtActions15Codec = z.strictObject({
 });
 export type CourtActionsState15 = z.output<typeof courtActions15Codec>;
 export const birthright15CampaignCodec = campaignSchema.extend({
+  /** First full season covered by the optional Enhanced war rule. Absent when disabled. */
+  expireIdleWarsFrom: integer.positive().optional(),
   fullHistory15: z.literal(true).optional(),
   adventureHealth15: adventureHealth15Schema.optional(),
   adventureRun15: adventureRun15Schema.optional(),
+  seawardInvitation15: z.literal('seaward-letter-first-action-v1').optional(),
   campaignOutcomes15: campaignOutcomes15Codec.optional(),
   playerManagement15: z
     .strictObject({

@@ -16,9 +16,18 @@
     15px Georgia,
     serif;
 }
-.autoplay-controls.autoplay-idle {
-  width: auto;
-  padding: 4px;
+.autoplay-idle {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.autoplay-idle small {
+  position: fixed;
+  right: 12px;
+  bottom: 70px;
+  padding: 8px;
+  background: #261c15;
+  color: #f4e4b8;
 }
 .autoplay-heading {
   display: flex;

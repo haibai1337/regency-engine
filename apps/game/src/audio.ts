@@ -308,7 +308,10 @@ export class OriginalAudio {
         if (finished || !this.effects.has(audio)) audio.pause();
       })
       .catch(finish);
-    return done;
+    // A listener can sample the actual voice position without starting another player.
+    return Object.assign(done, {
+      elapsedMs: () => (finished || audio.paused || !audio.volume ? 0 : audio.currentTime * 1000),
+    });
   }
   get status() {
     return {

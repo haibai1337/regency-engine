@@ -184,7 +184,9 @@ export function DeclareWar15Panel(props: ActionProps15) {
               <p>
                 {RULESETS[s.ruleset].warExpires
                   ? 'Classic: declarations expire at the domain-turn boundary; no final-round declaration.'
-                  : 'Enhanced: the current persistent-war rules apply.'}
+                  : s.expireIdleWarsFrom !== undefined
+                    ? 'Enhanced wars end after eight full seasons without battles, invasions, occupations or sieges.'
+                    : 'Enhanced wars persist until settled.'}
               </p>
               <p>
                 Confirm with Declare War. Back changes the target; Cancel closes without issuing a

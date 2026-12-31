@@ -8,7 +8,9 @@ const required = [
   'inventory/manifest.json', 'inventory/items.json', 'inventory/spells.json',
   'character-status/manifest.json', 'character-animation/manifest.json', 'unit-battlecards/manifest.json',
   'unit-battlecards/units.json', 'battlefield/manifest.json', 'battlefield/roster/manifest.json',
-  'adventure/manifest.json', 'adventure/malentor.json', 'adventure/rose-palace.json',
+  'adventure/brak-nor-castle.json', 'adventure/elfwash-keep.json', 'adventure/barrow-hill.json', 'adventure/winterroot.json', 'adventure/barrow-mound.json', 'adventure/spirits-end.json',
+  'adventure/castle-haes.json', 'adventure/gaelins-keep.json', 'adventure/lofton.json', 'adventure/ruorven.json', 'adventure/caer-callin.json', 'adventure/drak-mal-castle.json',
+  'adventure/manifest.json', 'adventure/malentor.json', 'adventure/rose-palace.json', 'adventure/braeme.json', 'adventure/aerele.json', 'adventure/falcons-roost.json', 'adventure/kal-saitharak.json', 'adventure/tower-ruannoch.json', 'adventure/spiders-lair.json', 'adventure/stormpoint.json', 'adventure/castle-aglondier.json', 'adventure/caerlinien.json', 'adventure/ansien.json', 'adventure/bindier.json', 'adventure/black-stone.json',
 ];
 const digest = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 

@@ -23,6 +23,7 @@ import { Modal } from './Modal';
 import { strategicMaterials } from './StrategicArt';
 import { CharacterPortrait } from './CharacterPortrait';
 import type { OriginalAssets } from './original-assets';
+import { characterExperience15, personalPreparation15, characterDeceased15 } from '../../../packages/core';
 import type { OriginalInventoryItem } from './inventory-data';
 import './character-editor.css';
 
@@ -339,7 +340,8 @@ export function CharacterEditor({
                   : 'Birthright character record'}
               </p>
               <small>
-                {saved ? 'Campaign override' : 'Original / reviewed baseline'} · {id}
+                {saved ? 'Campaign override' : 'Original / reviewed baseline'} · {id} · {characterExperience15(state,overlays,id).earnedXP} XP earned
+                {'courtActions15' in state&&characterDeceased15(state,id)?' · Deceased':v.currentHP===0?' · Incapacitated':''}
               </small>
             </div>
             {!editing && (
@@ -692,7 +694,7 @@ export function CharacterEditor({
                 </label>
                 <p>
                   Gorgon, Rhuobhe, Chimaera and Spider retain their special profiles and recovered
-                  spell entitlements. Known/prepared records are saved for adventure integration.
+                  spell entitlements. Personal Adventure casts available · {personalPreparation15(v).reduce((n,x)=>n+x.remaining,0)}. Unsupported entries and excess slots do not grant uses.
                   Tactical and 3D adventure execution remain future systems.
                 </p>
                 <details>

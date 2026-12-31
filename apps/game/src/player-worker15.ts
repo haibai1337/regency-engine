@@ -35,7 +35,7 @@ import {
 import { autosaveDue } from './autosave-policy';
 
 export type PlayerWork15 =
-  | { kind: 'init'; scenario: Scenario; overlays: CharacterOverlays35 | null }
+  | { kind: 'init'; scenario: Scenario; legacyScenario?: Scenario; overlays: CharacterOverlays35 | null }
   | {
       kind: 'create';
       realmId: string;
@@ -74,7 +74,7 @@ export type PlayerReply15 = {
   patch?: { data: DataPatch | undefined };
   resend?: true;
 };
-let scenario: Scenario, overlays: CharacterOverlays35;
+let scenario: Scenario, legacyScenario: Scenario, overlays: CharacterOverlays35;
 /** The last state this worker replied with: deeply frozen, so its validated Court replay is
  * reused when the page names it by token or sends the identical state back as a copy. */
 let last: Birthright15Campaign | undefined;
@@ -97,13 +97,14 @@ self.onmessage = async (event: MessageEvent<{ id: number; work: PlayerWork15; re
     let state: Birthright15Campaign | undefined;
     if (work.kind === 'init') {
       scenario = freezeData(work.scenario);
+      legacyScenario = freezeData(work.legacyScenario ?? scenario);
       overlays = freezeData(work.overlays ?? { characters: null, handlers: null });
     } else if (work.kind === 'release') {
       if (base) last = undefined;
     } else if (work.kind === 'legacy-end') {
       // The legacy scheduler resolves a season or stops for a player response in
       // one command. Run that same command, including its normal battle resolver.
-      const step = applyCommand(work.state, scenario, commandRealm(work.state, scenario), { type: 'EndTurn' });
+      const step = applyCommand(work.state, legacyScenario, commandRealm(work.state, legacyScenario), { type: 'EndTurn' });
       self.postMessage({
         id, result: step.ok ? { legacyState: step.state } : { legacyError: step.error },
       } satisfies PlayerReply15);
@@ -120,6 +121,7 @@ self.onmessage = async (event: MessageEvent<{ id: number; work: PlayerWork15; re
     } else if (work.kind === 'load') {
       const loaded = deserializeCampaign(await unpackCampaign(work.text), scenario, {
         domainRules: 'auto',
+        legacyScenario,
         expectedOverlays: references35(overlays),
         overlayContent: overlays,
         // The first command can reuse validation of the frozen opening and retained events.
@@ -140,7 +142,7 @@ self.onmessage = async (event: MessageEvent<{ id: number; work: PlayerWork15; re
         if (!result.ok) throw Error(result.error.detail);
         state = result.state;
       } else {
-        const result = applyCommand(work.state, scenario, work.state.playerRealm, { type: 'AutoplayStep', delegationVersion: 1 });
+        const result = applyCommand(work.state, legacyScenario, work.state.playerRealm, { type: 'AutoplayStep', delegationVersion: 1 });
         if (!result.ok) throw Error(result.error.detail ?? result.error.code);
         self.postMessage({ id, result: { legacyState: result.state } });
         return;

@@ -15,7 +15,7 @@ export class PlayerClient15 {
   /** The state object the page holds for the worker's last state reply, and that reply's token. */
   private replied: { state: object; token: number } | null = null;
   readonly ready: Promise<PlayerWorkResult15>;
-  constructor(scenario: Scenario, overlays: CharacterOverlays35 | null) {
+  constructor(scenario: Scenario, overlays: CharacterOverlays35 | null, legacyScenario = scenario) {
     this.worker.onmessage = (event: MessageEvent<PlayerReply15>) => {
       const p = this.pending.get(event.data.id);
       if (!p) return;
@@ -28,7 +28,7 @@ export class PlayerClient15 {
         'The rules worker stopped. Your last accepted state is unchanged; reload to retry.',
       );
     this.worker.onmessageerror = () => this.rejectAll('The rules worker reply could not be read. Reload to retry.');
-    const initialize = () => this.run({ kind: 'init', scenario, overlays });
+    const initialize = () => this.run({ kind: 'init', scenario, overlays, legacyScenario });
     // Engine modules await local tables before installing their message handler.
     // Reserve id 0 for startup so a failed load also rejects through rejectAll.
     this.ready = import.meta.env.MODE === 'engine'

@@ -1,9 +1,13 @@
 import { CampaignBattleDecision15 } from './CampaignBattle15';
+import {
+  ArmyMeeting15, BattleReport15, localArmies15, pendingBattleNotices15, playerBattleReports15,
+} from './MilitaryNotices15';
 import { SierraChoiceList15 } from './SierraChoiceList15';
 import { AdventureSites15 } from './AdventureSites15';
 import { useEffect, useMemo, useState, useRef } from 'react';
 import {
   actionOpportunitySummary15,
+  canAdvanceOther15,
   sourcePotential,
   playerCommandRealm15,
   playerControls,
@@ -12,10 +16,12 @@ import {
   formatRegency,
   maintenanceBoundary15,
   playerAuthorization15,
+  responseAuthorization15,
   rulingRegent,
   campaignCharacter,
   strategicArmy,
   strategicStacks,
+  charterBetween,
   dmControls,
   type Birthright15Campaign as State,
   type Scenario,
@@ -24,12 +30,12 @@ import {
   type AdventureRunCommand15,
   type DevelopmentOrder15,
 } from '../../../packages/core';
-import { MapPanel, ProvinceFortifications } from './MapPanel';
+import { MapPanel, ProvinceFortifications, ProvincePalaces15 } from './MapPanel';
 import { mapMarch15 } from './map-march15';
 import { CampaignOutcome15 } from './CampaignOutcome15';
 import { CouncilScreen } from './CouncilScreen';
 import { Maintenance15Panel, MaintenanceScreen15 } from './Maintenance15Panel';
-import { courtOptions15, palaceSites15 } from './sierra-development15';
+import { courtOptions15, palaceAt15, palaceSites15 } from './sierra-development15';
 import { Orders15, Court15 } from './Birthright15CampaignView';
 import { Diplomacy15Panel } from './Diplomacy15Panel';
 import { Espionage15Panel } from './Espionage15Panel';
@@ -50,6 +56,7 @@ import {
   assetName15,
   streamName15,
   confirmedOrderStep15,
+  orderResponder15,
   realmName15,
   provinceName15,
   type SierraAction15,
@@ -79,6 +86,7 @@ export type SierraProps15 = {
   settings: Settings;
   busy: boolean;
   autoplayActive?: boolean;
+  autoplayButton?: React.ReactNode;
   haltAI?: boolean;
   issue: (c: PlayerCommand15 | AdventureRunCommand15) => Promise<boolean>;
   work: (w: PlayerWork15) => Promise<PlayerWorkResult15>;
@@ -112,12 +120,11 @@ const managementPages: [Management, string][] = [
 ];
 export function SierraCampaign15(props: SierraProps15) {
   const { state: s, scenario: sc, overlays: b, pack, busy, issue } = props;
-  const [panel, setPanel] = useState<'province' | 'stack' | 'action' | 'muster' | 'management' | 'maintenance' | null>(
+  const [opened, setPanel] = useState<'province' | 'stack' | 'action' | 'response' | 'muster' | 'management' | 'maintenance' | null>(
     null,
   );
   const [picking,setPicking] = useState(false);
   const pickButton = useRef<HTMLButtonElement>(null);
-  useEffect(()=>setPicking(false),[panel]);
   const [management, setManagement] = useState<Management>('finances');
   const [maintenanceSection, setMaintenanceSection] = useState<'overview' | 'payroll'>('overview');
   const [kind, setKind] = useState<DevelopmentOrder15['kind']>('rule-province');
@@ -125,8 +132,25 @@ export function SierraCampaign15(props: SierraProps15) {
   const [holding, setHolding] = useState<string>();
   const [incorporationTarget, setIncorporationTarget] = useState<string>();
   const [selectedArmy, setSelectedArmy] = useState<string>();
+  const [landing,setLanding] = useState('');
   const [fastMarches, setFastMarches] = useState(false);
   const [movementNotice, setMovementNotice] = useState<string | null>(null);
+  const [meetingId, setMeetingId] = useState<string>();
+  const meeting = meetingId ? strategicArmy(s, meetingId) : undefined;
+  const battles = useMemo(() => playerBattleReports15(s, sc), [s, sc]);
+  const pendingBattles = useMemo(() => pendingBattleNotices15(s, sc), [s, sc]);
+  const lastBattleId = battles.at(-1)?.id;
+  const [seenBattle, setSeenBattle] = useState(lastBattleId);
+  const unreadBattles = !props.autoplayActive && lastBattleId !== seenBattle
+    ? battles.slice(battles.findIndex(r => r.id === seenBattle) + 1) : [];
+  const reporting = unreadBattles.length > 0;
+  const showCouncil = props.councilOpen && !props.autoplayActive && !reporting;
+  useEffect(() => {
+    if (props.autoplayActive) {
+      setSeenBattle(lastBattleId);
+      setMeetingId(undefined);
+    }
+  }, [props.autoplayActive, lastBattleId]);
   const latestMarch = s.courtActions15?.state.military?.reports
     .filter((r) => ['march', 'travel', 'withdraw'].includes(r.kind))
     .at(-1);
@@ -135,11 +159,16 @@ export function SierraCampaign15(props: SierraProps15) {
     const r = latestMarch;
     if (!r || lastMilitary.current === r.id) return;
     lastMilitary.current = r.id;
+    if (r.armyId && r.kind !== 'withdraw' && !props.autoplayActive && playerControls(s, sc, r.realmId)) {
+      const army = strategicArmy(s, r.armyId);
+      if (army && (r.entries.some(e => e.code === 'army.engaged') || localArmies15(s, army).length))
+        setMeetingId(army.id);
+    }
     const cost = r.kind === 'march' && r.to && playerControls(s, sc, r.realmId)
       ? ' ' + provinceName15(sc, r.to) + ' · ' + formatGold(r.gold) : '';
     setMovementNotice(
       `${realmName15(sc, r.realmId)}: Troops are on the march.${cost} ${r.entries
-        .filter((e) => e.code.startsWith('battle.') || e.code === 'province.occupied')
+        .filter((e) => e.code.startsWith('battle.') || e.code === 'province.occupied' || e.code === 'army.engaged')
         .map((e) => militaryReportText15(e, sc))
         .join(' ')}`,
     );
@@ -198,12 +227,20 @@ export function SierraCampaign15(props: SierraProps15) {
     const timer = window.setTimeout(() => { charge = originalAudio.recording('WAVE00/8080.WAV', 'declare-war-charge'); }, 500);
     return () => { window.clearTimeout(timer); horn(); charge?.(); };
   }, [declaredWar?.id]);
-  const responder =
-    pending?.status === 'committed'
-      ? pending.quote.targets[pending.index]?.responders[pending.responseIndex]
-      : null;
+  const responder = orderResponder15(pending);
   const current = s.domainTurn?.order[s.domainTurn.cursor];
   const foreignOrder = !!pending && !playerControls(s, sc, pending.authorization.realmId);
+  const responseDue = !!responder && playerControls(s, sc, responder);
+  // An incoming response ends with its decision. Diplomacy and title ceremonies
+  // have dedicated result screens that stay open for inspection.
+  let orderPanel: 'response' | 'action' | null = null;
+  if (pending && pending.order.kind !== 'adventure-entrance' && (!foreignOrder || responseDue)) {
+    const showResult = pending.order.kind === 'diplomacy' || isTitleOrder15(pending.order);
+    orderPanel = foreignOrder && !showResult ? 'response' : 'action';
+  }
+  const responseOpen = orderPanel === 'response' && pending?.order.kind === kind;
+  const panel = opened !== 'response' ? opened : responseOpen ? 'action' : null;
+  useEffect(() => setPicking(false), [panel]);
   const foreignDevelopments = useMemo(() => {
     const military = (p?.military?.reports ?? [])
       .filter(
@@ -245,10 +282,14 @@ export function SierraCampaign15(props: SierraProps15) {
     !suspended && s.seasonFlow?.phase === 'actions' && current === actingRealm && playerControls(s, sc, actingRealm) && !p?.awaitingMaintenance;
   const auth = playerAuthorization15(s, sc);
   const canMarch = ownSlot && !pending && !props.autoplayActive;
+  useEffect(() => {
+    if (!canMarch) setMeetingId(undefined);
+  }, [canMarch]);
   const march = useMemo(() => panel === 'stack' && selectedArmy && showUnits
     ? mapMarch15(s, sc, actingRealm, selectedArmy, canMarch)
     : undefined, [s, sc, panel, selectedArmy, actingRealm, showUnits, canMarch]);
   const deselectStack = () => {
+    setLanding('');
     setPanel(null);
     setSelectedArmy(undefined);
     setError('');
@@ -283,6 +324,13 @@ export function SierraCampaign15(props: SierraProps15) {
     setError('');
     setPanel('action');
   };
+  const launchPalace = (provinceId: string) => {
+    props.onSelect(provinceId);
+    launch('build-palace');
+  };
+  const palaceSites = useMemo(() => p && (panel === 'province' || (panel === 'management' && management === 'court'))
+    ? palaceSites15(s, actingRealm) : [], [s, actingRealm, panel, management]);
+  const canOrderPalace = (id: string) => ownSlot && !busy && !pending && palaceSites.some(site => site.id === id);
   const manage = (page: Management) => {
     setPicking(false);
     setManagement(page);
@@ -334,25 +382,35 @@ export function SierraCampaign15(props: SierraProps15) {
       setConfirmedId(null);
       return;
     }
-    if (pending && pending.order.kind !== 'adventure-entrance' && (!foreignOrder || (responder && playerControls(s, sc, responder)))) {
+    if (pending && orderPanel) {
+      if (foreignOrder) {
+        setOfficer(undefined);
+        setHolding(undefined);
+        setError('');
+      }
       setKind(pending.order.kind);
-      setPanel('action');
+      setPanel(orderPanel);
+    } else {
+      setPanel((open) => {
+        if (open === 'response') return null;
+        if (p?.awaitingMaintenance && (open === 'action' || open === 'muster')) return null;
+        return open;
+      });
     }
-  }, [pending?.id, responder, props.autoplayActive]);
+  }, [pending?.id, pending?.index, responder, orderPanel, p?.awaitingMaintenance, props.autoplayActive]);
   useEffect(() => {
     if (
-      p?.military?.tactical?.pending || busy || props.autoplayActive || stopped || s.outcome !== 'ongoing' || props.councilOpen || props.editorOpen || characterInspection || adventureSites || delegating || bulletins || s.adventureRun15?.pending || !p || !s.playerManagement15
+      reporting || meeting || p?.military?.tactical?.pending || busy || props.autoplayActive || stopped || s.outcome !== 'ongoing' || props.councilOpen || props.editorOpen || characterInspection || adventureSites || delegating || bulletins || s.adventureRun15?.pending || !p || !s.playerManagement15
     ) return;
     let command: PlayerCommand15 | null = null;
-    const continuation = confirmedOrderStep15(pending, confirmedId);
-    if (continuation) command = { type: 'Court15', request: continuation };
-    else if (
+    const continuation = !foreignOrder && confirmedOrderStep15(pending, confirmedId);
+    if (continuation) {
+      if (continuation.kind === 'respond' && pending)
+        continuation.authorization = responseAuthorization15(s, sc, b, pending, continuation.authorization);
+      command = { type: 'Court15', request: continuation };
+    } else if (
       autoNPC && !props.haltAI && !((panel === 'action' || panel === 'muster') && !pending) && !holdReview &&
-      s.seasonFlow?.phase === 'actions' &&
-      !p.awaitingMaintenance &&
-      ((!pending && !playerControls(s, sc, current ?? '')) ||
-        (foreignOrder && !responder) ||
-        (responder && !playerControls(s, sc, responder)))
+      s.seasonFlow?.phase === 'actions' && canAdvanceOther15(s, sc)
     )
       command = { type: 'AdvanceOther15' };
     if (!command) return;
@@ -368,7 +426,7 @@ export function SierraCampaign15(props: SierraProps15) {
       0,
     );
     return () => window.clearTimeout(timer);
-  }, [s, busy, stopped, autoNPC, confirmedId, props.councilOpen, props.editorOpen, characterInspection, adventureSites, delegating, bulletins, panel, holdReview, props.autoplayActive, props.haltAI]);
+  }, [s, busy, stopped, autoNPC, confirmedId, props.councilOpen, props.editorOpen, characterInspection, adventureSites, delegating, bulletins, panel, holdReview, props.autoplayActive, props.haltAI, reporting, meeting]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || s.adventureRun15?.pending || s.courtActions15?.state.military?.tactical?.pending || document.querySelector('dialog[open]')) return;
@@ -410,11 +468,18 @@ export function SierraCampaign15(props: SierraProps15) {
   const delegates = delegating ? b.characters!.records.filter(c => c.id !== ruler.id)
     .map(c => ({ c, summary: actionOpportunitySummary15(s, sc, b, actingRealm, c.id) }))
     .filter(({summary}) => summary.actor.eligible) : [];
-  const selectProvince = (id: string, onSite = false) => {
+  const sailings = march && [...march.quotes.keys()].filter(id => charterBetween(sc,march.army.provinceId,id));
+  const passage = march?.quotes.get(landing);
+  const selectProvince = (id: string, onSite = false, confirmed = false) => {
     if (march) {
       if (busy) return;
       const quote = !onSite && canMarch && march.quotes.get(id);
       if (quote) {
+        if (!confirmed && sailings?.includes(id)) {
+          setLanding(id);
+          setError('');
+          return;
+        }
         if (quote.problem) {
           setError(provinceName15(sc, id) + ' · ' + quote.problem);
           return;
@@ -428,6 +493,7 @@ export function SierraCampaign15(props: SierraProps15) {
           },
         }).then((ok) => {
           if (!ok) return;
+          setLanding('');
           props.onSelect(id);
           setPanel((current) => current === 'stack' ? null : current);
         });
@@ -451,6 +517,7 @@ export function SierraCampaign15(props: SierraProps15) {
     if (busy || props.autoplayActive || suspended) return;
     if (march?.army.id === id) return deselectStack();
     setError('');
+    setLanding('');
     setSelectedArmy(id);
     props.onSelect(army.provinceId);
     if (panel !== 'management' || management !== 'military') setPanel('stack');
@@ -465,13 +532,13 @@ export function SierraCampaign15(props: SierraProps15) {
           ? 'Your domain action'
           : `${realmName15(sc, current ?? actingRealm)} is acting`;
   const attention =
-    pending && (!foreignOrder || (responder && playerControls(s, sc, responder)))
-      ? responder === actingRealm
+    pending && orderPanel
+      ? responseDue
         ? 'Your response is required'
         : pending.status === 'reserved'
           ? 'Confirm your order'
           : 'Your order is in progress'
-      : p?.awaitingMaintenance
+      : p?.awaitingMaintenance && s.seasonFlow?.phase !== 'council'
         ? m?.stage === 'funding'
           ? 'Review your seasonal payments'
           : 'The season is ready for Maintenance'
@@ -494,13 +561,27 @@ export function SierraCampaign15(props: SierraProps15) {
       className={`classic-game hd-strategy br15-game sierra15 ${maintenanceMode ? 'maintenance-active' : ''}`}
       style={strategicMaterials(pack)}
     >
-      {p?.military?.tactical?.pending && <CampaignBattleDecision15 key={p.military.tactical.pending.fingerprint} {...props} />}
+      {reporting ? (
+        <Modal title="Battle report" className="sierra-hold" style={strategicMaterials(pack)}
+          onClose={() => setSeenBattle(lastBattleId)}>
+          {unreadBattles.map(report => <BattleReport15 key={report.id} state={s} scenario={sc} report={report} />)}
+          <button onClick={() => setSeenBattle(lastBattleId)}>Continue</button>
+        </Modal>
+      ) : p?.military?.tactical?.pending ? (
+        <CampaignBattleDecision15 key={p.military.tactical.pending.fingerprint} {...props} />
+      ) : meeting && canMarch && (
+        <ArmyMeeting15 props={props} army={meeting} close={() => setMeetingId(undefined)}
+          joined={id => { setMeetingId(undefined); setSelectedArmy(id); }} />
+      )}
       <aside
         inert={suspended}
         className="classic-council br15-council sierra-council"
         aria-label="Domain actions and realm"
       >
         {bulletins && <Modal title="Dispatches" onClose={() => setBulletins(false)}>
+          {pendingBattles.map(e => <p key={e.id}>
+            {realmName15(sc, e.realmId)} entered {provinceName15(sc, e.provinceId)}. Battle pending at the end of round {e.round}.
+          </p>)}
         {s.crowned && <details className="sierra-other-actions" aria-label="Imperial victory history">
           <summary>Emperor · Victory recorded</summary>
           {s.campaignOutcomes15?.results.filter((r) => r.kind === 'victory').map((r) => <p key={r.id}>
@@ -586,8 +667,11 @@ export function SierraCampaign15(props: SierraProps15) {
                 </button>
               ))}
             </nav>
-            {(s.crowned || campaignDispatches.length > 0 || foreignDevelopments.length > 0) &&
-              <button className="sierra-dispatch" onClick={()=>setBulletins(true)}>Dispatches · {campaignDispatches.length + foreignDevelopments.length + Number(!!s.crowned)}</button>}
+            {(s.crowned || campaignDispatches.length > 0 || foreignDevelopments.length > 0 || pendingBattles.length > 0) &&
+              <button className="sierra-dispatch" onClick={()=>setBulletins(true)}>
+                {pendingBattles.length ? `Battle pending · ${provinceName15(sc, pendingBattles[0]!.provinceId)}`
+                  : `Dispatches · ${campaignDispatches.length + foreignDevelopments.length + Number(!!s.crowned)}`}
+              </button>}
             <button
               className="sierra-finish"
               disabled={busy || !p || !ownSlot || !!pending}
@@ -633,6 +717,7 @@ export function SierraCampaign15(props: SierraProps15) {
         </div>
         <MapPanel
           observeOnly={props.autoplayActive}
+          coveredByCouncil={showCouncil}
           busy={busy}
           onItemRequest={(request) => issue({type:'Court15',request})}
           state={s}
@@ -651,6 +736,18 @@ export function SierraCampaign15(props: SierraProps15) {
           selectedStack={selectedArmy ?? ''}
           stackMenu={march && {
             march, error, onNext: selectArmy, onClose: deselectStack,
+            destinations: !!sailings?.length && <div className="troop-charter">
+              <select aria-label="Charter destination" value={landing} onChange={e=>{setLanding(e.target.value); setError('');}}>
+                <option value="">Charter passage by sea</option>
+                {sailings.map(id=><option key={id} value={id}>{provinceName15(sc,id)} · {march.quotes.get(id)?.price}</option>)}
+              </select>
+              {passage && (passage.problem ? <span>{passage.problem}</span> : <>
+                <span>Troops and officers regroup until next season.</span>
+                <button disabled={busy} onClick={()=>selectProvince(landing,false,true)}>Charter for {passage.price}</button>
+              </>)}
+            </div>,
+            onMerge: !march.readOnly && march.local.some(a => a.id !== march.army.id && a.realmId === actingRealm)
+              ? () => setMeetingId(march.army.id) : undefined,
             onOrders: maintenanceMode ? undefined : () => manage('military'),
           }}
           showHoldings={showHoldings}
@@ -662,17 +759,18 @@ export function SierraCampaign15(props: SierraProps15) {
         {!maintenanceMode && attention && pending?.order.kind !== 'adventure-entrance' && (
           <button
             className="sierra-attention"
-            onClick={() => setPanel(pending ? 'action' : 'maintenance')}
+            onClick={() => setPanel(orderPanel ?? 'maintenance')}
           >
             {attention} ›
           </button>
         )}
-        {!pending && ((panel === 'action' && kind !== 'recruit-lieutenant') || panel === 'muster') &&
+        {ownSlot && !pending && ((panel === 'action' && kind !== 'recruit-lieutenant') || panel === 'muster') &&
           <button ref={pickButton} className="sierra-pick" aria-pressed={picking} onClick={()=>setPicking(!picking)}>
             {picking ? 'Back to order' : 'Choose on map'}
           </button>}
         {!maintenanceMode && panel && panel !== 'stack' && (
           <section
+            key={opened === 'response' ? `${pending?.id}-${pending?.index}-${responder}` : undefined}
             className={`classic-inspector br15-inspector${panel === 'muster' || panel === 'action' ? ' sierra-domain-action' : ''}${picking ? ' is-picking' : ''}`}
             aria-label={`${title} window`}
           >
@@ -787,6 +885,7 @@ export function SierraCampaign15(props: SierraProps15) {
                   </p>
                   <p className="sierra-fortifications">
                     <ProvinceFortifications state={s} scenario={sc} provinceId={props.selected} />
+                    <ProvincePalaces15 state={s} scenario={sc} provinceId={props.selected} />
                   </p>
                   <div className="sierra-context-actions">
                     <button
@@ -801,6 +900,11 @@ export function SierraCampaign15(props: SierraProps15) {
                     >
                       Create Holding
                     </button>
+                    {!!palaceAt15(s, actingRealm, props.selected)?.level && (
+                      <button disabled={!canOrderPalace(props.selected)} onClick={() => launchPalace(props.selected)}>
+                        Upgrade Palace
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         const local = strategicStacks(s).filter(a => a.provinceId === props.selected);
@@ -1032,6 +1136,8 @@ export function SierraCampaign15(props: SierraProps15) {
                         actingRealm={actingRealm}
                         selected={managementProvince}
                         page={management}
+                        canOrderPalace={canOrderPalace}
+                        onUpgradePalace={launchPalace}
                         onError={setError}
                       />
                       {management === 'court' && (
@@ -1042,15 +1148,11 @@ export function SierraCampaign15(props: SierraProps15) {
                           >
                             Improve Court
                           </button>
-                          <button
-                            disabled={!ownSlot || !!pending || !palaceSites15(s, actingRealm).some(p => p.id === managementProvince)}
-                            onClick={() => {
-                              props.onSelect(managementProvince);
-                              launch('build-palace');
-                            }}
-                          >
-                            Build Palace
-                          </button>
+                          {!palaceAt15(s, actingRealm, managementProvince) && (
+                            <button disabled={!canOrderPalace(managementProvince)} onClick={() => launchPalace(managementProvince)}>
+                              Build Palace
+                            </button>
+                          )}
                         </div>
                       )}
                       {management === 'policies' && (
@@ -1161,6 +1263,7 @@ export function SierraCampaign15(props: SierraProps15) {
             {busy ? 'Carrying out orders…' : phase}
           </span>
         )}
+        {props.autoplayButton}
         <button disabled={busy} onClick={props.save}>
           Save
         </button>
@@ -1169,7 +1272,7 @@ export function SierraCampaign15(props: SierraProps15) {
         </button>
         <button onClick={() => props.open('settings')}>Options</button>
       </footer>
-      {props.councilOpen && !props.autoplayActive && (
+      {showCouncil && (
         <CouncilScreen
           pack={pack}
           state={s}
