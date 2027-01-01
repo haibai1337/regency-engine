@@ -8,6 +8,7 @@ import {
   fealtyTo,
   formatGold,
   formatRegency,
+  orderSpend15,
   hasStandingFortification,
   investitureGarrison,
   playerCommandRealm15,
@@ -203,7 +204,7 @@ export function Investiture15Panel(
               <p>
                 {result.status === 'released'
                   ? 'No attempt executed; the reservation was released.'
-                  : `Attempt paid: ${formatGold(result.quote.gold)} · ${formatRegency(result.quote.rp)}.`}
+                  : `Attempt paid: ${formatGold(result.quote.gold)} · ${formatRegency(orderSpend15(result).rp)}.`}
               </p>
               {result.status === 'completed' && (
                 <p>

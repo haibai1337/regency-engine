@@ -18,6 +18,8 @@ import { sourcePotential } from '../core/selectors';
 import type { MapCallbacks, MapView } from './types';
 import type { AnuireResearch } from '../world-data/anuire-research';
 import { MapBorders } from './map-borders';
+import { RealmMagicLayer } from './realm-magic-layer';
+import type { MagicFocus, MagicPoint } from './realm-magic-casts';
 import {
   loadMapSymbols,
   mapSymbol,
@@ -103,6 +105,7 @@ export class WorldMap {
   private signMarkers = new Map<Sprite, MapSign>();
   private borders = new Container();
   private frontiers = new MapBorders();
+  private magic: RealmMagicLayer;
   private names = new Container();
   private sites = new Container();
   private architecturalSprites = new Map<string, Sprite>();
@@ -150,6 +153,7 @@ export class WorldMap {
       mirrored?: boolean;
       architecture?: ArchitecturalSite;
       holdingExtent?: number;
+      holdingType?: string;
       palaceBadge?: Text;
     }
   >();
@@ -205,6 +209,7 @@ export class WorldMap {
   private figureGrounding = new Map<Sprite, Graphics>();
   private foremostFigures = new Map<string, Sprite>();
   private tween: number | null = null;
+  private cameraRevision = 0;
   private marches = new Map<string, FigureMarch>();
   private marchRAF: number | null = null;
   private movingFrames = new WeakMap<Texture, Texture[]>();
@@ -228,7 +233,12 @@ export class WorldMap {
     private host: HTMLElement,
     private scenario: Scenario,
     private callbacks: MapCallbacks,
-  ) {}
+  ) {
+    this.magic = new RealmMagicLayer(scenario, this.frontiers, () => {
+      this.orderMagic();
+      if (!this.contextLost && !this.stopped && this.tween === null && this.marchRAF === null) this.app?.render();
+    });
+  }
   private get size() {
     return this.scenario.map ?? { width: 1400, height: 940 };
   }
@@ -451,10 +461,13 @@ export class WorldMap {
         this.routes,
         this.sailings.graphics,
         this.borders,
+        this.magic.layer,
         this.frontiers.graphics,
         this.sites,
+        this.magic.air,
         this.signs,
         this.markers,
+        this.magic.gleams,
         this.names,
         this.highlights,
         this.roadPreview,
@@ -586,6 +599,15 @@ export class WorldMap {
         this.callbacks.error(error instanceof Error ? error.message : 'Unable to initialize map');
     }
   }
+  private raisedMagic = false;
+  private orderMagic() {
+    // Keep an airborne spell in front of the selection stroke, while the
+    // markers, label ink and hit lists keep their normal priority.
+    if (this.magic.foreground === this.raisedMagic) return;
+    this.raisedMagic = this.magic.foreground;
+    this.world.setChildIndex(this.highlights, this.world.getChildIndex(
+      this.raisedMagic ? this.magic.air : this.names));
+  }
   private render() {
     this.sailings.draw(this.scenario.maritimeRoutes,this.view,this.scale,this.hovered);
     if (this.originalBackground)
@@ -658,6 +680,9 @@ export class WorldMap {
         void this.movementCache.get(key, active);
       }
     }
+    this.magic.position({ x: this.world.x, y: this.world.y, zoom: this.scale, width, height },
+      { markers: this.sceneMarkers, ground: this.figureGrounding });
+    this.orderMagic();
     this.terrain.cull(this.world.x, this.world.y, this.scale, width, height);
     this.host.dataset.terrainBase = this.reliefReady ? 'tiled-reconstruction' : 'original';
     this.host.dataset.baseTerrain = JSON.stringify(this.terrain.baseStats);
@@ -717,6 +742,65 @@ export class WorldMap {
       this.host.clientHeight / 2 - p.center[1] * scale,
     );
   }
+  private focusMagic: MagicFocus = (ids, instant, sequence, headroom = 0) => {
+    if (this.view.observeOnly || this.drag) return;
+    const width = this.view.magicViewportWidth ?? this.host.clientWidth, height = this.host.clientHeight;
+    const origin = sequence?.origin, end = sequence?.destination;
+    if (origin && sequence) {
+      const { above, below, radius } = sequence.bounds;
+      const close = sequence.cast.kind === 'raze';
+      const fit = (dx: number, dy: number) => Math.max(this.minimum, Math.min(
+        (width - 30) / (radius * 2 + dx), (height - 110) / (above + below + dy),
+        Math.max(close ? 3.65 : 2.6, this.scale), this.fitScale * 14));
+      const pair = end && fit(Math.abs(origin.x - end.x), Math.abs(origin.y - end.y));
+      const together = pair && pair >= 1.5;
+      const zoom = together ? pair : fit(0, 0);
+      const frame = (point: MagicPoint, ms: number) => {
+        const x = width / 2 - point.x * zoom;
+        const y = height / 2 + 20 - (point.y - (above - below) / 2) * zoom;
+        if (instant) {
+          this.stopTween();
+          this.scale = zoom;
+          this.world.scale.set(zoom);
+          this.world.position.copyFrom(this.constrainedPosition(x, y, zoom));
+          this.labels();
+        } else this.animate(zoom, x, y, undefined, ms);
+      };
+      const first = end && together ? { x: (origin.x + end.x) / 2, y: (origin.y + end.y) / 2 }
+        : instant && end ? end : origin;
+      const pan = this.scale < (close ? Math.min(3.2, zoom) : 1.85) || [first, ...(end && together ? [origin, end] : [])].some(a =>
+        this.world.x + (a.x - radius) * this.scale < 12 || this.world.x + (a.x + radius) * this.scale > width - 12 ||
+        this.world.y + (a.y - above) * this.scale < 65 || this.world.y + (a.y + below) * this.scale > height - 20);
+      if (pan) frame(first, 310);
+      const revision = this.cameraRevision;
+      return { pan: pan && !instant, follow: end && !together && !instant ? () => {
+        if (revision === this.cameraRevision && this.illustrated && !this.view.observeOnly && !this.drag)
+          frame(end, 650);
+      } : undefined };
+    }
+    const bounds = ids.flatMap(id => this.shapes.get(id)?.bounds ?? []);
+    if (!bounds.length) return;
+    const side = (index: number) => bounds.filter((_, i) => i % 4 === index);
+    const left = Math.min(...side(0)), right = Math.max(...side(2));
+    const top = Math.min(...side(1)) - headroom, bottom = Math.max(...side(3));
+    const scale = Math.max(this.minimum, Math.min(
+      (width - 52) / (right - left), (height - 160) / (bottom - top + 32),
+      Math.max(2.35, this.scale), this.fitScale * 14,
+    ));
+    if (this.scale >= Math.min(1.75, scale) && this.world.x + left * this.scale > 24 &&
+        this.world.x + right * this.scale < width - 24 && this.world.y + top * this.scale > 108 &&
+        this.world.y + bottom * this.scale < height - 46) return;
+    const x = width / 2 - (left + right) * 0.5 * scale;
+    const y = height / 2 + 38 - (top + bottom) * 0.5 * scale;
+    if (!instant) this.animate(scale, x, y, undefined, 310);
+    else {
+      this.stopTween();
+      this.scale = scale;
+      this.world.scale.set(scale);
+      this.world.position.copyFrom(this.constrainedPosition(x, y, scale));
+    }
+    return { pan: !instant };
+  };
   private constrainedPosition(x: number, y: number, scale: number) {
     const b = this.landscapeBounds;
     const clamp = (v: number, origin: number, extent: number, viewport: number) =>
@@ -732,11 +816,12 @@ export class WorldMap {
     this.world.position.copyFrom(this.constrainedPosition(this.world.x, this.world.y, this.scale));
   }
   private stopTween() {
+    this.cameraRevision++;
     if (this.tween !== null) cancelAnimationFrame(this.tween);
     this.tween = null;
     this.terrain.predict();
   }
-  private animate(scale: number, x: number, y: number, cursor?: readonly [number, number]) {
+  private animate(scale: number, x: number, y: number, cursor?: readonly [number, number], duration = 150) {
     this.stopTween();
     if (this.illustrated) this.terrain.predict({
       ...this.constrainedPosition(x, y, scale), scale, cursor,
@@ -749,7 +834,7 @@ export class WorldMap {
       if (this.stopped) return;
       // A costly first terrain frame can deliver an rAF timestamp preceding
       // this tween's start. Keep interpolation inside its intended interval.
-      const progress = Math.max(0, Math.min(1, (time - start) / 150)),
+      const progress = Math.max(0, Math.min(1, (time - start) / duration)),
         ease = 1 - (1 - progress) ** 3;
       this.scale = oldScale + (scale - oldScale) * ease;
       this.world.scale.set(this.scale);
@@ -1543,6 +1628,9 @@ export class WorldMap {
       this.marchRAF = null;
     }
     if (!this.app || !this.ready) return;
+    this.magic.restore();
+    this.magic.update(view.realmMagic, this.illustrated && !view.magicCovered,
+      { markers: this.sceneMarkers, ground: this.figureGrounding });
     this.roadPreview.clear();
     this.host.dataset.roadPreview = JSON.stringify(view.roadPreview ?? []);
     for (const edge of view.roadPreview ?? []) {
@@ -1816,6 +1904,7 @@ export class WorldMap {
             override?: EnhancedCharacterFigure,
             stackId?: string,
             holding?: HoldingMarker,
+            holdingType?: string,
           ) => {
             const army = role === 'army',
               figure = role !== 'site';
@@ -1884,6 +1973,7 @@ export class WorldMap {
               regentId: override?.regentId,
               extent: figure ? Math.max(s.texture.width, s.texture.height) : undefined,
               holdingExtent: holding?.extent,
+              holdingType,
             });
             this.markers.addChild(s);
             if (figure) {
@@ -1896,7 +1986,8 @@ export class WorldMap {
                 march = undefined;
               }
               if (!march && prior && prior.provinceId !== p.id && prior.owner === owner && prior.resource === name &&
-                  view.animateMarches !== false && !charterBetween(this.scenario,prior.provinceId,p.id)) {
+                  view.animateMarches !== false && !this.magic.transporting(stackId) &&
+                  !charterBetween(this.scenario,prior.provinceId,p.id)) {
                 const origin = this.shapes.get(prior.provinceId)?.center;
                 const hasRoute = origin && movementDirection(def.center[0] - origin[0], def.center[1] - origin[1]);
                 const direction = hasRoute && movementDirection(x - prior.x, y - prior.y);
@@ -2018,12 +2109,13 @@ export class WorldMap {
                 name: source ? this.originalArt!.icons[Number(source.iconCode)] : h.type.toUpperCase() + '1',
                 preferred: sourcePoint(source?.center, def.center),
                 owner: h.realmId,
+                type: h.type,
               };
             });
             const positions = holdingMarkers(def, holdings.map(h => h.preferred), this.frontiers.rings(p.id), palacePositions);
             positions.forEach((point, i) => {
               const { name, owner } = holdings[i]!;
-              if (name) sprite(name, point.x, point.y, 'site', owner, '', undefined, undefined, point);
+              if (name) sprite(name, point.x, point.y, 'site', owner, '', undefined, undefined, point, holdings[i]!.type);
             });
           }
         }
@@ -2075,7 +2167,7 @@ export class WorldMap {
       // recoloring or texture allocations happen while panning/zooming.
       for (const [key, texture] of this.liveryTextures) {
         if (this.liveryTextures.size <= 256) break;
-        if (!this.activeLiveries.has(key)) {
+        if (!this.activeLiveries.has(key) && !this.magic.uses(texture)) {
           texture.destroy(true);
           this.liveryTextures.delete(key);
         }
@@ -2109,6 +2201,20 @@ export class WorldMap {
       this.host.dataset.stateUpdates = String(Number(this.host.dataset.stateUpdates ?? 0) + 1);
     }
     this.labels();
+    this.magic.anchor({ markers: this.sceneMarkers, ground: this.figureGrounding }, {
+      overview: this.terrain.overview,
+      terrain: this.terrain.anchors,
+      wet: (x, y) => this.terrain.waterAt(x, y),
+      shield: this.callbacks.magicShield,
+      figure: type => {
+        const icon = this.scenario.units.find(u => u.id === type)?.pc?.icon;
+        const name = icon && this.originalArt?.icons[icon];
+        if (!name) return;
+        return { name, texture: this.hdFigures.get(name) ?? this.textures.get(name) };
+      },
+      steps: name => this.movementCache.get('hd:' + name,
+        new Set([...this.marches.values()].map(m => m.sheetKey ?? ''))),
+    }, this.focusMagic);
     this.highlight();
   }
   private highlight(draw = true) {
@@ -2162,6 +2268,7 @@ export class WorldMap {
   }
   destroy() {
     this.stopped = true;
+    this.magic.destroy();
     if (this.terrainRedraw !== undefined) cancelAnimationFrame(this.terrainRedraw);
     this.app?.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.app?.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);

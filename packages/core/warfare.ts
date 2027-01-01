@@ -437,11 +437,11 @@ export function marchDefenders(
   );
 }
 
-function arrivalsHere(state: StoredCampaign, e: Engagement15) {
+function arrivalsHere(state: StoredCampaign, provinceId: string) {
   const recorded = 'courtActions15' in state ? state.courtActions15?.state.military?.engagements : undefined;
   return (recorded ?? []).filter((a) =>
-    a.status === 'pending' && a.season === e.season && a.round === e.round &&
-    a.provinceId === e.provinceId);
+    a.status === 'pending' && a.season === state.turn && a.round === state.domainTurn?.round &&
+    a.provinceId === provinceId);
 }
 
 /** V8 only. Use actual current stacks for both the offer and its commitment.
@@ -454,7 +454,7 @@ export function tacticalParticipants15(state: StoredCampaign, scenario: Scenario
     e.status !== 'pending' || e.season !== state.turn)
     return { attackers: [], defenders: [] };
   const actor = lead.realmId;
-  const pending = arrivalsHere(state, e);
+  const pending = arrivalsHere(state, e.provinceId);
   const byId = (a: Army, b: Army) => compareIds(a.id, b.id);
   const full = (a: string, b: string) => militaryAlly(state, a, b);
   const hostile = (a: string, b: string) => mayInvade(state, a, b) || mayInvade(state, b, a);
@@ -566,7 +566,7 @@ function resolveTacticalMarch(
   const winners = won ? attackers : defenders;
   const losers = won ? defenders : attackers;
   const destinations = new Map<string, string | null>();
-  const arrivals = arrivalsHere(state, e);
+  const arrivals = arrivalsHere(state, e.provinceId);
   for (const a of winners) {
     destinations.set(a.id, p.id);
     if (auto?.version === 6) settleAutoFormation15(state, auto, a, 'held');
@@ -679,6 +679,7 @@ export function resolveMarch(
     if (officers) {
       destinations = new Map();
       const losers = won ? defenders : [army];
+      const arrivals = arrivalsHere(state, p.id);
       for (const a of won ? [army] : defenders) {
         destinations.set(a.id, p.id);
         if (auto?.version === 6) settleAutoFormation15(state, auto, a, 'held');
@@ -687,8 +688,10 @@ export function resolveMarch(
         const survivors = (a.characterIds ?? []).filter(id => auto?.officers.get(id)?.outcome !== 'duel');
         if (!a.units.length && !survivors.length) continue;
         // Even when every soldier falls, a defeated officer must find a legal exit.
+        const origin = a === army ? arrival?.from : arrivals.find(r =>
+          r.armyId === a.id && r.realmId === a.realmId)?.from;
         destinations.set(a.id, retreat(state, scenario, a, p.id, won ? from : p.id,
-          a === army ? arrival?.from ?? null : null, true, survivors, auto));
+          origin ?? null, true, survivors, auto));
       }
     } else if (won) {
       army.provinceId = p.id;
@@ -777,12 +780,15 @@ export function transferProvinceTitle(
 ) {
   const previous = p.owner;
   p.owner = actor;
-  p.occupiedBy = null;
-  p.contested = false;
-  p.militaryContested = false;
-  delete p.occupationSinceTurn;
-  delete p.occupationInterruptedTurn;
-  clearPreparation(p);
+  // A negotiated title change cannot end a third realm's occupation.
+  if (!p.occupiedBy || p.occupiedBy === previous || p.occupiedBy === actor) {
+    p.occupiedBy = null;
+    p.contested = false;
+    p.militaryContested = false;
+    delete p.occupationSinceTurn;
+    delete p.occupationInterruptedTurn;
+    clearPreparation(p);
+  }
   // Documented last-province exception applies to the defeated sovereign's forts only.
   // Independent holdings/domains are preserved (future unrestricted-domain compatibility).
   if (!preserveForts && !state.provinces.some((q) => q.owner === previous)) {

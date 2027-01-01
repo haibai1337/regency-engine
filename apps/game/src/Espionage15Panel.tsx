@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import {
   formatGold,
   formatRegency,
+  orderSpend15,
   playerCommandRealm15,
   regencyResources15,
   rulingRegent,
@@ -186,7 +187,7 @@ export function Espionage15Panel(
                 Attempt paid:{' '}
                 {result.status === 'released'
                   ? 'none'
-                  : `${formatGold(result.quote.gold)} · ${formatRegency(result.quote.rp)}`}
+                  : `${formatGold(result.quote.gold)} · ${formatRegency(orderSpend15(result).rp)}`}
                 .
               </p>
               <IntelligenceReports15 state={s} scenario={sc} realmId={realm}

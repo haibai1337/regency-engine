@@ -11,9 +11,11 @@ import {
   sourcePotential,
 } from '../../../packages/core';
 import type { MapOverlay, RoadPreview15 } from '../../../packages/rendering/types';
+import type { RealmMagicView15 } from '../../../packages/rendering/realm-magic15';
 import { WorldMap } from '../../../packages/rendering/world-map';
 import { Icon } from '../../../packages/ui/Icon';
 import { assetUrl, type OriginalAssets } from './original-assets';
+import { magicShield15 } from './DiplomacyShield15';
 import { CharacterStatus } from './CharacterStatus';
 import { characterStatusModel, type CharacterStatusTarget } from './character-status-data';
 import { CharacterInventory } from './CharacterInventory';
@@ -76,6 +78,7 @@ export function MapPanel({
   characterOverlays,
   onInspectionChange,
   roadPreview,
+  realmMagic,
   onItemRequest, busy,
   observeOnly = false,
   coveredByCouncil = false,
@@ -100,6 +103,7 @@ export function MapPanel({
   characterOverlays?: CharacterOverlays35;
   onInspectionChange?: (open: boolean) => void;
   roadPreview?: RoadPreview15;
+  realmMagic?: RealmMagicView15;
   busy?: boolean;
   onItemRequest?: (request: CourtRequest15) => Promise<boolean>;
   observeOnly?: boolean;
@@ -174,6 +178,7 @@ export function MapPanel({
       if (anchor && anchor[0].isConnected) placeStackMenu(...anchor);
     });
     const map = new WorldMap(host.current, scenario, {
+      magicShield: (id) => magicShield15(original, scenario, id),
       inspectCharacter: (deploymentId) => inspect({ deploymentId }),
       inspectArmy: (armyId) => {
         if (observing.current) return;
@@ -222,7 +227,20 @@ export function MapPanel({
     };
   }, [scenario, original, revealed]);
   useEffect(() => {
+    const canvas = host.current;
+    const report = realmMagic && canvas?.closest('.classic-map-area')
+      ?.querySelector('.sierra-domain-action:not(.is-picking):has(.sierra-realm-spell)');
+    let magicViewportWidth: number | undefined;
+    if (canvas && report) {
+      const box = canvas.getBoundingClientRect();
+      const free = report.getBoundingClientRect().left - box.left;
+      if (box.width > 0) magicViewportWidth = Math.max(100, free * canvas.clientWidth / box.width);
+    }
     renderer.current?.update(state, {
+      realmMagic,
+      magicCovered: coveredByCouncil,
+      magicViewportWidth,
+      observeOnly,
       selected,
       selectedStack,
       marchTargets: stackMenu?.march.targets,
@@ -251,6 +269,8 @@ export function MapPanel({
     presentation,
     realmTint,
     roadPreview,
+    realmMagic,
+    coveredByCouncil,
   ]);
   const hoverDef = scenario.provinces.find((p) => p.id === hover);
   const marchQuote = hover && stackMenu?.march.quotes.get(hover);
@@ -271,7 +291,7 @@ export function MapPanel({
     return hoverUnits.size === 1 ? name : `${name}: ${count}`;
   });
   return (
-    <div className="map-wrap">
+    <div className="map-wrap" data-relief-magic={realmMagic && presentation === 'relief' ? 'on' : undefined}>
       <div className="map-canvas" ref={host} data-testid="strategic-map" />
       <div className="map-presentation" role="group" aria-label="Map illustration">
         <button
@@ -324,6 +344,8 @@ export function MapPanel({
           </span>
           <ProvinceFortifications state={state} scenario={scenario} provinceId={hoverDef.id} />
           <ProvincePalaces15 state={state} scenario={scenario} provinceId={hoverDef.id} />
+          {presentation === 'relief' && realmMagic?.descriptions.get(hoverDef.id)?.map((text, i) =>
+            <span key={i}>{text}</span>)}
           <span>{hoverTroops === 1 ? '1 unit' : `${hoverTroops} units`}
             {isBirthright15Campaign(state) && ' in view'}
             {!!hoverForces.length && ` · ${hoverForces.join(' · ')}`}

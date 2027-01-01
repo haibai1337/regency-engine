@@ -2,26 +2,29 @@
 
 An open-source engine for *Birthright: The Gorgon's Alliance* (1997). The standard Birthright 1.5 campaign spans **224 provinces**, including Mieres and Kiergard.
 
-**0.9-b3.3 · Beta 3 Patch 3**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
+**0.9-b3.4 · Beta 3 Patch 4**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
 
-## [Download Regency Engine 0.9-b3.3 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip)
+All **17 realm spells** in Birthright 1.5 now come to life on the **Relief map**. Watch Warding trace a province border, Raze tear down a castle wall and Alchemy turn molten metal into gold.
 
-**Already playing Patch 1 or Patch 2?** Open **Settings → Updates** at the main menu, choose **Preview** and click **Check for updates**. Choose **Update and restart**. The launcher shows **Engine 0.9-b3.3** and **HD 0.9-b3.1** after the update.
+## [Download Regency Engine 0.9-b3.4 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.4/RegencyEngine-0.9-b3.4.zip)
 
-The [full ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip) includes the Windows runtime, HD artwork and all three patches. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip.sha256)
+**Already playing Patch 1, 2 or 3?** Open **Settings → Updates** at the main menu, choose **Preview** and click **Check for updates**. Choose **Update and restart**. The launcher shows **Engine 0.9-b3.4** and **HD 0.9-b3.1** after the update.
 
-For a manual upgrade from any Beta 3 installation, use the [cumulative Patch 3 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3-patch.zip.sha256).
+The [full ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.4/RegencyEngine-0.9-b3.4.zip) includes the Windows runtime, HD artwork and all four patches. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.4/RegencyEngine-0.9-b3.4.zip.sha256)
 
-[Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Patch 3 on GitHub](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.3) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
+For a manual upgrade from any Beta 3 installation, use the [cumulative Patch 4 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.4/RegencyEngine-0.9-b3.4-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.4/RegencyEngine-0.9-b3.4-patch.zip.sha256).
 
-**Back up your saves before updating.** Copy `%LOCALAPPDATA%\RegencyEngine\saves`, including `.previous` files. Start a new Birthright 1.5 campaign for fog of war from the opening turn. Keep your existing Beta 3 disc import.
+[Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Patch 4 on GitHub](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.4) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-## What’s new in Patch 3
+**Back up your saves before updating.** Copy `%LOCALAPPDATA%\RegencyEngine\saves`, including `.previous` files. If you are upgrading from Patch 2 or earlier, start a new Birthright 1.5 campaign for fog of war from the opening turn. Keep your existing Beta 3 disc import.
 
-- **Fog of war in Birthright 1.5.** You can see the starting armies. A new army can stay hidden, even in a province where you know another force. Reinforcements joining a known army become visible and stay identified after a split.
-- **Scouting and espionage.** Scouts can spot forces across land borders. A successful **Spy on Units** mission also records the province ruler’s treasury, regency and projected net income. Check the season and round on the report. Those figures can change.
-- **Relief map.** The map loads visible terrain first, anticipates your next view and fills in finer detail when you stop moving. It reuses terrain across sessions. Clear it under **Game & Audio → Relief map cache** without touching your saves.
-- **Developer options.** In **Campaign Access**, turn on **Show all units** to inspect the map. This setting stays on your device. It leaves hidden units undiscovered and ineligible for targeting.
+## What’s new in Patch 4
+
+- **Realm spell effects.** Bless Army follows your troops as they march. Honest Dealing leaves a seal over the province. Dispel breaks it. Switch to Original for the classic map presentation.
+- **Adventure News.** After the opening Council, read the Wizard’s original reports for discovered sites. Open Adventure News from the Council or follow the link in the Wizard’s briefing. The newest story opens first. Adventures must be enabled.
+- **Regency bidding.** On 13 Court actions, you can respond to opposition by raising your bid or choosing **Roll Anyway**. A higher bid gives other domains another chance to respond. You can save and resume a pending exchange.
+- **Engaged armies.** When two eligible armies of your domain meet in a contested province, you can merge them before battle or keep them separate. An isolated officer can join a friendly force.
+- **Options.** Campaign setup, rules, events, map, audio and system settings now share one panel. From the main menu, open **Settings → System** to manage updates or clear the Relief map cache.
 
 See [all changes](CHANGELOG.md) for previous releases.
 
@@ -29,7 +32,7 @@ See [all changes](CHANGELOG.md) for previous releases.
 
 You need your own legally obtained copy of the original PC game. Final Beta supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
 
-1. Close the game. Extract the **full ZIP** to a new writable folder. For the **manual patch**, copy everything inside the extracted `RegencyEngine-0.9-b3.3-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
+1. Close the game. Extract the **full ZIP** to a new writable folder. For the **manual patch**, copy everything inside the extracted `RegencyEngine-0.9-b3.4-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
 2. Run `RegencyEngine.exe`. New players should select their game image and choose **Import & Continue**. Players upgrading from Beta 2 or earlier need to reimport via **Repair game files**. A complete Beta 3 import still works.
 
 The Windows executable is unsigned and Windows may show a warning. See the [installation guide](INSTALLATION.md) for disk space, verification and repair. [Earlier releases](https://github.com/haibai1337/regency-engine/releases) remain available for older campaigns.
@@ -46,7 +49,7 @@ Regency Engine runs **Birthright HD**. This free, unofficial fan project aims to
 - **Realm management** brings together holdings, taxation, trade, diplomacy, warfare and realm magic. Strategic AI runs the other domains. Manage your characters and choose who will take the field.
 - **Birthright 1.5** offers tactical battles across 16 battlefields alongside automatic resolution. Choose up to four adventurers, manage equipment and prepared spells, and return with the items you recover. Seaward is a separate, newly authored voyage.
 - **Presentation** includes Original and Relief map views, enhanced portraits, terrain and battle art.
-- **Offline play** uses local saves and a one-time import from your copy of the game. By default the launcher checks the **Preview** channel and waits for you to start a download. It keeps an existing **Stable** preference. Change the channel or disable checks in **Settings → Updates**.
+- **Offline play** uses local saves and a one-time import from your copy of the game. By default the launcher checks the **Preview** channel and waits for you to start a download. It keeps an existing **Stable** preference. Change the channel or disable checks in **Settings → System**.
 
 Classic rules use seasonal declarations of war. Enhanced rules allow wars to continue across seasons. Faction access is a separate setting. For tactical combat and adventures, choose Birthright 1.5 when starting a campaign.
 

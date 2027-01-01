@@ -20,7 +20,7 @@ import {
   type CharacterEditCommand,
   isBirthright15Campaign,
   type Command,
-  type RulesetId,
+  maintenanceBoundary15,
   type Scenario,
   realmSelectable,
   domainFocus,
@@ -28,10 +28,6 @@ import {
   playerCommandRealm15,
   playerAuthorization15,
   playerControls,
-  DEFAULT_CAMPAIGN_EVENTS,
-  type CampaignEventOptions,
-  type CampaignDifficulty,
-  type SelectionMode,
 } from '../../../packages/core';
 import { loadAnuireScenario } from '../../../packages/world-data';
 import { loadAnuireReference } from './anuire-reference';
@@ -51,6 +47,7 @@ import { CharacterEditor } from './CharacterEditor';
 import { loadAdventureMetadata, loadOriginalAssets, assetUrl, type OriginalAssets } from './original-assets';
 import { originalAudio } from './audio';
 import { OptionsPanel } from './OptionsPanel';
+import { campaignVersion, currentCampaignSetup, newCampaignSetup, validCampaignSeed, type CampaignSetup } from './campaign-options';
 import { UpdateNotice, useDesktopUpdates } from './DesktopUpdates';
 import { GorgonScene } from './GorgonScene';
 import { NewGamePanel } from './NewGamePanel';
@@ -74,7 +71,7 @@ import {
   saveCampaign,
   type Settings,
 } from './storage';
-type Dialog = 'new' | 'load' | 'settings' | 'help' | 'menu' | 'editor' | null;
+type Dialog = 'new' | 'setup' | 'load' | 'settings' | 'help' | 'menu' | 'editor' | null;
 async function adventureData() {
   const { catalog, proof } = await loadAdventureMetadata();
   return { catalog: JSON.parse(JSON.stringify(catalog)), proof: JSON.parse(JSON.stringify(proof)) };
@@ -234,10 +231,12 @@ function Game({
   const visitClose = useRef<(() => Promise<void>) | undefined>(undefined);
   const [adventureSnapshot, setAdventureSnapshot] = useState<AdventureParticipant>();
   const [adventureHealthReason, setAdventureHealthReason] = useState<string>();
-  const [domain15, setDomain15] = useState(!!overlays15);
+  const [setup, setSetup] = useState(() =>
+    newCampaignSetup(!!overlays15, (overlays15 ? standard : legacyScenario).selection?.mode),
+  );
+  const { domain15, management, ...campaignOptions } = setup;
   const setupScenario = domain15 ? standard : legacyScenario;
   const scenario = state ? isBirthright15Campaign(state) ? standard : legacyScenario : setupScenario;
-  const [management15, setManagement15] = useState<'basic' | 'advanced' | 'expert'>('basic');
   const [busy15, setBusy15] = useState(false);
   const [endingSeason, setEndingSeason] = useState(false);
   const working15 = useRef(false);
@@ -317,35 +316,10 @@ function Game({
     setRealmId(id);
     setRegentId(setupScenario.realms.find((r) => r.id === id)!.regent.id);
   }
-  const [seed, setSeed] = useState('1997');
-  const [victoryTarget, setVictoryTarget] = useState<300 | 400 | 500>(400);
-  const [ruleset, setRuleset] = useState<RulesetId>('ENHANCED');
-  const [eventDefaults, setEventDefaults] = useState<CampaignEventOptions>({
-    ...DEFAULT_CAMPAIGN_EVENTS,
-  });
-  const [difficulty, setDifficulty] = useState<CampaignDifficulty>('medium');
-  const [selectionDefaults, setSelectionDefaults] = useState<SelectionMode>(
-    scenario.selection?.mode ?? 'CLASSIC',
-  );
-  const [diplomacyDefaults, setDiplomacyDefaults] = useState(false);
-  const [allowProvinceBids, setAllowProvinceBids] = useState(false);
-  const [incorporationDefault, setIncorporationDefault] = useState(false);
-  const [gorgonAnuireDiplomacy, setGorgonAnuireDiplomacy] = useState(false);
-  const [expireIdleWars, setExpireIdleWars] = useState(false);
-  const selectionMode = state && dialog !== 'new'
-    ? (state.selectionMode ?? scenario.selection?.mode ?? 'CLASSIC')
-    : selectionDefaults;
-  const unrestrictedDiplomacy = state?.unrestrictedDiplomacy ?? diplomacyDefaults;
   useEffect(() => {
-    if (state) {
-      setSelectionDefaults(state.selectionMode ?? scenario.selection?.mode ?? 'CLASSIC');
-      setDiplomacyDefaults(state.unrestrictedDiplomacy);
-    }
-  }, [state?.selectionMode, state?.unrestrictedDiplomacy]);
-  useEffect(() => {
-    if (!realmSelectable(setupScenario, realmId, selectionMode))
-      chooseRealm(setupScenario.realms.find((r) => realmSelectable(setupScenario, r.id, selectionMode))!.id);
-  }, [selectionMode, realmId, setupScenario]);
+    if (!realmSelectable(setupScenario, realmId, setup.selectionMode))
+      chooseRealm(setupScenario.realms.find((r) => realmSelectable(setupScenario, r.id, setup.selectionMode))!.id);
+  }, [setup.selectionMode, realmId, setupScenario]);
   const file = useRef<HTMLInputElement>(null);
   const actingRealm = state
     ? isBirthright15Campaign(state)
@@ -618,8 +592,9 @@ function Game({
   async function start() {
     if (working15.current) return;
     changeAutoplay('off');
+    const { seed, ruleset, selectionMode, victoryTarget, difficulty, eventOptions, unrestrictedDiplomacy } = setup;
     const value = Number(seed);
-    if (seed.trim() === '' || !Number.isInteger(value) || value < 0 || value > 4294967295) {
+    if (!validCampaignSeed(seed)) {
       notice('Enter a whole campaign seed from 0 to 4294967295.', true);
       return;
     }
@@ -632,20 +607,12 @@ function Game({
         ? await work15({
             kind: 'create',
             realmId,
-            mode: management15,
+            mode: management,
             options: {
+              ...campaignOptions,
               seed: value,
-              ruleset,
-              selectionMode,
-              victoryTarget,
               regentId,
-              difficulty,
-              eventOptions: eventDefaults,
-              unrestrictedDiplomacy,
-              allowLandedVassalIncorporation: incorporationDefault,
-              gorgonAnuireDiplomacy,
-              expireIdleWars: ruleset === 'ENHANCED' && expireIdleWars,
-              allowProvinceBids,
+              expireIdleWars: ruleset === 'ENHANCED' && setup.expireIdleWars,
             },
           })
         : null;
@@ -660,7 +627,7 @@ function Game({
           victoryTarget,
           regentId,
           difficulty,
-          eventDefaults,
+          eventOptions,
           unrestrictedDiplomacy,
         );
       await court;
@@ -782,14 +749,47 @@ function Game({
       setLoadError(`Export failed: ${e instanceof Error ? e.message : 'invalid save'}`);
     }
   }
-  const court15 = active15 ? state.courtActions15?.state : undefined;
+  // New Game can be opened over a live campaign. Only Options opened for that
+  // campaign may dispatch orders to it, even if both use the same rules.
+  const current = dialog === 'settings' ? state : null;
+  const modern = current && isBirthright15Campaign(current) ? current : null;
+  const court15 = modern?.courtActions15?.state;
+  const maintenance = modern && maintenanceBoundary15(modern);
+  const managementFrozen = !!maintenance && maintenance.stage !== 'closed';
+  const optionsOpen = dialog === 'settings' || dialog === 'setup';
+  const optionsContext = current
+    ? scenario.realms.find(r => r.id === current.playerRealm)?.name
+    : 'New campaign';
+  function closeOptions() {
+    setDialog(dialog === 'setup' ? 'new' : null);
+  }
+  function changeCampaign(patch: Partial<CampaignSetup>) {
+    if (!current) {
+      setSetup(previous => ({ ...previous, ...patch }));
+      return;
+    }
+    const { eventOptions, difficulty, unrestrictedDiplomacy, selectionMode, management,
+      allowLandedVassalIncorporation, gorgonAnuireDiplomacy, expireIdleWars } = patch;
+    if (!modern) {
+      issue({ type: 'SetCampaignOptions', eventOptions, difficulty, unrestrictedDiplomacy, selectionMode });
+    } else if (management && modern.playerManagement15 && !managementFrozen) {
+      void issue15({ type: 'Management15', policy: { ...modern.playerManagement15, mode: management } });
+    } else if (allowLandedVassalIncorporation !== undefined) {
+      void issue15({ type: 'Court15', request: {
+        kind: 'incorporation-option', allowed: allowLandedVassalIncorporation,
+        authorization: playerAuthorization15(modern, scenario, undefined, modern.playerRealm),
+      } });
+    } else if (eventOptions || difficulty || gorgonAnuireDiplomacy !== undefined || expireIdleWars !== undefined) {
+      void issue15({ type: 'SetCampaignOptions', eventOptions, difficulty, gorgonAnuireDiplomacy, expireIdleWars });
+    }
+  }
   function changeMode(mode: 'adventures' | 'tacticalBattles', enabled: boolean) {
-    if (!active15 || !court15) {
+    if (!modern || !court15) {
       changeSettings({ ...settings, [mode]: enabled });
       return;
     }
     void issue15(async () => {
-      const authorization = playerAuthorization15(state, scenario, undefined, state.playerRealm);
+      const authorization = playerAuthorization15(modern, scenario, undefined, modern.playerRealm);
       if (mode === 'adventures') {
         if (enabled && !court15.adventures)
           return { type: 'Court15', request: { kind: 'adventure-enable', authorization, ...await adventureData() } };
@@ -1068,22 +1068,25 @@ function Game({
               new: 'Choose your birthright',
               load: 'Restore your reign',
               settings: 'Options',
+              setup: 'Options',
               help: 'The regent’s field guide',
               menu: 'The royal council',
             }[dialog]
           }
+          headerDetail={optionsOpen ? `${optionsContext} · ${campaignVersion(current ? !!modern : domain15)}` : undefined}
           onClose={() => {
+            if (optionsOpen) return closeOptions();
             if (dialog === 'load' && busy15) return;
             setLoadError('');
             setDialog(null);
           }}
           wide={dialog === 'new'}
           className={
-            dialog === 'settings' ? 'options-dialog' : dialog === 'new' ? 'new-game-dialog' :
+            optionsOpen ? 'options-dialog' : dialog === 'new' ? 'new-game-dialog' :
               dialog === 'load' && hdControls ? 'load-dialog' : ''
           }
           style={
-            dialog === 'settings' || dialog === 'new' || (dialog === 'load' && hdControls)
+            optionsOpen || dialog === 'new' || (dialog === 'load' && hdControls)
               ? strategicMaterials(original) : undefined
           }
         >
@@ -1096,34 +1099,12 @@ function Game({
               onRealm={chooseRealm}
               regentId={regentId}
               onRegent={setRegentId}
-              ruleset={ruleset}
-              onRuleset={setRuleset}
-              seed={seed}
-              onSeed={setSeed}
-              victoryTarget={victoryTarget}
-              onVictoryTarget={setVictoryTarget}
+              setup={setup}
               onStart={start}
-              selectionMode={selectionMode}
-              onAccess={setSelectionDefaults}
+              onOptions={() => setDialog('setup')}
               onBack={() => setDialog(state ? 'menu' : null)}
-              domain15={domain15}
-              onDomain15={setDomain15}
-              management15={management15}
-              onManagement15={setManagement15}
-              available15={!!overlays15}
               busy={busy15}
               unavailable15={overlayError15}
-              allowProvinceBids={allowProvinceBids}
-              onProvinceBids={setAllowProvinceBids}
-              allowIncorporation={incorporationDefault}
-              onIncorporation={setIncorporationDefault}
-              gorgonAnuireDiplomacy={gorgonAnuireDiplomacy}
-              onGorgonDiplomacy={setGorgonAnuireDiplomacy}
-              expireIdleWars={expireIdleWars}
-              onExpireIdleWars={setExpireIdleWars}
-              eventOptions={eventDefaults}
-              difficulty={difficulty}
-              onCampaignChange={(options, level) => { setEventDefaults(options); setDifficulty(level); }}
             />
           )}
           {dialog === 'load' && (
@@ -1171,87 +1152,27 @@ function Game({
               />
             </>
           )}
-          {dialog === 'settings' && (
+          {optionsOpen && (
             <OptionsPanel
               updates={updates}
               pack={original}
               settings={settings}
               onChange={changeSettings}
-              onClose={() => setDialog(null)}
-              eventOptions={state?.eventOptions ?? eventDefaults}
-              difficulty={state?.difficulty ?? difficulty}
-              activeCampaign={Boolean(state)}
-              campaignBusy={busy15 || autoplay !== 'off'}
-              campaignModes={!state || active15 ? {
+              onClose={closeOptions}
+              fromSelection={dialog === 'setup'}
+              setup={current ? currentCampaignSetup(current, scenario.selection?.mode) : setup}
+              activeCampaign={!!current}
+              available15={!!overlays15}
+              unavailable15={overlayError15}
+              legacyEmpire={legacyScenario.policy?.strategicRules === 'pc-1997'}
+              managementFrozen={managementFrozen}
+              campaignBusy={busy15 || (!!current && autoplay !== 'off') || (!!modern && modern.outcome !== 'ongoing')}
+              campaignModes={{
                 adventures: court15 ? !!court15.adventures && !court15.adventuresDisabled : settings.adventures !== false,
                 tacticalBattles: court15 ? !!court15.military?.tactical?.enabled : settings.tacticalBattles !== false,
-              } : undefined}
+              }}
               onModeChange={changeMode}
-              selectionMode={selectionMode}
-              unrestrictedDiplomacy={unrestrictedDiplomacy}
-              allowIncorporation={state?.allowLandedVassalIncorporation ?? incorporationDefault}
-              incorporationAvailable={!state || isBirthright15Campaign(state)}
-              gorgonAnuireDiplomacy={active15 ? state.gorgonAnuireDiplomacy
-                : !state && domain15 ? gorgonAnuireDiplomacy : undefined}
-              onGorgonDiplomacy={(enabled) => {
-                if (active15) void issue15({ type: 'SetCampaignOptions', gorgonAnuireDiplomacy: enabled });
-                else if (!state) setGorgonAnuireDiplomacy(enabled);
-              }}
-              expireIdleWars={state
-                ? (active15 && state.ruleset === 'ENHANCED' ? state.expireIdleWarsFrom !== undefined : undefined)
-                : (domain15 && ruleset === 'ENHANCED' ? expireIdleWars : undefined)}
-              onExpireIdleWars={(enabled) => {
-                if (active15) void issue15({ type: 'SetCampaignOptions', expireIdleWars: enabled });
-                else if (!state) setExpireIdleWars(enabled);
-              }}
-              onIncorporation={(allowed) => {
-                if (state && isBirthright15Campaign(state))
-                  void issue15({
-                    type: 'Court15',
-                    request: {
-                      kind: 'incorporation-option',
-                      allowed,
-                      authorization: playerAuthorization15(
-                        state,
-                        scenario,
-                        undefined,
-                        state.playerRealm,
-                      ),
-                    },
-                  });
-                else if (!state) setIncorporationDefault(allowed);
-              }}
-              onAccessChange={(mode, diplomacy) => {
-                if (state && isBirthright15Campaign(state)) {
-                  notice(
-                    'Existing Birthright 1.5 campaign access is preserved. Choose faction access when starting a new campaign.',
-                    true,
-                  );
-                  return;
-                }
-                if (state)
-                  issue({
-                    type: 'SetCampaignOptions',
-                    selectionMode: mode,
-                    unrestrictedDiplomacy: diplomacy,
-                  });
-                else {
-                  setSelectionDefaults(mode);
-                  setDiplomacyDefaults(diplomacy);
-                }
-              }}
-              onCampaignChange={(eventOptions, nextDifficulty) => {
-                if (state && isBirthright15Campaign(state)) {
-                  void issue15({ type: 'SetCampaignOptions', eventOptions, difficulty: nextDifficulty });
-                  return;
-                }
-                if (state)
-                  issue({ type: 'SetCampaignOptions', eventOptions, difficulty: nextDifficulty });
-                else {
-                  setEventDefaults(eventOptions);
-                  setDifficulty(nextDifficulty);
-                }
-              }}
+              onCampaignChange={changeCampaign}
             />
           )}
           {dialog === 'help' && (

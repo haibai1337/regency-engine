@@ -25,12 +25,39 @@ const militaryState = (s: State) => {
 };
 export const pendingEngagements15 = (s: Pick<State, 'courtActions15'>) =>
   (s.courtActions15?.state.military?.engagements ?? []).filter((e) => e.status === 'pending');
-/** A stack that has entered contested ground cannot leave or reorganize before the sweep. */
+/** The stack's own arrival carries its withdrawal origin, even when it reinforces a defence. */
 export const engagedAttacker15 = (s: Pick<State, 'courtActions15'>, armyId: string) =>
   pendingEngagements15(s).find((e) => e.armyId === armyId);
 /** Pending attackers into a province that its sovereign may lawfully confront there. */
 export const pendingAttackersAt15 = (s: Pick<State, 'courtActions15'>, provinceId: string) =>
   pendingEngagements15(s).filter((e) => e.provinceId === provinceId);
+
+/** A defender can be involved before it has any arrival record of its own. */
+export function pendingBattleForArmy15(s: State, sc: Scenario, army: Army) {
+  return pendingAttackersAt15(s, army.provinceId).find(e => {
+    if (e.armyId === army.id) return true;
+    if (e.realmId === army.realmId) return false;
+    const province = s.provinces.find(p => p.id === e.provinceId)!;
+    return marchDefenders(s, sc, e.realmId, province, e.armyId, e.origin, true)
+      .some(d => d.id === army.id);
+  });
+}
+
+/** When a stack leaves the field, retire its pending arrival. On Join, keep the first
+ * arrival's position, identity and origin regardless of which stack kept its name.
+ * The worker can share frozen journal rows with the previous campaign snapshot. */
+export function retireArrival15(s: State, armyId: string, survivor?: Army) {
+  const military = s.courtActions15?.state.military;
+  if (!military?.engagements || !engagedAttacker15(s, armyId)) return;
+  let retained = false;
+  military.engagements = military.engagements.flatMap(e => {
+    if (e.status !== 'pending' || (e.armyId !== armyId && e.armyId !== survivor?.id)) return [e];
+    if (!survivor || retained || e.provinceId !== survivor.provinceId || e.realmId !== survivor.realmId)
+      return [];
+    retained = true;
+    return [{ ...e, armyId: survivor.id }];
+  });
+}
 
 /** Enter `dest` under the active contract. Hostile defenders -> recorded engagement; otherwise the
  * existing resolver moves/occupies immediately (no battle can occur without a defender). */
@@ -109,7 +136,8 @@ export function encounterEntries15(s: State, at: number, version: MilitaryVersio
  * Yield one encounter at a time so casualties, retreats and tactical pauses
  * cannot leave a second queued battle against a departed army. */
 function* roundEngagements15(s: State, reference: string, version: MilitaryVersion15) {
-  yield* pendingEngagements15(s);
+  for (const e of s.courtActions15?.state.military?.engagements ?? [])
+    if (e.status === 'pending') yield e;
   if (version < 3 || !s.courtActions15!.state.politics) return;
   const sites = new Map<string, Army[]>();
   const officers = version >= 4;
@@ -142,8 +170,7 @@ function* roundEngagements15(s: State, reference: string, version: MilitaryVersi
   }
 }
 
-/** The authoritative end-of-round sweep. Records resolve in creation (scheduler) order; each is
- * resolved once. A stack that left, merged away or was destroyed voids its own record. */
+/** Resolve surviving arrivals once in creation order, then check stationary opponents. */
 export function resolveEngagements15(
   s: State, sc: Scenario, reference: string, overlays?: CharacterOverlays35, militaryVersion: MilitaryVersion15 = 3,
   onAuto?: (e: Engagement15, destinations: ReadonlyMap<string, string | null>, auto?: AutoBattle15) => void,
@@ -198,6 +225,13 @@ export function resolveEngagements15(
     const auto = autoBattle15(militaryVersion, overlays);
     const destinations = resolveMarch(s, sc, e.realmId, army, p, autoResolve, { ...e, militaryVersion, auto });
     e.status = 'resolved';
+    // A reinforcement that just defended the province has already fought. Leave
+    // independent attackers in the queue, even if they belong to the same realm.
+    if (destinations && battle) {
+      for (const other of pendingAttackersAt15(s, p.id))
+        if (battle.defenders.includes(other.realmId))
+          other.status = destinations.get(other.armyId) === p.id ? 'resolved' : 'void';
+    }
     if (destinations) onAuto?.(e, destinations, auto);
     const entries = encounterEntries15(s, at, militaryVersion);
     if (entries.some((l) => l.code.startsWith('battle.')) && politics) {

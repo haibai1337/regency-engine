@@ -8,7 +8,7 @@ export type HoldingMarker = { x: number; y: number; extent: number };
 
 // Anuire's borders follow four-unit raster cells. Measure a square footprint, including
 // the edge of every hole. A diagonal edge in another scenario gets a conservative bound.
-function roomAt(p: Province, x: number, y: number) {
+export function roomAt(p: Province, x: number, y: number) {
   if (!insideProvince(x, y, p)) return 0;
   let room = 16;
   for (const ring of provinceRings(p)) {

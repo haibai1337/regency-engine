@@ -1,6 +1,6 @@
 import { CharacterDevelopment } from './CharacterDevelopment';
 import { charterBetween, militaryDestinations15 } from '../../../packages/core/maritime';
-import { BattleReport15, mergeProblem15, officerReport15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
+import { armyName15, BattleReport15, mergeProblem15, officerReport15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SierraActionFrame } from './SierraActionFrame';
 import {
@@ -18,6 +18,7 @@ import {
   fundedUnits15,
   monsterDefinition15,
   monsterProvider15,
+  STACK_CAPACITY,
   strategicStacks,
   observedForces15,
   strategicArmy,
@@ -601,11 +602,7 @@ export function Military15Panel(
                               <option value="">Choose a co-located army</option>
                               {mergeTargets.map((a) => (
                                   <option key={a.id} value={a.id}>
-                                    {a.units.length} units / {a.characterIds?.length ?? 0}{' '}
-                                    characters ·{' '}
-                                    {a.units
-                                      .map((u) => sc.units.find((p) => p.id === u.type)?.name)
-                                      .join(', ')}
+                                    {stackSize(army) + stackSize(a)}/{STACK_CAPACITY} combined · {armyName15(s, sc, a)}
                                   </option>
                                 ))}
                             </select>

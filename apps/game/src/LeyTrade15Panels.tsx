@@ -6,6 +6,7 @@ import {
   commerceState15,
   formatGold,
   formatRegency,
+  orderSpend15,
   holdingContact15,
   inspectContract15,
   playerCommandRealm15,
@@ -508,7 +509,7 @@ function EndpointAction15(props: Props & { family: 'ley' | 'trade' }) {
                       : 'completed'}{' '}
                   order
                 </button>{' '}
-                · {formatGold(o.quote.gold)} · {formatRegency(o.quote.rp)}
+                · {formatGold(o.quote.gold)} · {formatRegency(orderSpend15(o).rp)}
               </p>
             ))}
         </details>

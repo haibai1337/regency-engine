@@ -1,5 +1,5 @@
 import { actionChance, checkResult, usePercentageOdds } from './action-chance';
-import { actionThreshold15, type DevelopmentOrder15, formatGold, formatRegency, type DevelopmentQuote15 } from '../../../packages/core';
+import { actionThreshold15, type DevelopmentOrder15, formatGold, formatRegency, goldUnits, orderSpend15, playerControls, type DevelopmentQuote15 } from '../../../packages/core';
 import { assetName15, otherResponders15, provinceName15 } from './sierra-navigation15';
 import {
   SierraPending15,
@@ -20,6 +20,8 @@ export function MagicQuote15({
 }) {
   const percent = usePercentageOdds();
   const x = q.extension;
+  if (x?.kind === 'cast' && x.effect === 'alchemy' && !playerControls(props.state, props.scenario, q.realmId))
+    return null;
   return (
     <section className="sierra-magic-quote" aria-label="Order costs and requirements">
       <p>
@@ -102,13 +104,18 @@ export function MagicProgress15({
   const percent = usePercentageOdds();
   const o = flow.pending ?? flow.result;
   if (!o) return null;
+  const alchemy = o.quote.extension?.kind === 'cast' && o.quote.extension.effect === 'alchemy';
+  const privateCast = alchemy && !playerControls(props.state, props.scenario, o.authorization.realmId);
+  const produced = alchemy && !privateCast && o.execution?.kind === 'spell' ? o.execution.output : undefined;
+  const spent = orderSpend15(o);
+  const net = produced !== undefined ? goldUnits(produced - spent.gold) : undefined;
   return (
     <>
-      <MagicQuote15 props={props} quote={o.quote} order={o.order} />
+      {net === undefined && <MagicQuote15 props={props} quote={o.quote} order={o.order} />}
       {flow.pending ? (
         <SierraPending15 props={props} flow={flow} />
       ) : (
-        <section role="status" className="sierra-action-result">
+        <section role="status" className="sierra-action-result" style={alchemy ? { overflowWrap: 'anywhere' } : undefined}>
           <h3>
             {o.status === 'released'
               ? 'Order cancelled'
@@ -116,17 +123,25 @@ export function MagicProgress15({
                 ? 'Attempt failed'
                 : 'Action completed'}
           </h3>
-          <p>
+          {!privateCast && <p>
             {o.status === 'released'
               ? 'Reservation released; no attempt executed.'
-              : `Attempt paid: ${formatGold(o.quote.gold)} · ${formatRegency(o.quote.rp)}.`}
-          </p>
+              : `Attempt paid: ${formatGold(alchemy ? spent.gold : o.quote.gold)} · ${formatRegency(spent.rp)}.`}
+          </p>}
+          {produced !== undefined && net !== undefined && (
+            <p>Gold produced {formatGold(produced)} · Net Treasury change {net > 0n ? '+' : ''}{formatGold(net)}</p>
+          )}
           {o.results.map((r, i) => (
             <p key={i}>
               {provinceName15(props.scenario, r.provinceId)}: {r.success ? 'success' : 'failure'} ·
               {checkResult(r, percent)}.
             </p>
           ))}
+          {o.execution && o.quote.extension?.kind === 'cast' &&
+            ['bless-land', 'blight'].includes(o.quote.extension.effect) &&
+            o.execution.assetIds.length < o.quote.extension.targets.length && (
+              <p>Opposing magic neutralized in {o.quote.extension.targets.length - o.execution.assetIds.length} province(s). No new enchantment there.</p>
+            )}
           {o.execution && (
             <p>
               {o.execution.kind === 'trade'

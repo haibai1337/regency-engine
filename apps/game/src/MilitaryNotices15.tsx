@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  STACK_CAPACITY, marchDefenders, militaryActionQuote15, pendingEngagements15, playerAuthorization15,
+  STACK_CAPACITY, marchDefenders, militaryActionQuote15, pendingBattleForArmy15, pendingEngagements15, playerAuthorization15,
   playerControls, stackCharacters, stackSize, strategicStacks, tacticalParticipants15,
   type Army, type Birthright15Campaign as State, type CourtProjection15, type Scenario,
 } from '../../../packages/core';
@@ -101,7 +101,7 @@ export function mergeProblem15(s: State, sc: Scenario, army: Army, other: Army) 
   }
 }
 
-function armyName(s: State, sc: Scenario, army: Army) {
+export function armyName15(s: State, sc: Scenario, army: Army) {
   const people = stackCharacters(s, army).map(c => characterName15(sc, c.regentId ?? c.id));
   const troops = new Map<string, number>();
   for (const u of army.units) troops.set(u.type, (troops.get(u.type) ?? 0) + 1);
@@ -114,7 +114,7 @@ export function ArmyMeeting15({ props, army, close, joined }: {
   const { state: s, scenario: sc } = props;
   const province = provinceName15(sc, army.provinceId);
   const others = localArmies15(s, army);
-  const engagement = pendingEngagements15(s).find(e => e.armyId === army.id);
+  const engagement = pendingBattleForArmy15(s, sc, army);
   const policy = s.courtActions15!.state.military?.tactical;
   const offer = useMemo(() => engagement && policy?.enabled
     ? campaignBattleOffer15(s, sc, engagement, props.overlays) : undefined,
@@ -133,17 +133,19 @@ export function ArmyMeeting15({ props, army, close, joined }: {
       {engagement && <>
         <p>Battle follows the last domain’s action in round {engagement.round}.</p>
         {field ? <p>You can command this battle. Your side has {field.units.filter(u => u.side === 'home').length} units
-          against {field.units.filter(u => u.side === 'away').length}. Separate armies on your side fight together.
+          against {field.units.filter(u => u.side === 'away').length}. Separate armies with troops fight together.
           Extra troops start in reserve.</p>
           : <p>Auto-resolution expected. {offer?.reason ?? 'Tactical battles are switched off.'}</p>}
-        <p>Forces can change before the round ends.</p>
+        <p>{field && [army, ...others].some(a => !a.units.length)
+          ? 'Merge an officer with troops to give them a bodyguard on this field.'
+          : 'Forces can change before the round ends.'}</p>
       </>}
-      <p><strong>Selected army · {stackSize(army)}/{STACK_CAPACITY}</strong><br />{armyName(s, sc, army)}</p>
+      <p><strong>Selected army · {stackSize(army)}/{STACK_CAPACITY}</strong><br />{armyName15(s, sc, army)}</p>
       {others.map(other => {
-        const reason = mergeProblem15(s, sc, army, other);
+        const reason = mergeProblem15(s, sc, other, army);
         return <div key={other.id} className="br15-order-result">
           <strong>Local army · {stackSize(other)}/{STACK_CAPACITY}</strong>
-          <p>{armyName(s, sc, other)}</p>
+          <p>{armyName15(s, sc, other)}</p>
           {reason ? <p>Cannot merge. {reason}</p> :
             <button disabled={props.busy} onClick={() => void merge(other)}>
               Merge armies · {stackSize(army) + stackSize(other)}/{STACK_CAPACITY}

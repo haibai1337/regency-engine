@@ -9,6 +9,7 @@ import {
   type Scenario,
   type Birthright15Campaign,
 } from '../../../packages/core';
+import { validateAdventureAdmission } from '../../../packages/core/adventure-admission';
 import type { RecoveredCouncil } from '../../../packages/import-tools/council';
 import authored from '../../../packages/import-tools/council-briefings-hd.json';
 import { assetFileUrl, type OriginalAssets } from './original-assets';
@@ -74,6 +75,7 @@ export type ReportContent = {
   sections: ReportSection[];
   unavailable?: string;
   paragraphs?: string[];
+  discoveries?: { name: string; realm: string; text: string }[];
   matrix?: {
     id: string;
     name: string;
@@ -151,6 +153,22 @@ export function councilRecording(
   if (id === undefined) return undefined;
   // Resource-first lookup follows the original provider. Never guess a basename-only URL.
   return ['WAVE', 'WAVE30'].map((group) => `${group}/${id}.WAV`).find((key) => !!pack.assets[key]);
+}
+
+function adventureNews(state: Birthright15Campaign, data: RecoveredCouncil) {
+  const court = state.courtActions15?.state;
+  const ledger = court?.adventures;
+  if (!ledger || court.adventuresDisabled) return;
+  // Only current availability grants a report. The journal orders discoveries, newest first.
+  const order = new Map(ledger.boundaries.map(({ siteId }, i) => [siteId, i]));
+  return validateAdventureAdmission(ledger.catalog).sites
+    .filter(site => ledger.available[site.index] === 1)
+    .sort((a, b) => (order.get(b.id) ?? -1) - (order.get(a.id) ?? -1))
+    .map(site => {
+      const file = `TEXT/${site.scene.toUpperCase()}.ADV`;
+      const text = sierraText(data.texts.find(t => t.id === file)?.text ?? '');
+      return { name: site.name, realm: site.realmName, text };
+    });
 }
 
 const titles = [
@@ -233,19 +251,13 @@ export function recoveredCouncilReport(
         'The original game supplies no advisor text for this realm. No other realm’s dialogue has been substituted.';
     }
     if (isBirthright15Campaign(state) && playerControls(state, sc, realmId)) {
+      if (id === 'advisor-wizard') result.discoveries = adventureNews(state, data);
       const developments = advisorDevelopments(state, sc, data, index, realmId);
       if (developments.length)
         result.sections.push(part('Seasonal developments · recovered event wording', developments));
     }
     return result;
   }
-  if (id === 'adventure-news')
-    return {
-      ...result,
-      source: 'Original Adventure News · site availability required',
-      unavailable:
-        'Original adventure-news texts are recovered. This campaign has no selected adventure site, so no discovery or site report can be shown.',
-    };
   if (state.turn === 1 && ['realm-strength', 'troop-report', 'loyalty'].includes(id))
     return {
       ...result,
@@ -257,6 +269,24 @@ export function recoveredCouncilReport(
       ...result,
       unavailable: 'This recovered report requires the Birthright 1.5 campaign records.',
     };
+  if (season) result.identity += ` · ${season} ${551 + Math.floor((state.turn - 1) / 4)} MR`;
+  if (id === 'adventure-news') {
+    const discoveries = adventureNews(state, data);
+    result.source = 'Wizard · Adventure News';
+    if (!state.courtActions15)
+      result.unavailable = 'The Wizard can report discoveries after the opening Council.';
+    else if (!discoveries)
+      result.unavailable = 'Adventures are off. Turn on Adventures in Options to receive reports.';
+    else if (!discoveries.length)
+      result.unavailable = 'No adventure sites have been discovered yet.';
+    else {
+      result.discoveries = discoveries;
+      result.summary = 'Choose Adventure on the map to assemble a party.';
+      result.source = 'Wizard · Original Sierra reports';
+      if (discoveries.length > 1) result.source += ` · ${discoveries.length} sites, newest first`;
+    }
+    return result;
+  }
   // The printed REPORT2 axes omit Anuire and predate the HD realms. Keep the
   // historical comparison list for the unrelated score, troop and war reports.
   const alliances = id === 'loyalty' || id === 'alliance-report';
@@ -470,7 +500,6 @@ export function recoveredCouncilReport(
     result.source =
       'Source-supported net province changes · retained title transfers from the previous season';
   }
-  if (season) result.identity += ` · ${season} ${551 + Math.floor((state.turn - 1) / 4)} MR`;
   return result;
 }
 

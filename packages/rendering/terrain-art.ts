@@ -92,8 +92,15 @@ export class TerrainIllustration {
   readonly objects = new Container();
   private readonly base = new TiledTerrainBase(() => this.changed(), source => this.upload(source));
   readonly ground = this.base.ground;
+  get overview() { return this.base.overview; }
   readonly water = this.base.water;
   anchors: TerrainAnchor[] = [];
+  private nativeWater?: Uint8Array;
+  private nativeWidth = 0;
+  waterAt(x: number, y: number) {
+    if (!this.nativeWater || x < 0 || y < 0 || x >= this.nativeWidth) return false;
+    return !!this.nativeWater[Math.floor(y) * this.nativeWidth + Math.floor(x)];
+  }
   locations: { sourceId: string; provinceId: string; x: number; y: number; icon: number }[] = [];
   get waterTexture() {
     return this.base.waterTexture;
@@ -511,6 +518,8 @@ export class TerrainIllustration {
     this.base.stats.layoutMs = performance.now() - layoutStart;
     this.base.stats.layoutCached = cached;
     this.anchors = anchors;
+    this.nativeWater = water;
+    this.nativeWidth = canvas.width;
     if (expanded) this.anchors.push(...exteriorTerrainAnchors(aspects,bounds));
     let pilot: TerrainPilotPatch | undefined;
     let landscape: LandscapeMaterials | undefined;

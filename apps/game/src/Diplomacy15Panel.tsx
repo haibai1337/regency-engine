@@ -11,6 +11,7 @@ import {
   fealtyTo,
   formatGold,
   formatRegency,
+  orderSpend15,
   goldFromLegacyGB,
   goldUnits,
   gorgonDiplomacyBlocked15,
@@ -862,7 +863,7 @@ export function Diplomacy15Panel(props: Props) {
                   quote={watched.quote}
                   proposer={watched.authorization.realmId}
                 />
-                <DiplomacyCosts15 quote={watched.quote} />
+                <DiplomacyCosts15 quote={{ ...watched.quote, rp: orderSpend15(watched).rp }} />
                 {watched.results[0]?.success &&
                   watched.order.treaty === 'vassal' &&
                   fealtyTo(s, watched.order.targetRealmId)?.liege ===

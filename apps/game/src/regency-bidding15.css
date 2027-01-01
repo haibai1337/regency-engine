@@ -1,0 +1,36 @@
+.regency-heading, .regency-balance, .regency-party, .regency-steps, .regency-amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.regency-heading, .regency-balance, .regency-steps { justify-content: space-between; flex-wrap: wrap; }
+.regency-heading strong { color: #7d2013; font-size: 18px; }
+.regency-heading span { font-size: 14px; }
+.regency-bids h3 { margin: 8px 0 5px; font-size: 18px; text-align: center; }
+.regency-bids h4, .regency-offer { border-top: 1px solid #865829; padding-top: 6px; }
+.regency-party { padding: 5px 0; border-bottom: 1px solid #86582961; }
+.regency-party span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.regency-party strong { max-width: 44%; text-align: right; overflow-wrap: anywhere; }
+.regency-party canvas { flex-shrink: 0; width: 30px; height: 25px; }
+.regency-party.oppose strong, .regency-odds > div:nth-child(2) { color: #842312; }
+.regency-party.support strong, .regency-odds > div:last-child { color: #285428; }
+.regency-odds {
+  margin: 8px 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  font-weight: bold;
+  background: #e6ba764d;
+  border-block: 3px double #936332;
+  padding: 6px 0;
+}
+.regency-odds > div + div { border-left: 1px solid #86582988; }
+.regency-odds strong { font: bold 28px/1.1 Georgia, serif; display: block; }
+.regency-odds small { font-size: 14px; }
+.regency-balance { margin: 2px 0 6px; }
+.regency-steps { justify-content: center; gap: 8px 24px; }
+.regency-amount { gap: 4px; white-space: nowrap; }
+.regency-amount strong { min-width: max-content; }
+.br15-game .regency-amount button { min-width: 34px; min-height: 34px; padding: 0; font-size: 21px; }
+.br15-game .regency-amount input { font: bold 17px Georgia, serif; width: 76px; min-height: 34px; text-align: center; }
+.regency-advice { margin: 6px 0; text-align: center; font-weight: bold; color: #56250b; }

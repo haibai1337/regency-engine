@@ -20,6 +20,8 @@ export function diplomaticImprovementProblem15(s: State, sc: Scenario, p: Pendin
   if (p.order.kind !== 'diplomacy' || p.status !== 'committed')
     return 'No incoming proposal is awaiting a response.';
   if (p.diplomaticImprovement) return 'Only one improvement may be requested for this proposal.';
+  if (p.bidding?.round || p.bidding?.stage === 'counter')
+    return 'Terms are fixed once Regency bidding begins.';
   if (playerControls(s, sc, p.authorization.realmId))
     return 'Improve is available only for offers made by an independent NPC.';
   if (

@@ -532,10 +532,13 @@ export function quotePolitics15(
     const x = group(s, o.targetHoldingId);
     provinceId = x.h.provinceId;
     groupKey = x.g.key;
-    recordIds = x.records.map((h) => h.id);
+    // A transfer can put a disputed record alongside an active holding of the same type.
+    const disputed = o.kind === 'contest' || o.kind === 'restore-holding'
+      ? x.records.filter((h) => h.contested || h.suppression15?.political)
+      : [];
+    recordIds = (disputed.length ? disputed : x.records).map((h) => h.id);
     level = x.level;
     ht = x.h.type;
-    const suppressed = p.contested.find((c) => c.key === groupKey && !c.destroyed && !c.restored);
     if (o.kind === 'contest') {
       kind = 'contest';
       baseRP = 1n;
@@ -557,15 +560,17 @@ export function quotePolitics15(
         throw Error('Source Contest requires a reviewed true-arcane actor, not virtual handling');
       attackerGroupKey = attack.g.key;
       intrinsic = Number(attack.g.activeLevel);
-      stage = suppressed ? 'destroy' : 'suppress';
-      if (suppressed && (ord <= suppressed.since || !suppressed.ownerResponded))
+      stage = disputed.length ? 'destroy' : 'suppress';
+      if (p.contested.some((c) =>
+        c.key === groupKey && !c.destroyed && !c.restored && (ord <= c.since || !c.ownerResponded),
+      ))
         throw Error('Destructive Contest needs a later round and genuine owner response');
     } else if (o.kind === 'restore-holding') {
       kind = 'restore';
       stage = 'restore';
       gold = goldFromGB(1n);
       bid = o.bid;
-      if (x.h.realmId !== a.realmId || !suppressed)
+      if (x.h.realmId !== a.realmId || !disputed.length)
         throw Error('Only the owner can restore existing political suppression');
       if (x.h.type === 'source' && !arcane(s, sc, b, a))
         throw Error('Source restoration requires reviewed true-arcane qualification');
@@ -688,11 +693,10 @@ function recordSuppression(s: State, q: PoliticalQuote15, id: string) {
     h.suppression15.political = id;
   }
 }
-export function contestDestroysHolding15(s: State, sc: Scenario, q: PoliticalQuote15) {
+export function contestDestroysHolding15(s: State, _sc: Scenario, q: PoliticalQuote15) {
   if (q.kind !== 'contest') return false;
   const level = q.recordIds.reduce((n, id) => n + s.holdings.find(h => h.id === id)!.level, 0);
-  return q.stage === 'destroy' ||
-    (level === 0 && q.recordIds.every(id => !sc.initial.holdings.some(h => h.id === id)));
+  return q.stage === 'destroy' || level === 0;
 }
 export function resolvePolitics15(
   s: State,
@@ -791,8 +795,8 @@ export function resolvePolitics15(
         h.destroyed = true;
         h.level = 0;
       }
-      const c = p.contested.find((c) => c.key === q.groupKey && !c.restored && !c.destroyed);
-      if (c) c.destroyed = true;
+      for (const c of p.contested)
+        if (c.key === q.groupKey && !c.restored && !c.destroyed) c.destroyed = true;
     } else {
       recordSuppression(s, q, id);
       p.contested.push({
@@ -810,9 +814,11 @@ export function resolvePolitics15(
   if (o.kind === 'restore-holding') {
     for (const hid of q.recordIds) {
       const h = s.holdings.find((h) => h.id === hid)!;
+      if (h.contested) h.contested = false;
       if (h.suppression15) h.suppression15.political = null;
     }
-    p.contested.find((c) => c.key === q.groupKey && !c.restored && !c.destroyed)!.restored = true;
+    for (const c of p.contested)
+      if (c.key === q.groupKey && !c.restored && !c.destroyed) c.restored = true;
   }
   if (o.kind === 'military-suppress') {
     const level = q.recordIds.reduce((n, id) => n + s.holdings.find((h) => h.id === id)!.level, 0);

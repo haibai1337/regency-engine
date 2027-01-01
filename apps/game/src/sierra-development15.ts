@@ -44,11 +44,10 @@ export function contestChoices15(s: Birthright15Campaign, realm: string, restore
   const attackers = groups.filter(g => g.realmId === realm &&
     (g.activeLevel > 0n || (g.type === 'source' && g.records.some(holdingContact15))));
   const targets = groups.flatMap(target => {
-    const holding = target.records[0]!;
+    const disputed = target.records.find(h => h.contested || h.suppression15?.political);
+    const holding = disputed ?? target.records[0]!;
     if (restore) {
-      const suppressed = target.realmId === realm && s.courtActions15?.state.politics?.contested.some(
-        c => c.key === target.key && !c.destroyed && !c.restored);
-      return suppressed ? [{holding, attackers: []}] : [];
+      return target.realmId === realm && disputed ? [{holding, attackers: []}] : [];
     }
     if (target.realmId === realm) return [];
     const matching = attackers.filter(g => g.provinceId === target.provinceId &&

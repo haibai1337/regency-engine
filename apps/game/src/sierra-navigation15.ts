@@ -1,4 +1,7 @@
 import {
+  bidTurn15,
+  courtResponder15,
+  type CourtProjection15,
   regencyPoints,
   type Birthright15Campaign as State,
   type Scenario,
@@ -234,6 +237,7 @@ type Progress = {
   authorization: RegencyAuthorization15;
   index: number;
   responseIndex: number;
+  bidding?: CourtProjection15['orders'][number]['bidding'];
   quote: { targets: { responders: string[] }[] };
 };
 
@@ -245,8 +249,8 @@ export function otherResponders15(target: { responders: string[] }, realmId: str
 
 export function orderResponder15(pending: Progress | undefined) {
   if (pending?.status !== 'committed') return;
-  const realm = pending.quote.targets[pending.index]?.responders[pending.responseIndex];
-  return realm === pending.authorization.realmId ? undefined : realm;
+  const realm = courtResponder15(pending);
+  return realm === pending.authorization.realmId && pending.bidding?.stage !== 'counter' ? undefined : realm;
 }
 
 /** UI continuation of the player's one explicit confirmation, using only existing requests. */
@@ -258,9 +262,10 @@ export function confirmedOrderStep15(
   if (pending.status === 'reserved')
     return { kind: 'commit', orderId: pending.id, authorization: pending.authorization };
   if (pending.status !== 'committed') return null;
+  if (pending.bidding?.stage === 'counter') return null;
   const { id: orderId, authorization } = pending;
   const responder = pending.quote.targets[pending.index]?.responders[pending.responseIndex];
   if (!responder) return { kind: 'resolve', orderId, authorization };
   if (responder !== authorization.realmId) return null;
-  return { kind: 'respond', orderId, authorization, side: 'support', bid: regencyPoints(0n), holdingIds: [] };
+  return { kind: 'respond', orderId, ...bidTurn15(pending), authorization, side: 'support', bid: regencyPoints(0n), holdingIds: [] };
 }

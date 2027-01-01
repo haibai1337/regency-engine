@@ -33,6 +33,8 @@ import {
   engagedAttacker15,
   militaryRulesActive15,
   pendingAttackersAt15,
+  pendingBattleForArmy15,
+  retireArrival15,
 } from './military-ordering15';
 
 /** ACTNMENU.CPP UnitMusterCost[C_SKL_UNIT_ICON]; UnitMaintCost is zero for Skeletons. */
@@ -104,25 +106,25 @@ export function militaryActionQuote15(
     throw Error('Military orders require this domain’s own action slot.');
   if (cp.orders.some((o) => ['reserved', 'committed'].includes(o.status)))
     throw Error('Finish or cancel the pending order first.');
+  if (cp.military?.tactical?.pending)
+    throw Error('Resolve the pending battle before other campaign actions.');
   const v2 = militaryRulesActive15(s);
   const army = 'armyId' in action ? strategicArmy(s, action.armyId) : undefined;
+  const other = action.kind === 'join' ? strategicArmy(s, action.otherArmyId) : undefined;
   if ('armyId' in action && (!army || army.realmId !== actor))
     throw Error('Choose an army belonging to this domain.');
   if (
-    army?.characterIds?.some(
+    [army, other].some(stack => stack?.characterIds?.some(
       (id) => !s.characters?.some((c) => c.id === id && c.realmId === actor && c.regentId),
-    )
+    ))
   )
     throw Error('This stack contains a character without deployment command authority.');
   if (
-    v2 &&
-    'armyId' in action &&
-    ['march', 'travel', 'split', 'join'].includes(action.kind) &&
-    (engagedAttacker15(s, action.armyId) ||
-      (action.kind === 'join' && engagedAttacker15(s, action.otherArmyId)))
+    v2 && army && ['march', 'travel', 'split'].includes(action.kind) &&
+    pendingBattleForArmy15(s, sc, army)
   )
     throw Error(
-      'This stack has entered contested ground. Its encounter resolves after every domain has acted this round; it may only withdraw or disband units before then.',
+      'This army is engaged on contested ground. It cannot march or split before the round-end battle.',
     );
   let gold = goldUnits(0n);
   if (action.kind === 'travel') {
@@ -354,6 +356,9 @@ export function militaryActionQuote15(
           : { type: 'DisbandUnit' as const, armyId: army!.id, unitId: action.unitId };
     const problem = militaryProblem(s, sc, actor, cmd);
     if (problem) throw Error(problem);
+    if (other && army!.charteredTurn === s.turn &&
+        engagedAttacker15(s, army!.id)?.from !== engagedAttacker15(s, other.id)?.from)
+      throw Error('Landing parties can merge only if they share the same withdrawal port.');
   }
   return { gold, funded: dmControls(s, actor) || regencyResources15(s, actor).goldAvailable >= gold };
 }
@@ -582,14 +587,17 @@ export function executeMilitary15(
       unitIds: action.unitIds,
       characterIds: action.characterIds,
     });
-  if (action.kind === 'join')
-    organizeMilitaryArmy(s, {
+  if (action.kind === 'join') {
+    const survivor = organizeMilitaryArmy(s, {
       type: 'JoinArmies',
       armyId: action.armyId,
       otherArmyId: action.otherArmyId,
     });
+    retireArrival15(s, action.otherArmyId, survivor);
+  }
   if (action.kind === 'disband') {
     organizeMilitaryArmy(s, { type: 'DisbandUnit', armyId: action.armyId, unitId: action.unitId });
+    if (!s.armies.includes(army!)) retireArrival15(s, action.armyId);
     log('unit.disbanded', { unit: action.unitId, province: from! });
   }
   if ((action.kind === 'march' || action.kind === 'travel' || action.kind === 'withdraw') &&
@@ -639,6 +647,7 @@ export function executeMilitary15(
     }
   }
   if (action.kind === 'withdraw') {
+    retireArrival15(s, action.armyId);
     army!.provinceId = action.destination;
     army!.moved = true;
     army!.retreatedTurn = s.turn;

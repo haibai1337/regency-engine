@@ -177,6 +177,9 @@ export class MapBorders {
   rings(id: string) {
     return this.geometry.rings.get(id)!;
   }
+  get lines() {
+    return this.geometry.borders;
+  }
   warFrontiers(state: WarState) {
     // As in the diplomacy panel, either declaration direction or an active
     // war treaty qualifies. Only sovereignty on a shared edge locates a sign.

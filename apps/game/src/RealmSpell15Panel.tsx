@@ -15,7 +15,7 @@ import {
 } from '../../../packages/core';
 import { RealmMagicFrame } from './RealmMagicFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
-import { CampaignShield15 } from './DiplomacyShield15';
+import { CampaignShield15, magicShield15 } from './DiplomacyShield15';
 import {
   assetName15,
   characterName15,
@@ -134,6 +134,15 @@ export function RealmSpell15Panel(props: ActionProps15) {
       ? sc.spells.find((sp) => sp.id === activeOrder.spellId)
       : spell;
   const activeProvince = activeOrder?.kind === 'cast-realm' ? activeOrder.provinceId : province;
+  // Warm the same indexed shield and palette before confirmation, even on a saved order.
+  const reviewOrder = flow.pending?.order ?? flow.quoted?.order;
+  useEffect(() => {
+    if (reviewOrder?.kind !== 'cast-realm' || reviewOrder.spellId !== 'demagogue' ||
+        reviewOrder.direction !== 'raise') return;
+    const targets = new Set([reviewOrder.provinceId, ...(reviewOrder.additionalProvinces ?? [])]);
+    const owners = new Set(s.provinces.filter(p => targets.has(p.id)).map(p => p.owner));
+    for (const owner of owners) void magicShield15(props.pack, sc, owner).catch(() => undefined);
+  }, [reviewOrder, s.provinces, props.pack, sc]);
   const phase = flow.pending
     ? 'pending'
     : flow.result
@@ -265,6 +274,9 @@ export function RealmSpell15Panel(props: ActionProps15) {
           className="sierra-special-action sierra-realm-spell"
           data-testid="realm-spell-hd"
           data-phase={phase}
+          data-map-cast={flow.result?.status === 'completed' && activeSpell &&
+            ['warding', 'bless-land', 'blight', 'bless-army', 'death-plague', 'dispel',
+              'raze', 'alchemy', 'demagogue', 'honest-dealing'].includes(activeSpell.effect) ? 'yes' : undefined}
         >
           <p className="sierra-action-stage">
             {record

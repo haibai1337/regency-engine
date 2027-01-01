@@ -7,10 +7,11 @@ import type { RegencyAuthorization15 } from './regency-state15';
 import type { MilitaryAction15 } from './warfare-state15';
 import { actionOpportunitySummary15, actionThreshold15, previewDevelopmentOrder15 } from './court-actions15';
 import { courtEventCount15 } from './journal-sharing15';
+import { courtResponder15, bidTurn15 } from './regency-bidding15';
 import { STACK_CAPACITY, stackSize, strategicStacks } from './army-stacks';
 import { hasStrategicItem15 } from './strategic-items15';
 import { observedForces15 } from './spotting15';
-import { engagedAttacker15, pendingAttackersAt15 } from './military-ordering15';
+import { engagedAttacker15, pendingAttackersAt15, pendingBattleForArmy15 } from './military-ordering15';
 import { militaryActionQuote15 } from './warfare15';
 import { militaryDue15 } from './military-payment15';
 import { charterBetween, militaryDestinations15 } from './maritime';
@@ -465,11 +466,12 @@ export function planStrategicNPC15(
   if (pending) {
     const responder =
       pending.status === 'committed'
-        ? pending.quote.targets[pending.index]?.responders[pending.responseIndex]
+        ? courtResponder15(pending)
         : null;
     if (responder && (delegatePlayer || !playerControls(s, sc, responder)))
       return {
         kind: 'npc-response',
+        ...bidTurn15(pending),
         ...(sc.originalStrategicAI ? { strategyVersion: 3 as const } : {}),
         orderId: pending.id,
         authorization: npcAuthorization15(s, sc, responder),
@@ -826,6 +828,25 @@ export function planStrategicNPC15(
       }
     }
   }
+  // Give an exposed ruler first choice of real guards before filling the army
+  // with other reinforcements. The normal quote still checks both formations.
+  if (allowFree && cp.military?.engagements?.some(e => e.status === 'pending')) {
+    const engaged = armies.filter(a => stackSize(a) < STACK_CAPACITY && pendingBattleForArmy15(s, sc, a));
+    if (engaged.length) {
+      const ruler = rulingRegent(sc, actor, s)?.id;
+      const guardsRuler = (a: Army) => a.characterIds?.some(id =>
+        s.characters?.some(c => c.id === id && c.regentId === ruler));
+      const officers = strategicStacks(s).filter(a => a.realmId === actor && !a.units.length)
+        .sort((a, b) => Number(guardsRuler(b)) - Number(guardsRuler(a)) || compareIds(a.id, b.id));
+      for (const other of officers)
+        for (const a of engaged) {
+          if (a.provinceId !== other.provinceId ||
+              (!guardsRuler(other) && a.units.length < (a.characterIds?.length ?? 0) + stackSize(other))) continue;
+          const request = military({ kind: 'join', armyId: a.id, otherArmyId: other.id });
+          if (request) return request;
+        }
+    }
+  }
   // A deployment is a real one-member strategic stack. Joining it uses a
   // member slot and a normal order. Keep the final company slot for the siege.
   if (strategy && allowFree && sourceAction === undefined && (staging || strategy.goal === 'defend')) {
@@ -849,7 +870,8 @@ export function planStrategicNPC15(
         other.realmId === actor &&
         compareIds(a.id, other.id) < 0 &&
         stackSize(a) + stackSize(other) <= STACK_CAPACITY &&
-        (!strategy || (!detached(a.provinceId) && a.retreatedTurn !== s.turn && other.retreatedTurn !== s.turn &&
+        (!strategy || engagedAttacker15(s, a.id) || engagedAttacker15(s, other.id) ||
+          (!detached(a.provinceId) && a.retreatedTurn !== s.turn && other.retreatedTurn !== s.turn &&
           a.charteredTurn !== s.turn && other.charteredTurn !== s.turn))
       ) {
         const request = military({ kind: 'join', armyId: a.id, otherArmyId: other.id });
@@ -1008,7 +1030,9 @@ export function planStrategicNPC15(
       if (strategy && (strategy.goal === 'recover' ||
           a.units.length < Math.min(assaultNeed, STACK_CAPACITY - (a.characterIds?.length ?? 0)) ||
           (assaultNeed > a.units.length && stationed(a.provinceId) < assaultNeed) ||
-          cp.military?.engagements?.some(e => e.status === 'pending' && e.provinceId === id && e.realmId === actor) ||
+          (pendingAttackersAt15(s, id).some(e => e.realmId === actor) &&
+            !armies.some(lead => lead.provinceId === id && engagedAttacker15(s, lead.id) &&
+              lead.charteredTurn !== s.turn && stackSize(lead) + stackSize(a) <= STACK_CAPACITY)) ||
           funds.availableForNewObligations < BigInt(p.level))) continue;
       if (canInvade(target)) {
         const request = executeMarch(a, id);

@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { reduceCampaignOutcome15, campaignOutcomeBoundary15 } from './campaign-outcomes15';
 import { reduceCampaignEvents15 } from './campaign-events15';
 import { advanceOriginalNPCIntent15 } from './original-npc-ai15';
-import { rememberCampaign15, responsePolicy15 } from './npc-strategy15';
+import { rememberCampaign15, responsePolicy15, npcRegencyBid15 } from './npc-strategy15';
 import { executeMilitary15, warProblem15, executeController15, controllerSlot15 } from './warfare15';
 import { battleSides15, encounterEntries15, militaryRulesActive15, resolveEngagements15 } from './military-ordering15';
 import { commitAutoOfficers15, commitTacticalOfficers15 } from './tactical-officers15';
@@ -41,7 +41,12 @@ import {
 } from './diplomacy15';
 import { breakAgreement } from './diplomacy';
 import { diplomaticImprovementProblem15, revisedDiplomaticOffer15 } from './diplomacy-improve15';
-import { npcDomainOpposition } from './domain-actions';
+import {
+  actionThreshold15, advanceBid15, bidTurn15, contributionValue15, courtResponder15,
+  startBidding15,
+} from './regency-bidding15';
+export { actionThreshold15 } from './regency-bidding15';
+import { GOLD_UNITS_PER_GB } from './quantities';
 import { relation } from './selectors';
 import { reduceMaintenance15 } from './maintenance15';
 import {
@@ -304,7 +309,7 @@ export function responseAuthorization15(
   const target = order.quote.targets[order.index];
   const { realmId, characterId } = proposed;
   if (order.quote.political || target?.holdingType !== 'source' ||
-      target.responders[order.responseIndex] !== realmId ||
+      courtResponder15(order) !== realmId ||
       sourceActor(s, scenario, b, realmId, characterId))
     return proposed;
   const ruler = rulingRegent(scenario, realmId, s)?.id;
@@ -351,7 +356,8 @@ export function responseHoldingGroups15(
 ) {
   const { quote, index } = order;
   const target = quote.targets[index];
-  if (!target || !target.responders.includes(realmId)) return [];
+  if (!target || order.bidding?.round || order.bidding?.stage === 'counter' ||
+      !target.responders.includes(realmId)) return [];
   return (quote.political ? politicalResponseGroups15(s, quote.political, realmId) : null) ??
     (quote.extension ? extensionResponseGroups15(s, quote.extension, realmId) : null) ??
     modifierGroups(s, scenario, b, target, realmId, characterId);
@@ -416,40 +422,6 @@ function canRespond(
   }
   return true;
 }
-/** Shared by previews and resolution. A review has no responses yet. */
-export function actionThreshold15(
-  order: DevelopmentOrder15,
-  quote: DevelopmentQuote15,
-  t: DevelopmentQuote15['targets'][number],
-  contributions: CourtProjection15['orders'][number]['contributions'] = [],
-) {
-  const signed = contributions.reduce(
-    (n, c) => n + (c.side === 'support' ? 1n : -1n) * (BigInt(c.levels) + c.bid),
-    0n,
-  );
-  // Native trade/ley formation RP is a fee, not an additional check modifier.
-  const offensiveBid = quote.title
-    ? t.bid - BigInt(t.level)
-    : order.kind === 'diplomacy'
-      ? 0n
-      : order.kind === 'trade-route' || order.kind === 'forge-ley'
-        ? order.bid
-        : quote.strategic?.kind === 'agitate'
-          ? t.bid - quote.strategic.baseRP
-          : quote.political
-            ? t.bid - quote.political.baseRP
-            : t.bid;
-  const rawThreshold =
-    BigInt(t.dc - t.personalBonus - (t.intrinsicBonus ?? 0)) - offensiveBid - signed;
-  return quote.title
-    ? rawThreshold < 1n
-      ? 1n
-      : rawThreshold > 20n
-        ? 20n
-        : rawThreshold
-    : rawThreshold;
-}
-
 function baseQuote(
   s: State,
   scenario: Scenario,
@@ -1556,6 +1528,7 @@ function reduceCore(
     if (!(o.quote.extension?.kind === 'cast' && o.quote.extension.spellId === 'alchemy'))
       orderPayments(o, f, 'pay');
     o.status = 'committed';
+    startBidding15(o);
     if (o.quote.standard && !o.quote.dmControl) realm(s, o.quote.realmId).actions--;
     return;
   }
@@ -1604,7 +1577,7 @@ function reduceCore(
     if (!candidate || !revised) {
       o.contributions.push({ realmId: r.authorization.realmId, characterId: r.authorization.characterId,
         side: 'support', groupKeys: [], levels: 0, bid: regencyPoints(0n), consent: false });
-      o.responseIndex++;
+      advanceBid15(o, false, false);
       return;
     }
     if (originalOrder.offerGold > 0n) f(`inc5-${eventId}-release-original`, {
@@ -1616,121 +1589,57 @@ function reduceCore(
     o.quote = { ...o.quote, ...revised };
     return;
   }
-  if (r.kind === 'npc-response') {
-    if (
-      !t ||
-      t.responders[o.responseIndex] !== r.authorization.realmId ||
-      (playerControls(s, scenario, r.authorization.realmId) && !r.delegatedPlayer) ||
-      r.authorization.characterId !== rulingRegent(scenario, r.authorization.realmId, s)?.id
-    )
-      throw Error('Not an independent NPC response window.');
-    const policy = r.strategyVersion && responsePolicy15(s, scenario, b, r.authorization.realmId, o, r.strategyVersion);
-    const available = regencyResources15(s, r.authorization.realmId).availableForNewObligations;
-    const spendable = !policy ? available : policy.pass || available <= policy.reserve ? 0n : available - policy.reserve;
-    if (o.order.kind === 'diplomacy') {
-      if (policy && o.quote.diplomatic) {
-        // A withheld signature already blocks the exchange. Avoid spending RP
-        // on a second veto and leave the opposition RNG untouched.
-        const bid = policy.consent
-          ? npcDomainOpposition(s, 'ProposeTreaty', o.quote.diplomatic.threshold, spendable)
-          : 0n;
-        reduceCore(s, scenario, b, eventId, {
-          kind: 'respond', orderId: o.id, authorization: r.authorization,
-          holdingIds: [], side: 'oppose', bid: regencyPoints(bid),
-          ...(o.order.assets?.length || o.diplomaticImprovement?.status === 'revised' ? { consent: policy.consent } : {}),
-        }, f);
-        return;
-      }
-      reduceCore(s, scenario, b, eventId, { ...r, kind: 'diplomatic-response' }, f);
-      return;
-    }
-    const side = r.authorization.realmId === o.authorization.realmId ? 'support' : 'oppose';
-    const legal = responseHoldingGroups15(s, scenario, b, o, r.authorization);
-    const sourceAllowed =
-      t.holdingType !== 'source' ||
-      sourceActor(s, scenario, b, r.authorization.realmId, r.authorization.characterId);
-    const kind = (
-      {
-        'create-holding': 'CreateHolding',
-        contest: 'ContestHolding',
-        'trade-route': 'CreateTradeRoute',
-        'forge-ley': 'ForgeLeyLine',
-        agitate: 'Agitate',
-        assassinate: 'ContestHolding',
-      } as const
-    )[
-      o.order.kind as
-        'create-holding' | 'contest' | 'trade-route' | 'forge-ley' | 'agitate' | 'assassinate'
-    ];
-    const raw =
-      BigInt(t.dc - t.personalBonus - (t.intrinsicBonus ?? 0)) -
-      (o.quote.strategic?.kind === 'agitate' ? t.bid - o.quote.strategic.baseRP : t.bid);
-    const threshold = Number(raw < -100n ? -100n : raw > 100n ? 100n : raw);
-    const bid =
-      sourceAllowed && side === 'oppose' && kind
-        ? npcDomainOpposition(
-            s,
-            kind,
-            threshold,
-            spendable,
-          )
-        : 0n;
-    reduceCore(
-      s,
-      scenario,
-      b,
-      eventId,
-      {
-        kind: 'respond',
-        orderId: o.id,
-        // Keep the ruler's original bid and chosen influence unchanged.
-        authorization: sourceAllowed ? r.authorization : responseAuthorization15(s, scenario, b, o, r.authorization),
-        side,
-        holdingIds: sourceAllowed && !policy?.pass ? legal.map((g) => g.records[0]!.id) : [],
-        bid: regencyPoints(bid),
-      },
-      f,
-    );
-    return;
+  const counter = o.bidding?.stage === 'counter';
+  const later = counter || !!o.bidding?.round;
+  if (r.kind === 'respond' || r.kind === 'npc-response' || r.kind === 'diplomatic-response') {
+    if (!t || courtResponder15(o) !== r.authorization.realmId)
+      throw new Error('Not the current deterministic response window');
+    if (('bidTurn' in r ? r.bidTurn : undefined) !== bidTurn15(o).bidTurn)
+      throw Error('This bid belongs to a different target or exchange.');
   }
-  if (r.kind === 'diplomatic-response') {
-    if (
-      o.order.kind !== 'diplomacy' ||
-      !o.quote.diplomatic ||
-      (playerControls(s, scenario, r.authorization.realmId) && !r.delegatedPlayer) ||
-      t?.responders[o.responseIndex] !== r.authorization.realmId ||
-      r.authorization.characterId !== rulingRegent(scenario, r.authorization.realmId, s)?.id
-    )
-      throw Error('Not the foreign ruler’s diplomatic response window.');
-    const bid = regencyPoints(
-      npcDomainOpposition(
-        s,
-        'ProposeTreaty',
-        o.quote.diplomatic.threshold,
-        regencyResources15(s, r.authorization.realmId).availableForNewObligations,
-      ),
-    );
-    reduceCore(
-      s,
-      scenario,
-      b,
-      eventId,
-      {
-        kind: 'respond',
-        orderId: o.id,
-        authorization: r.authorization,
-        side: 'oppose',
-        holdingIds: [],
-        bid,
-        ...(o.order.assets?.length ? { consent: true } : {}),
-      },
-      f,
-    );
+  if (r.kind === 'npc-response' || r.kind === 'diplomatic-response') {
+    const id = r.authorization.realmId;
+    if (!t || (playerControls(s, scenario, id) && !r.delegatedPlayer) ||
+        r.authorization.characterId !== rulingRegent(scenario, id, s)?.id ||
+        (r.kind === 'diplomatic-response' && (o.order.kind !== 'diplomacy' || later)))
+      throw Error('Not an independent NPC response window.');
+    const own = id === o.authorization.realmId;
+    const version = r.kind === 'npc-response' ? r.strategyVersion : undefined;
+    // Do not renegotiate terms or consent on a subsequent bid.
+    const policy = !own && version ? responsePolicy15(s, scenario, b, id, o, version) : undefined;
+    const needsConsent = o.order.kind === 'diplomacy' && !later &&
+      (o.order.assets?.length || o.diplomaticImprovement?.status === 'revised');
+    const consent = policy?.consent ?? true;
+    const signer = counter ? o.authorization : responseAuthorization15(s, scenario, b, o, r.authorization);
+    const qualified = (t.holdingType !== 'source' || sourceActor(s, scenario, b, id, signer.characterId)) &&
+      signer.characterId === r.authorization.characterId;
+    const legal = qualified && !later && !policy?.pass
+      ? responseHoldingGroups15(s, scenario, b, o, signer) : [];
+    const levels = legal.reduce((sum, g) => sum + g.activeLevel, 0n);
+    const previous = o.contributions.find(c => c.realmId === id);
+    const side = own || (previous?.side === 'support' && contributionValue15(previous) > 0n)
+      ? 'support' : 'oppose';
+    const bid = o.bidding && qualified && !policy?.pass && (!needsConsent || consent) &&
+      (counter || side === 'oppose')
+      ? npcRegencyBid15(s, scenario, b, o, id, levels, policy?.reserve, version)
+      : 0n;
+    reduceCore(s, scenario, b, eventId, {
+      kind: 'respond', orderId: o.id, authorization: signer, ...bidTurn15(o), side,
+      holdingIds: legal.map(g => g.records[0]!.id), bid: regencyPoints(bid),
+      ...(needsConsent ? { consent } : {}),
+    }, f);
     return;
   }
   if (r.kind === 'respond') {
-    if (!t || t.responders[o.responseIndex] !== r.authorization.realmId)
-      throw new Error('Not the current deterministic response window');
+    if (!t) throw Error('Missing response target');
+    if (counter && (!equal(r.authorization, o.authorization) || r.side !== 'support'))
+      throw Error('Only the original authorizing actor can raise the bid or roll anyway.');
+    if (later && (r.holdingIds.length || r.consent !== undefined))
+      throw Error('Holding influence and consent may only be submitted once per target.');
+    if (o.bidding && r.bid && rulingRegent(scenario, r.authorization.realmId, s)?.id !== r.authorization.characterId)
+      throw Error('A lieutenant cannot spend Regency in a bidding exchange.');
+    if (r.goldBid !== undefined && (o.order.kind !== 'agitate' || r.goldBid % GOLD_UNITS_PER_GB))
+      throw Error('Only Agitate accepts whole GB modifiers.');
     if (o.order.kind === 'diplomacy' && o.diplomaticImprovement?.status === 'revised' && r.consent === true) {
       const live = quoteDiplomacy15(s, scenario, b, o.authorization, o.order, o.id);
       if (!equal(live.diplomatic?.assets, o.quote.diplomatic?.assets))
@@ -1739,14 +1648,14 @@ function reduceCore(
     if (r.consent !== undefined && (o.order.kind !== 'diplomacy' || (!o.order.assets?.length && o.diplomaticImprovement?.status !== 'revised')))
       throw Error('Asset consent belongs only to the negotiated diplomatic exchange.');
     if (
-      o.order.kind === 'diplomacy' &&
+      !counter && o.order.kind === 'diplomacy' &&
       (o.order.assets?.length || o.diplomaticImprovement?.status === 'revised') &&
       r.authorization.characterId !== rulingRegent(scenario, r.authorization.realmId, s)?.id
     )
       throw Error('The actual foreign ruler must authorize an asset exchange.');
     if (
       o.order.kind === 'diplomacy' &&
-      (r.holdingIds.length || (r.side === 'support' && r.bid > 0n))
+      !counter && (r.holdingIds.length || (r.side === 'support' && r.bid > 0n))
     )
       throw Error(
         'Diplomatic responses use the foreign ruler’s RP opposition, without holding modifiers.',
@@ -1757,8 +1666,11 @@ function reduceCore(
       (!o.quote.political || r.holdingIds.length > 0 || r.bid > 0n)
     )
       throw new Error('Source response requires the actual qualified mage');
-    if (o.contributions.some((c) => c.realmId === r.authorization.realmId))
-      throw new Error('One contribution per responder/target');
+    const previous = o.contributions.find(c => c.realmId === r.authorization.realmId);
+    if (previous && !later) throw Error('One initial response per target.');
+    const gold = r.goldBid ?? goldUnits(0n);
+    if (previous && (r.bid || gold) && contributionValue15(previous) && previous.side !== r.side)
+      throw Error('A paid contribution cannot switch sides.');
     const legal = responseHoldingGroups15(s, scenario, b, o, r.authorization),
       keys = new Set<string>();
     let levels = 0;
@@ -1772,28 +1684,40 @@ function reduceCore(
     }
     if (r.authorization.realmId === o.quote.realmId && r.side === 'oppose')
       throw new Error('Acting domain cannot create opposition to its own order');
-    if (r.bid > 0n)
+    if (r.bid > 0n || gold > 0n)
       for (const stage of ['reserve', 'commit', 'pay'] as const)
         financialReservation(
           f,
           paymentId(eventId, 0),
           r.authorization,
-          goldUnits(0n),
+          gold,
           r.bid,
           stage,
         );
-    o.contributions.push({
-      realmId: r.authorization.realmId,
-      characterId: r.authorization.characterId,
-      side: r.side,
-      groupKeys: [...keys].sort(compareIds),
-      levels,
-      bid: r.bid,
-      ...(r.consent === undefined ? {} : { consent: r.consent }),
-    });
-    o.responseIndex++;
+    if (!previous) {
+      o.contributions.push({
+        realmId: r.authorization.realmId,
+        characterId: r.authorization.characterId,
+        side: r.side,
+        groupKeys: [...keys].sort(compareIds),
+        levels,
+        bid: r.bid,
+        ...(gold ? { goldBid: gold } : {}),
+        ...(r.consent === undefined ? {} : { consent: r.consent }),
+      });
+    } else if (r.bid || gold) {
+      if (!contributionValue15(previous)) {
+        previous.side = r.side;
+        previous.characterId = r.authorization.characterId;
+      }
+      previous.bid = regencyPoints(previous.bid + r.bid);
+      if (gold) previous.goldBid = goldUnits((previous.goldBid ?? 0n) + gold);
+    }
+    advanceBid15(o, !!(levels || r.bid || gold), r.side === 'oppose');
     return;
   }
+  if (o.bidding && o.bidding.stage !== 'roll')
+    throw new Error('Required response windows remain open. Finish bidding before rolling.');
   if (t && o.responseIndex < t.responders.length)
     throw new Error('Required response windows remain open');
   if (t) {
@@ -1806,7 +1730,11 @@ function reduceCore(
       !o.contributions.some((c) => c.realmId === consentTarget && c.consent === true)
     )
       result.success = false; // A passed response, even at a winning roll, is not owner consent.
-    o.results.push({ provinceId: t.provinceId, ...result, threshold: threshold.toString() });
+    o.results.push({
+      provinceId: t.provinceId, ...result, threshold: threshold.toString(),
+      ...(o.bidding && o.contributions.length ? { contributions: structuredClone(o.contributions) } : {}),
+    });
+    delete o.bidding;
     if (o.order.kind === 'spy-units' && o.quote.strategic?.kind === 'spy-units') {
       const unitIds = recordIntelligence15(s, scenario, o.authorization, o.id, 'spy', t.provinceId, result.success, b);
       o.execution = { kind: 'strategic', assetIds: unitIds, output: goldUnits(0n) };
@@ -2065,6 +1993,7 @@ function reduceCore(
     o.index++;
     o.responseIndex = 0;
     o.contributions = [];
+    startBidding15(o);
   }
   if (!t || o.index === o.quote.targets.length) {
     if (o.order.kind === 'recruit-lieutenant' && o.quote.recruit)
@@ -2245,7 +2174,7 @@ function reduce(
   }
   if ('authorization' in r && ['end-slot', 'reserve'].includes(r.kind))
     markPoliticalOwnerOpportunity15(s, r.authorization.realmId);
-  if (r.kind === 'respond' || r.kind === 'npc-response') {
+  if ((r.kind === 'respond' || r.kind === 'npc-response') && !r.bidTurn) {
     const target = projection(s).orders.find((o) => o.id === r.orderId)?.quote.political?.groupKey;
     if (target) markPoliticalOwnerOpportunity15(s, r.authorization.realmId, target);
   }

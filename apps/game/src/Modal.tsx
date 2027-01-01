@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import { Icon } from '../../../packages/ui/Icon';
 export function Modal({
   title,
+  headerDetail,
   children,
   onClose,
   wide = false,
@@ -9,6 +10,7 @@ export function Modal({
   style,
 }: {
   title: string;
+  headerDetail?: string;
   children: React.ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -43,6 +45,7 @@ export function Modal({
     >
       <div className="modal-header">
         <h2>{title}</h2>
+        {headerDetail && <span className="modal-header-detail">{headerDetail}</span>}
         <button aria-label="Close dialog" onClick={onClose}>
           <Icon name="close" />
         </button>

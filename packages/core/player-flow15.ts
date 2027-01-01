@@ -18,6 +18,7 @@ import {
   validateCourtActions15,
 } from './court-actions15';
 import { courtRequest15Codec } from './court-actions-state15';
+import { courtResponder15 } from './regency-bidding15';
 import { adventureCourtRequests15 } from './adventure-campaign-state15';
 import { tacticalRequests15 } from './warfare-state15';
 import { maintenanceBoundary15, continueMaintenance15, maintenanceRecommendation15,
@@ -66,7 +67,7 @@ export function playerCommandRealm15(s: State, sc: Scenario): string {
     (o) => o.status === 'reserved' || o.status === 'committed',
   );
   const response =
-    o?.status === 'committed' ? o.quote.targets[o.index]?.responders[o.responseIndex] : null;
+    o?.status === 'committed' ? courtResponder15(o) : null;
   if (response && playerControls(s, sc, response)) return response;
   if (o && playerControls(s, sc, o.authorization.realmId)) return o.authorization.realmId;
   const current = s.domainTurn?.order[s.domainTurn.cursor];
@@ -81,7 +82,7 @@ export function canAdvanceOther15(s: State, sc: Scenario): boolean {
   if (pending) {
     const responder =
       pending.status === 'committed'
-        ? pending.quote.targets[pending.index]?.responders[pending.responseIndex]
+        ? courtResponder15(pending)
         : null;
     return !playerControls(s, sc, responder ?? pending.authorization.realmId);
   }
@@ -412,6 +413,8 @@ function executePlayerCommandBody15(
     if (
       [
         'enable-commerce',
+        'npc-response',
+        'diplomatic-response',
         'enable-politics',
         'freeze-commerce',
         'freeze-politics',

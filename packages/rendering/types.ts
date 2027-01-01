@@ -6,6 +6,10 @@ export type RoadPreview15 = {
   status: 'existing' | 'proposed' | 'available' | 'unavailable';
 }[];
 export interface MapView {
+  realmMagic?: import('./realm-magic15').RealmMagicView15;
+  magicCovered?: boolean;
+  magicViewportWidth?: number;
+  observeOnly?: boolean;
   selected: string;
   selectedStack?: string;
   /** Present only while a map roster is open. IDs come from the campaign's paid march quotes. */
@@ -20,6 +24,7 @@ export interface MapView {
   roadPreview?: RoadPreview15;
 }
 export interface MapCallbacks {
+  magicShield?(realmId: string): Promise<HTMLCanvasElement | undefined>;
   selectArmy?(id: string): void;
   inspectCharacter?(deploymentId: string): void;
   inspectArmy?(armyId: string): void;

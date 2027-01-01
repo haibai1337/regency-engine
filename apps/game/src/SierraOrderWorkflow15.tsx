@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   characterActor35,
+  bidTurn15,
   characterEdit,
   courtEventCount15,
   extensionResponseGroups15,
@@ -220,11 +221,14 @@ export function SierraPending15({
   const [holdingIds, setHoldingIds] = useState<string[]>([]);
   const p = flow.pending!;
   const ownOrder = playerControls(props.state, props.scenario, p.authorization.realmId);
+  const privateAlchemy =
+    !ownOrder && p.quote.extension?.kind === 'cast' && p.quote.extension.effect === 'alchemy';
   const target = p.quote.targets[p.index];
   const responder = orderResponder15(p);
-  const responseActor = () => responseAuthorization15(
-    props.state, props.scenario, props.overlays, p, playerAuthorization15(props.state, props.scenario),
+  const responseActor = responseAuthorization15(
+    props.state, props.scenario, props.overlays, p, playerAuthorization15(props.state, props.scenario, undefined, flow.realm),
   );
+  const canBidRP = !p.bidding || responseActor.characterId === rulingRegent(props.scenario, flow.realm, props.state)?.id;
   const responseGroups = p.quote.extension
     ? extensionResponseGroups15(props.state, p.quote.extension, flow.realm)
     : null;
@@ -236,10 +240,12 @@ export function SierraPending15({
     <section className="sierra-action-correspondence" aria-label="Pending action">
       <h3>{p.status === 'reserved' ? 'Confirm saved order' : 'Responses & resolution'}</h3>
       <p>Acting character: {characterName15(props.scenario, p.authorization.characterId)}</p>
-      <p>
-        {formatGold(p.quote.gold)} · {formatRegency(p.quote.rp)} · standard{' '}
-        {p.quote.standard ? 1 : 0} · personal {p.quote.personal ? 1 : 0}
-      </p>
+      {!privateAlchemy && (
+        <p>
+          {formatGold(p.quote.gold)} · {formatRegency(p.quote.rp)} · standard{' '}
+          {p.quote.standard ? 1 : 0} · personal {p.quote.personal ? 1 : 0}
+        </p>
+      )}
       {p.status === 'reserved' && !ownOrder ? (
         <>
           <p>The proposing realm must confirm its own order.</p>
@@ -281,7 +287,8 @@ export function SierraPending15({
           )}
           <label>
             RP opposition
-            <input inputMode="numeric" value={bid} onChange={(e) => setBid(e.target.value)} />
+            <input inputMode="numeric" disabled={!canBidRP} value={bid} onChange={(e) => setBid(e.target.value)} />
+            {!canBidRP && ' A lieutenant can commit eligible Sources but cannot spend RP.'}
           </label>
           {responseGroups && (
             <fieldset>
@@ -290,11 +297,11 @@ export function SierraPending15({
                 <label key={g.key}>
                   <input
                     type="checkbox"
-                    checked={g.records.every((r) => holdingIds.includes(r.id))}
+                    checked={holdingIds.includes(g.records[0]!.id)}
                     onChange={(e) =>
                       setHoldingIds((ids) =>
                         e.target.checked
-                          ? [...new Set([...ids, ...g.records.map((r) => r.id)])]
+                          ? [...ids, g.records[0]!.id]
                           : ids.filter((id) => !g.records.some((r) => r.id === id)),
                       )
                     }
@@ -311,10 +318,11 @@ export function SierraPending15({
                 flow.send({
                   kind: 'respond',
                   orderId: p.id,
-                  authorization: responseActor(),
+                  ...bidTurn15(p),
+                  authorization: responseActor,
                   holdingIds,
                   side: ceremony ? 'oppose' : side,
-                  bid: wholeRP15(bid),
+                  bid: canBidRP ? wholeRP15(bid) : regencyPoints(0n),
                 }),
               )
             }
@@ -327,7 +335,8 @@ export function SierraPending15({
               flow.send({
                 kind: 'respond',
                 orderId: p.id,
-                authorization: responseActor(),
+                ...bidTurn15(p),
+                authorization: responseActor,
                 holdingIds: [],
                 side: 'support',
                 bid: regencyPoints(0n),

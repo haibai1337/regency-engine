@@ -1,25 +1,17 @@
 import type { Campaign, CampaignEventOptions, LogEntry, Scenario, StoredCampaign } from '../core/schema';
 export const campaignAccessStrings = {
-  title: 'Campaign Access',
   developer: 'Developer options',
   showAllUnits: 'Show all units',
   showAllUnitsDescription: 'Inspect every unit on the 1.5 map. Hidden units stay undiscovered and cannot be targeted.',
-  selection: 'Unlock all landed domains',
-  selectionDescription:
-    'Choose any landed realm when starting a new campaign. Your current ruler stays the same.',
   diplomacy: 'Unrestricted diplomacy',
   diplomacyDescription:
-    'Waive faction, reaction and court requirements. Costs, success rolls and valid treaty terms still apply.',
+    'Waive faction, reaction and court requirements. Costs and treaty checks still apply.',
   gorgonDiplomacy: 'Allow diplomacy with the Gorgon',
   gorgonDiplomacyDescription:
     'Players and AI can negotiate in both directions. The Gorgon Plot is unchanged.',
-  note: 'Show all units is saved on this device. Diplomacy changes apply only to new proposals.',
-  originalSelection: 'Original faction selection',
-  openSelection: 'All landed domains unlocked',
 };
 // English is the existing application language; keep new copy in this shared string catalogue.
 export const campaignEventStrings = {
-  title: 'Campaign Events',
   random: 'Random Events',
   special: 'Special Campaign Events',
   allOn: 'All On',
@@ -27,8 +19,6 @@ export const campaignEventStrings = {
   difficulty: 'Campaign difficulty',
   timing:
     'Changes apply at the next eligible season. Existing effects and story progress are preserved.',
-  saved: 'Event choices and difficulty belong to this campaign save.',
-  defaults: 'These choices apply to your next new campaign.',
 };
 export const campaignEventLabels: Record<
   keyof CampaignEventOptions,

@@ -4,6 +4,9 @@ import {
   actionOpportunitySummary15,
   observedForces15,
   actionThreshold15,
+  bidTurn15,
+  goldFromGB,
+  orderSpend15,
   regencyResources15,
   playerCommandRealm15,
   characterActor35,
@@ -94,6 +97,7 @@ function OrderReport15({ state, scenario, record }: {
 }) {
   const percent = usePercentageOdds();
   const { order, quote, results } = record;
+  const paid = orderSpend15(record);
   const cancelled = record.status === 'released';
   const province = (id: string) => scenario.provinces.find(p => p.id === id)?.name ?? id;
   const builtLevel = order.kind === 'build-palace' ? palaceOrderLevel15(state, record.id) : undefined;
@@ -120,7 +124,7 @@ function OrderReport15({ state, scenario, record }: {
       {order.kind === 'build-palace' && <p>{province(order.provinceId)} · Palace construction started{builtLevel && ` for level ${builtLevel}`}.</p>}
       {order.kind === 'tax-decree' && <p>Taxes {order.direction === 'raise' ? 'raised' : 'lowered'} one step in {order.provinceIds.map(province).join(', ')}.</p>}
       {strategicResult15(state, scenario, record, percent).map((line, i) => <p key={i}>{line}</p>)}
-      <p>Order cost · {formatGold(quote.gold)} · {formatRegency(quote.rp)}
+      <p>Order cost · {formatGold(paid.gold)} · {formatRegency(paid.rp)}
         {!!record.execution?.output && <> · Output {formatGold(record.execution.output)}</>}
       </p>
     </>}
@@ -151,6 +155,7 @@ export function Orders15(
   const [toHoldingId, setToHolding] = useState(s.holdings[0]?.id ?? '');
   const [holdingType, setHoldingType] = useState<'law' | 'guild' | 'temple' | 'source'>('law');
   const [bid, setBid] = useState('0');
+  const [responseGold, setResponseGold] = useState('0');
   const [targets, setTargets] = useState<string[]>([]);
   const [units, setUnits] = useState<string[]>([]);
   const [victims, setVictims] = useState<string[]>([]);
@@ -271,8 +276,19 @@ export function Orders15(
   useEffect(() => () => props.onRoadPreview?.([]), [props.onRoadPreview]);
   const pendingTarget = pending?.quote.targets[pending.index];
   const responseRealm = orderResponder15(pending);
+  useEffect(() => {
+    if (responseRealm === actingRealm) {
+      setBid('0');
+      setResponseGold('0');
+      setTargets([]);
+    }
+  }, [responseRealm, actingRealm, pending?.id, pending?.index]);
+  const responderAuth = pending && responseRealm === actingRealm
+    ? responseAuthorization15(s, sc, b, pending, playerAuthorization15(s, sc, undefined, actingRealm))
+    : authorization;
+  const canBidRP = !pending?.bidding || responderAuth.characterId === rulingRegent(sc, actingRealm, s)?.id;
   const responseGroups = pending && responseRealm === actingRealm && !isStrategicUI15(pending.order.kind)
-    ? responseHoldingGroups15(s, sc, b, pending, responseAuthorization15(s, sc, b, pending, authorization))
+    ? responseHoldingGroups15(s, sc, b, pending, responderAuth)
     : [];
   const chosenGroups = responseGroups.filter(g => targets.includes(g.records[0]!.id));
   const own = s.holdings.filter((h) => h.realmId === actingRealm);
@@ -569,18 +585,26 @@ export function Orders15(
               </label> : !isStrategicUI15(pending.order.kind) && <p>No eligible holdings here. You can bid RP or pass.</p>}
               <label>
                 RP bid
-                <input value={bid} onChange={(e) => setBid(e.target.value)} />
+                <input disabled={!canBidRP} value={bid} onChange={(e) => setBid(e.target.value)} />
+                {!canBidRP && ' A lieutenant can commit eligible holdings but cannot spend RP.'}
               </label>
+              {pending.order.kind === 'agitate' && <label>GB bid
+                <input type="number" min="0" step="1" value={responseGold}
+                  onChange={e => setResponseGold(e.target.value)} />
+              </label>}
               <button
                 onClick={() =>
                   protect(() =>
                     send({
                       kind: 'respond',
                       orderId: pending.id,
-                      authorization: responseAuthorization15(s, sc, b, pending, authorization),
+                      ...bidTurn15(pending),
+                      ...(pending.order.kind === 'agitate' && responseGold !== '0'
+                        ? { goldBid: goldFromGB(BigInt(regencyPoints(responseGold))) } : {}),
+                      authorization: responderAuth,
                       side: responseSide,
                       holdingIds: chosenGroups.map(g => g.records[0]!.id),
-                      bid: points(),
+                      bid: canBidRP ? points() : regencyPoints(0n),
                     }),
                   )
                 }
@@ -592,7 +616,8 @@ export function Orders15(
                   send({
                     kind: 'respond',
                     orderId: pending.id,
-                    authorization: responseAuthorization15(s, sc, b, pending, authorization),
+                    ...bidTurn15(pending),
+                    authorization: responderAuth,
                     side: 'support',
                     holdingIds: [],
                     bid: regencyPoints(0n),

@@ -1,11 +1,10 @@
-import { validateAdventureAdmission } from '../../../packages/core/adventure-admission';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   domainPower,
   forecast,
   rulingRegent,
-  formatGold,
   isBirthright15Campaign,
+  type Campaign,
   type StoredCampaign,
   type Scenario,
 } from '../../../packages/core';
@@ -77,73 +76,7 @@ function gold(value: number) {
   return `${Number(value.toFixed(1))} GB`;
 }
 
-function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenario): ReportContent {
-  if (isBirthright15Campaign(state)) {
-    const r = state.realms.find((r) => r.id === state.playerRealm)!;
-    if (id === 'adventure-news') {
-      const court = state.courtActions15?.state;
-      const ledger = court?.adventuresDisabled ? undefined : court?.adventures;
-      const sites = ledger ? validateAdventureAdmission(ledger.catalog).sites.filter(site => ledger.available[site.index] === 1) : [];
-      return {
-        title: 'Adventure News',
-        identity: realmName(scenario, r.id),
-        summary: ledger ? 'Open Adventure on the map to assemble a party.' : court ? 'Turn on Adventures in Options.' : 'Reports begin after the opening Council.',
-        source: season(state.turn),
-        sections: [{
-          title: 'Discoveries',
-          rows: sites.map(site => ({ label: site.name, value: site.realmName })),
-          empty: ledger ? 'No discoveries this season.' : court ? 'Adventures are off.' : 'No reports yet.',
-        }],
-      };
-    }
-    const titles: Record<ReportId, string> = {
-      'advisor-chamberlain': 'Chamberlain',
-      'advisor-general': 'General',
-      'advisor-wizard': 'Wizard',
-      'advisor-spymaster': 'Spymaster',
-      'realm-strength': 'Realm Strength',
-      'war-report': 'War Report',
-      'adventure-news': 'Adventure News',
-      'alliance-report': 'Alliance Report',
-      loyalty: 'Loyalty',
-      'troop-report': 'Troop Report',
-      investiture: 'Investiture',
-    };
-    return {
-      title: titles[id],
-      identity: `${realmName(scenario, r.id)} · ${season(state.turn)}`,
-      summary:
-        'Review your resources before issuing orders. Maintenance shows projected income and expenses.',
-      source:
-        'Current domain accounts',
-      sections: [
-        {
-          title: 'Current domain',
-          rows: [
-            { label: 'Treasury', value: formatGold(r.treasury) },
-            { label: 'Regency reserve', value: `${r.regency} RP · unlimited storage` },
-            {
-              label: 'Provinces',
-              value: String(state.provinces.filter((p) => p.owner === r.id).length),
-            },
-            {
-              label: 'Holding records',
-              value: String(state.holdings.filter((h) => h.realmId === r.id).length),
-            },
-            {
-              label: 'Military units',
-              value: String(
-                state.armies.filter((a) => a.realmId === r.id).flatMap((a) => a.units).length,
-              ),
-            },
-          ],
-        },
-      ],
-      unavailable: id === 'war-report' ? 'Open Armies to inspect current forces and movements.'
-        : id === 'investiture' ? 'Open Investiture to check titles, garrisons and ceremony costs.'
-        : id === 'advisor-spymaster' ? 'Open Espionage to consult intelligence reports.' : undefined,
-    };
-  }
+function legacyCouncilReport(id: ReportId, state: Campaign, scenario: Scenario): ReportContent {
   const realmId = state.playerRealm;
   const realm = state.realms.find((item) => item.id === realmId);
   const owned = state.provinces.filter((province) => province.owner === realmId);
@@ -600,7 +533,7 @@ export function CouncilScreen({
     if (view.kind !== 'report') return;
     if (isBirthright15Campaign(snapshot))
       return recoveredCouncilReport(view.id, snapshot, scenario, recovery, courtKey);
-    const current = contentForReport(view.id, snapshot, scenario);
+    const current = legacyCouncilReport(view.id, snapshot, scenario);
     if (!view.id.startsWith('advisor-')) return current;
     // Keep the opening separate from the live Legacy ledger, including manual visits.
     const briefing = recoveredCouncilReport(view.id, snapshot, scenario, recovery, courtKey);
@@ -699,7 +632,7 @@ export function CouncilScreen({
       }
       if (event.key === 'Tab') {
         const buttons = Array.from(
-          stage.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') ??
+          stage.current?.querySelectorAll<HTMLElement>('button:not(:disabled), summary, [tabindex="0"]') ??
             [],
         ).filter((button) => button.getClientRects().length > 0);
         const first = buttons[0];
@@ -848,12 +781,12 @@ export function CouncilScreen({
               : 'Loading Council reports…')}
           </p>
         </div>
-        {report && (
+        {view.kind === 'report' && report && (
           <section
             className={`council-report-screen ${loyaltyView ? 'loyalty-report' : ''}`}
             aria-label={report.title}
             data-testid="council-report"
-            data-report-id={view.kind === 'report' ? view.id : undefined}
+            data-report-id={view.id}
           >
             <div
               className="council-report-parchment"
@@ -875,12 +808,26 @@ export function CouncilScreen({
                       <p className="council-report-identity">{report.identity}</p>
                       <h1>{report.title}</h1>
                       <p className="council-report-summary">{report.summary}</p>
+                      {view.id === 'advisor-wizard' && report.discoveries?.[0] && (
+                        <button className="council-adventure-link" onClick={() => openReport('adventure-news')}>
+                          Adventure News · {report.discoveries[0].name}
+                          {report.discoveries.length > 1 && ` and ${report.discoveries.length - 1} more`}
+                        </button>
+                      )}
                     </header>
                     <p className="council-report-source">{report.source}</p>
-                    <div className="council-report-body" tabIndex={0} aria-label="Report text">
+                    <div className="council-report-body" key={view.id} tabIndex={0} aria-label="Report text">
                       {report.unavailable && (
                         <p className="council-report-unavailable">{report.unavailable}</p>
                       )}
+                      {view.id === 'adventure-news' && report.discoveries?.map((site, i) => (
+                        <details className="council-discovery" key={site.name} open={i === 0}>
+                          <summary>{site.name} · {site.realm}</summary>
+                          {site.text
+                            ? <p className="council-original-text">{site.text}</p>
+                            : <p className="council-report-unavailable">The original report for this site is missing or empty.</p>}
+                        </details>
+                      ))}
                       {report.paragraphs?.map((text, index) => (
                         <p className={origin === 'hd' ? 'council-hd-text' : 'council-original-text'} key={index}>
                           {text}

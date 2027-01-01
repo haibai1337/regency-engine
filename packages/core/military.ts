@@ -188,6 +188,13 @@ export function movementCost(
       (state.domainRules?.id === 'birthright-1.5' && rulerHasItem15(state, army.realmId, 125) ? 1 : 0))) / 10,
   );
 }
+// Readiness belongs to the whole stack. Moving on land alone does not impose a delay.
+function regrouping15(state: StoredCampaign, army: Army) {
+  if (state.domainRules?.id !== 'birthright-1.5') return;
+  if (army.retreatedTurn === state.turn) return 'retreat';
+  if (army.charteredTurn === state.turn) return 'landing';
+}
+
 export function militaryProblem(
   state: StoredCampaign,
   scenario: Scenario,
@@ -215,13 +222,12 @@ export function militaryProblem(
   }
   if (cmd.type === 'JoinArmies') {
     const b = strategicArmy(state, cmd.otherArmyId);
-    return b &&
-      b.id !== a.id &&
-      b.realmId === actor &&
-      b.provinceId === a.provinceId &&
-      stackSize(a) + stackSize(b) <= STACK_CAPACITY
-      ? null
-      : 'Join two of your stacks in the same province, up to 15 total units and characters.';
+    if (!b || b.id === a.id || b.realmId !== actor || b.provinceId !== a.provinceId ||
+        stackSize(a) + stackSize(b) > STACK_CAPACITY)
+      return 'Join two of your stacks in the same province, up to 15 total units and characters.';
+    if (regrouping15(state, a) !== regrouping15(state, b))
+      return 'These armies have different regrouping restrictions. They can merge next season.';
+    return null;
   }
   if (cmd.type === 'MoveArmy') {
     if (!a.units.length && state.armies.some((b) => b.units.length && b.provinceId === cmd.destination && b.realmId !== actor &&
@@ -267,6 +273,7 @@ export function musterMilitaryUnit(
     (a) =>
       a.realmId === actor &&
       a.provinceId === provinceId &&
+      !regrouping15(state, a) &&
       (usesPCStrategy(scenario) ? stackSize(a) < STACK_CAPACITY : !a.moved),
   );
   if (!army) {

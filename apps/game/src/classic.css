@@ -1462,6 +1462,25 @@
   text-indent: 1em;
 }
 .council-report-body:focus-visible { outline: 2px solid #76552e; outline-offset: -2px; }
+.council-report-heading .council-adventure-link,
+.council-discovery summary {
+  padding: 7px 4px;
+  color: #682116;
+  font: bold 16px / 1.25 Georgia, serif;
+  cursor: pointer;
+  &:hover { color: #401007; background: #87572718; }
+  &:focus-visible { outline: 2px solid #682116; outline-offset: -2px; }
+}
+.council-report-heading .council-adventure-link {
+  margin: 4px 0 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  text-shadow: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.council-discovery summary { border-bottom: 1px solid #74562d88; }
 .council-report-bar { display: flex; grid-column: 1 / -1; height: 7px; background: #76552e22; }
 .council-report-bar span { display: block; height: 100%; }
 .council-report-row.narrative { display: block; }

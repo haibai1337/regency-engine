@@ -1,3 +1,7 @@
+.br15-game.sierra15 .classic-map-area:has([data-relief-magic='on'])
+  .br15-inspector.sierra-domain-action:has([data-map-cast='yes']) {
+  width: min(var(--order-panel-width), max(446px, 42%));
+}
 .sierra-connection-banner {
   display: grid;
   grid-template-columns: 1fr auto 1fr;

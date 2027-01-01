@@ -44,6 +44,7 @@ import { ForgeLeyLine15Panel, TradeRoute15Panel } from './LeyTrade15Panels';
 import { RealmSpell15Panel } from './RealmSpell15Panel';
 import { originalAudio } from './audio';
 import { espionageKinds15 } from './SierraOrderWorkflow15';
+import { RegencyBidding15 } from './RegencyBidding15';
 import { War15Panel, Military15Panel, militaryReportText15 } from './Military15Panel';
 import { Title15Panel, Vassals15Panel } from './Fealty15Panels';
 import { Modal } from './Modal';
@@ -64,6 +65,7 @@ import {
 } from './sierra-navigation15';
 import type { OriginalAssets } from './original-assets';
 import type { MapOverlay, RoadPreview15 } from '../../../packages/rendering/types';
+import { realmMagicView15 } from '../../../packages/rendering/realm-magic15';
 import type { Settings } from './storage';
 import type { PlayerWork15, PlayerWorkResult15 } from './player-worker15';
 import { season, actionRound, logText, campaignEventImpact15 } from '../../../packages/ui/strings';
@@ -209,6 +211,7 @@ export function SierraCampaign15(props: SierraProps15) {
   const [mapLabels, setMapLabels] = useState(props.settings.labels);
   const actingRealm = playerCommandRealm15(s, sc);
   const observed = useMemo(() => observedForces15(s, actingRealm), [s, actingRealm]);
+  const realmMagic = useMemo(() => realmMagicView15(observed, sc, actingRealm), [observed, sc, actingRealm]);
   const display = props.settings.showAllUnits ? s : observed;
   const campaignDispatches = s.log.filter((e) => e.turn === s.turn && e.code.startsWith('event.') && playerControls(s, sc, e.realmId));
   const ruler = rulingRegent(sc, actingRealm, s)!;
@@ -236,6 +239,16 @@ export function SierraCampaign15(props: SierraProps15) {
   const current = s.domainTurn?.order[s.domainTurn.cursor];
   const foreignOrder = !!pending && !playerControls(s, sc, pending.authorization.realmId);
   const responseDue = !!responder && playerControls(s, sc, responder);
+  const counter = pending?.bidding?.stage === 'counter';
+  const decision = responseDue && (counter || pending?.bidding?.round)
+    ? `${pending!.id}-${pending!.index}-${pending!.bidding!.round}-${pending!.bidding!.stage}-${responder}`
+    : undefined;
+  const heardBid = useRef(decision);
+  useEffect(() => {
+    if (counter && decision && decision !== heardBid.current && !props.autoplayActive)
+      originalAudio.recording('WAVE/32362.WAV', 'regency-opposition');
+    heardBid.current = decision;
+  }, [decision, counter, props.autoplayActive]);
   // An incoming response ends with its decision. Diplomacy and title ceremonies
   // have dedicated result screens that stay open for inspection.
   let orderPanel: 'response' | 'action' | null = null;
@@ -398,7 +411,7 @@ export function SierraCampaign15(props: SierraProps15) {
         return open;
       });
     }
-  }, [pending?.id, pending?.index, responder, orderPanel, p?.awaitingMaintenance, props.autoplayActive]);
+  }, [pending?.id, pending?.index, responder, decision, orderPanel, p?.awaitingMaintenance, props.autoplayActive]);
   useEffect(() => {
     if (
       reporting || meeting || p?.military?.tactical?.pending || busy || props.autoplayActive || stopped || s.outcome !== 'ongoing' || props.councilOpen || props.editorOpen || characterInspection || adventureSites || delegating || bulletins || s.adventureRun15?.pending || !p || !s.playerManagement15
@@ -535,7 +548,7 @@ export function SierraCampaign15(props: SierraProps15) {
   const attention =
     pending && orderPanel
       ? responseDue
-        ? 'Your response is required'
+        ? counter ? 'Roll pending · Your bid' : 'Your response is required'
         : pending.status === 'reserved'
           ? 'Confirm your order'
           : 'Your order is in progress'
@@ -717,6 +730,7 @@ export function SierraCampaign15(props: SierraProps15) {
             </nav>)}
         </div>
         <MapPanel
+          realmMagic={realmMagic}
           observeOnly={props.autoplayActive}
           coveredByCouncil={showCouncil}
           busy={busy}
@@ -783,7 +797,10 @@ export function SierraCampaign15(props: SierraProps15) {
             </header>
             <div className="br15-panel-body">
               {error && <p role="alert">{error}</p>}
-              {panel === 'muster' ? <Military15Panel {...props} actingRealm={actingRealm} musterOnly
+              {panel === 'action' && pending && decision ? (
+                <RegencyBidding15 key={decision} {...orderProps} pending={pending} actingRealm={actingRealm}
+                  onConfirmed={setConfirmedId} onError={setError} onClose={() => setPanel(null)} errorMessage={error} />
+              ) : panel === 'muster' ? <Military15Panel {...props} actingRealm={actingRealm} musterOnly
                 onClose={() => setPanel(null)} errorMessage={error} onError={setError}
                 onInvest={() => launch('investiture')} onUnitInspectionChange={setCharacterInspection} /> : panel === 'action' &&
               p &&
@@ -887,6 +904,8 @@ export function SierraCampaign15(props: SierraProps15) {
                   <p className="sierra-fortifications">
                     <ProvinceFortifications state={s} scenario={sc} provinceId={props.selected} />
                     <ProvincePalaces15 state={s} scenario={sc} provinceId={props.selected} />
+                    {realmMagic.descriptions.get(props.selected)?.map((text, i) =>
+                      <span key={i}>{text}</span>)}
                   </p>
                   <div className="sierra-context-actions">
                     <button

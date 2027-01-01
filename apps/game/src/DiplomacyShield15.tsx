@@ -52,11 +52,22 @@ export function CampaignShield15({
   realmId: string;
 }) {
   const color = scenario.realms.find((r) => r.id === realmId)?.color;
-  return <RealmDevice15 pack={pack} realmId={realmId} color={color}
-    index={cardRealmIndex(scenario, realmId) ?? undefined} />;
+  return (
+    <RealmDevice15
+      pack={pack}
+      realmId={realmId}
+      color={color}
+      index={cardRealmIndex(scenario, realmId) ?? undefined}
+    />
+  );
 }
 
-export function RealmDevice15({ pack, realmId, color, index }: {
+export function RealmDevice15({
+  pack,
+  realmId,
+  color,
+  index,
+}: {
   pack: OriginalAssets;
   realmId: string;
   color?: string;
@@ -66,33 +77,7 @@ export function RealmDevice15({ pack, realmId, color, index }: {
   const mark = devices[realmId];
   useEffect(() => {
     if (!mark || !color || !ref.current) return;
-    const ctx = ref.current.getContext('2d')!;
-    ctx.clearRect(0, 0, 24, 20);
-    const enamel = ctx.createLinearGradient(2, 0, 21, 18);
-    enamel.addColorStop(0, '#ffecbb');
-    enamel.addColorStop(0.26, color);
-    enamel.addColorStop(0.55, color);
-    enamel.addColorStop(1, '#150c0b');
-    for (let y = 0; y < 20; y++) {
-      const x = 1 + (y < 10 ? 0 : [1, 1, 2, 2, 3, 4, 5, 6, 8, 9][y - 10]!);
-      ctx.fillStyle = '#341d0f';
-      ctx.fillRect(x, y, 24 - 2 * x, 1);
-      if (y === 0 || y === 19) continue;
-      ctx.fillStyle = y < 13 ? '#efcd79' : '#ba8745';
-      ctx.fillRect(x + 1, y, 22 - 2 * x, 1);
-      if (y > 1 && y < 18) {
-        ctx.fillStyle = enamel;
-        ctx.fillRect(x + 2, y, 20 - 2 * x, 1);
-      }
-    }
-    for (const shadow of [1, 0]) {
-      ctx.fillStyle = shadow ? '#351e19' : '#fff1bb';
-      mark.forEach((row, y) =>
-        [...row].forEach((value, x) => {
-          if (value === '#') ctx.fillRect(5 + 2 * x, 3 + 2 * y + shadow, 2, 2);
-        }),
-      );
-    }
+    paintDevice(ref.current, mark, color);
   }, [mark, color]);
   return mark && color ? (
     <canvas
@@ -106,6 +91,36 @@ export function RealmDevice15({ pack, realmId, color, index }: {
   ) : (
     <DiplomacyShield15 pack={pack} index={index} />
   );
+}
+
+function paintDevice(canvas: HTMLCanvasElement, mark: string[], color: string) {
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, 24, 20);
+  const enamel = ctx.createLinearGradient(2, 0, 21, 18);
+  enamel.addColorStop(0, '#ffecbb');
+  enamel.addColorStop(0.26, color);
+  enamel.addColorStop(0.55, color);
+  enamel.addColorStop(1, '#150c0b');
+  for (let y = 0; y < 20; y++) {
+    const x = 1 + (y < 10 ? 0 : [1, 1, 2, 2, 3, 4, 5, 6, 8, 9][y - 10]!);
+    ctx.fillStyle = '#341d0f';
+    ctx.fillRect(x, y, 24 - 2 * x, 1);
+    if (y === 0 || y === 19) continue;
+    ctx.fillStyle = y < 13 ? '#efcd79' : '#ba8745';
+    ctx.fillRect(x + 1, y, 22 - 2 * x, 1);
+    if (y > 1 && y < 18) {
+      ctx.fillStyle = enamel;
+      ctx.fillRect(x + 2, y, 20 - 2 * x, 1);
+    }
+  }
+  for (const shadow of [1, 0]) {
+    ctx.fillStyle = shadow ? '#351e19' : '#fff1bb';
+    mark.forEach((row, y) =>
+      [...row].forEach((value, x) => {
+        if (value === '#') ctx.fillRect(5 + 2 * x, 3 + 2 * y + shadow, 2, 2);
+      }),
+    );
+  }
 }
 
 /** Existing importer emits bounded indexed PNGs with filter zero. Read their preserved indices
@@ -155,6 +170,51 @@ export async function decodeDiplomacyShield15(bytes: Uint8Array) {
   return { width, height, palette, pixels };
 }
 const shields = new Map<string, ReturnType<typeof decodeDiplomacyShield15>>();
+export async function magicShield15(pack: OriginalAssets, scenario: Scenario, realmId: string) {
+  const mark = devices[realmId],
+    color = scenario.realms.find((r) => r.id === realmId)?.color;
+  if (mark && color) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 20;
+    paintDevice(canvas, mark, color);
+    return canvas;
+  }
+  const index = cardRealmIndex(scenario, realmId);
+  return index === null ? undefined : nativeShield(pack, index);
+}
+
+async function nativeShield(pack: OriginalAssets, index: number) {
+  const url = assetUrl(pack, index < 35 ? 'UI/DCTRL_IC.PCX' : 'UI/DCTR2_IC.PCX');
+  if (!url) return;
+  if (!shields.has(url))
+    shields.set(
+      url,
+      fetch(url)
+        .then(async (r) => {
+          if (!r.ok) throw Error('Native diplomatic shield unavailable');
+          return decodeDiplomacyShield15(new Uint8Array(await r.arrayBuffer()));
+        })
+        .catch((e) => {
+          shields.delete(url);
+          throw e;
+        }),
+    );
+  const [shield, art] = await Promise.all([shields.get(url)!, loadStatusArt()]);
+  const canvas = document.createElement('canvas');
+  canvas.width = 12;
+  canvas.height = 10;
+  const ctx = canvas.getContext('2d')!;
+  const image = ctx.createImageData(12, 10);
+  shield.pixels.forEach((source, p) => {
+    if (!source) return;
+    const color = remappedIndex(source, index % 35, art.shading);
+    image.data.set([...shield.palette.subarray(color * 3, color * 3 + 3), 255], p * 4);
+  });
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+}
+
 export function DiplomacyShield15({
   pack,
   index,
@@ -166,32 +226,12 @@ export function DiplomacyShield15({
   useEffect(() => {
     let active = true;
     if (index === undefined) return;
-    const url = assetUrl(pack, index < 35 ? 'UI/DCTRL_IC.PCX' : 'UI/DCTR2_IC.PCX');
-    if (!url) return;
-    if (!shields.has(url))
-      shields.set(
-        url,
-        fetch(url)
-          .then(async (r) => {
-            if (!r.ok) throw Error('Native diplomatic shield unavailable');
-            return decodeDiplomacyShield15(new Uint8Array(await r.arrayBuffer()));
-          })
-          .catch((e) => {
-            shields.delete(url);
-            throw e;
-          }),
-      );
-    void Promise.all([shields.get(url)!, loadStatusArt()])
-      .then(([shield, art]) => {
-        if (!active || !ref.current) return;
+    void nativeShield(pack, index)
+      .then((shield) => {
+        if (!active || !ref.current || !shield) return;
         const ctx = ref.current.getContext('2d')!;
-        const image = ctx.createImageData(12, 10);
-        shield.pixels.forEach((source, p) => {
-          if (!source) return;
-          const color = remappedIndex(source, index % 35, art.shading);
-          image.data.set([...shield.palette.subarray(color * 3, color * 3 + 3), 255], p * 4);
-        });
-        ctx.putImageData(image, 0, 0);
+        ctx.clearRect(0, 0, 12, 10);
+        ctx.drawImage(shield, 0, 0);
       })
       .catch(() => {});
     return () => {

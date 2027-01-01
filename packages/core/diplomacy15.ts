@@ -19,6 +19,7 @@ import type { RegencyAuthorization15 } from './regency-state15';
 import { goldUnits, goldFromGB, goldFromLegacyGB, regencyPoints } from './quantities';
 import { incorporationProblem15, refreshTitlePermissions15 } from './fealty15';
 import { domainSurvives } from './domains';
+import { holdingGroupKey15 } from './economy15';
 import { transferProvinceTitle } from './warfare';
 import { inspectContract15 } from './trade-magic15';
 import { findById } from './immutable-data';
@@ -39,20 +40,15 @@ export function diplomaticAssetProblem15(
   const holding = item.kind === 'province' ? undefined : findById(s.holdings, item.id);
   const p = findById(s.provinces, item.kind === 'province' ? item.id : holding?.provinceId);
   if (!p) return 'Choose an existing province or holding.';
-  if (p.occupiedBy || p.contested || p.militaryContested)
-    return 'Diplomatic assets must be in an uncontested, unoccupied province.';
+  if (p.contested || p.militaryContested)
+    return 'Diplomatic assets must be in an uncontested province.';
   if (item.kind === 'province') {
     if (p.owner !== owner) return 'Only the current sovereign may offer this province.';
   } else {
+    if (p.occupiedBy) return 'Holdings in occupied provinces cannot be negotiated.';
     const h = holding!;
-    if (
-      h.realmId !== owner ||
-      h.destroyed ||
-      h.contested ||
-      h.suppression15?.political ||
-      h.suppression15?.military
-    )
-      return 'Only the actual owner’s surviving, unsuppressed holding may be negotiated.';
+    if (h.realmId !== owner || h.destroyed || h.suppression15?.military)
+      return 'Only the actual owner’s surviving holding without military suppression may be negotiated.';
   }
   const cp = s.courtActions15?.state;
   const settled = (season: number) =>
@@ -214,6 +210,19 @@ export function completeDiplomaticAssets15(
   }
   const provinces = new Set(assets.filter((a) => a.kind === 'province').map((a) => a.id));
   const holdings = new Set(assets.filter((a) => a.kind === 'holding').map((a) => a.id));
+  // Contest follows the records. Its group key includes the owner, even on a partial sale.
+  const politics = s.courtActions15!.state.politics;
+  if (politics && holdings.size)
+    politics.contested = politics.contested.flatMap((c) => {
+      if (c.destroyed || c.restored) return c;
+      const recordIds = c.recordIds.filter((id) => holdings.has(id));
+      if (!recordIds.length) return c;
+      const h = findById(s.holdings, recordIds[0])!;
+      const moved = { ...c, owner: h.realmId, key: holdingGroupKey15(h), recordIds };
+      return recordIds.length === c.recordIds.length
+        ? moved
+        : [{ ...c, recordIds: c.recordIds.filter((id) => !holdings.has(id)) }, moved];
+    });
   for (const c of s.courtActions15!.state.consents)
     if (provinces.has(c.provinceId)) c.allowed = false;
   for (const route of s.tradeRoutes) {

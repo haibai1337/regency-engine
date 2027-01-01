@@ -47,6 +47,8 @@ export class TiledTerrainBase {
   waterTexture: Texture | null = null;
   oceanTexture: Texture | null = null;
   private preview: CachedPage | null = null;
+  /** Borrow the resident overview for local refraction. Never pin a detail page. */
+  get overview() { return this.preview?.ground; }
   private fallbackWater = new Map<string, Sprite>();
   private fallbackTextures: Texture[] = [];
   private reader?: TerrainReader;

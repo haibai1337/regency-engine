@@ -173,7 +173,7 @@ export function diplomaticCounterpartyProblem15(
   target: string,
 ) {
   if (gorgonDiplomacyBlocked15(s, realmId, target))
-    return 'Diplomacy with the Gorgon is off in Campaign Access.';
+    return 'Diplomacy with the Gorgon is off in Options → Rules.';
   if (
     !diplomaticTargetAvailable(s, realmId, target) ||
     s.realms.find((r) => r.id === target)?.lieutenantOf

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9-b3.4 · Beta 3 Patch 4
+
+- **Realm spells on the Relief map.** All 17 realm spells in Birthright 1.5 now have visible effects. Warding raises a shimmering curtain along province borders. Raze brings down the walls of the fort you targeted. Alchemy turns molten metal into ingots and spinning coins.
+- **Adventure News.** After the opening Council, read the Wizard’s original reports for discovered sites. Open Adventure News from the Council or follow the link in the Wizard’s briefing. The newest story opens first. Adventures must be enabled.
+- **Regency bidding.** On 13 Court actions, you can respond to opposition by raising your bid or choosing **Roll Anyway**. A higher bid gives other domains another chance to respond. You can save and resume a pending exchange.
+- **Engaged armies.** When two eligible armies of your domain meet in a contested province, you can merge them before battle or keep them separate. An isolated officer can join a friendly force.
+- **Options.** Campaign setup, rules, events, map, audio and system settings now share one panel. From the main menu, open **Settings → System** to manage updates or clear the Relief map cache.
+- **Upgrades.** Preview supports Patches 1–3. The manual update covers every Beta 3 installation. The spell effects run in the engine and use the existing HD 0.9-b3.1 files.
+
 ## 0.9-b3.3 · Beta 3 Patch 3
 
 - **Fog of war in Birthright 1.5.** You can see the starting armies. A new army can stay hidden, even in a province where you know another force. Reinforcements joining a known army become visible and stay identified after a split.

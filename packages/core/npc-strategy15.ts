@@ -21,6 +21,9 @@ import { activeHostilities15 } from './war-activity15';
 import { goldFromGB } from './quantities';
 import { npcOperatingForecast15 } from './economy15';
 import { regencyResources15 } from './regency15';
+import { npcDomainOpposition } from './domain-actions';
+import { openingInfluence15, rawActionThreshold15 } from './regency-bidding15';
+import { randomInt } from './random';
 
 type Holding = State['holdings'][number];
 type Province = State['provinces'][number];
@@ -562,7 +565,7 @@ export function rememberCampaign15(s: State, sc: Scenario, b: CharacterOverlays3
   state.campaigns = [...(state.campaigns ?? []).filter((x) => x.realmId !== actor), memory];
 }
 
-/** No authority to change success rolls. A friendly or mutually useful proposal
+/** A friendly or mutually useful proposal
  * can be left unopposed. Never sign away an asset just because a petition exists. */
 export function responsePolicy15(
   s: State,
@@ -591,7 +594,8 @@ export function responsePolicy15(
         p.loyalty >= 4 &&
         (request.kind === 'trade-route' ||
           request.kind === 'forge-ley' ||
-          request.kind === 'rule-holding'),
+          request.kind === 'rule-holding' || request.kind === 'realm-rule' ||
+          request.kind === 'restore-holding'),
       consent: false,
       reserve: BigInt(p.reserves),
     };
@@ -646,4 +650,83 @@ export function responsePolicy15(
     consent,
     reserve: request.treaty === 'vassal' || assetCost > 0 ? 0n : BigInt(p.reserves),
   };
+}
+
+/** Called only in the Court reducer. The historical branches choose willingness,
+ * the HD campaign plan and marginal improvement constrain actual expenditure. */
+export function npcRegencyBid15(
+  s: State, sc: Scenario, b: CharacterOverlays35, o: CourtProjection15['orders'][number],
+  id: string, newLevels: bigint, reserve?: bigint, version = 3,
+) {
+  const t = o.quote.targets[o.index]!;
+  const attacking = o.authorization.realmId === id;
+  const kind = o.order.kind;
+  const title = kind === 'investiture';
+  const dc = rawActionThreshold15(o.order, o.quote, t, o.contributions, -newLevels);
+  if (attacking ? dc <= (title ? 5n : 10n) : dc >= (title ? 20n : 15n)) return 0n;
+  const available = regencyResources15(s, id).availableForNewObligations;
+  if (!available) return 0n;
+
+  const province = findById(s.provinces, t.provinceId);
+  const owner = province?.owner === id;
+  const last = title && owner && !s.provinces.some(p => p.owner === id && p.id !== t.provinceId);
+  const personality = npcPersonality15(s, sc, b, id, version);
+  const plan = s.courtActions15!.state.campaigns?.find(c => c.realmId === id &&
+    c.ruler === personality.ruler.id && c.until >= s.turn);
+  const priority = plan?.objective === t.provinceId;
+  const protect = plan?.objective && !priority && ['invade', 'prepare'].includes(plan.goal)
+    ? findById(s.provinces, plan.objective)?.level ?? 0 : 0;
+  const savings = (reserve ?? BigInt(personality.reserves)) + BigInt(protect);
+  const surplus = available - savings;
+  if (surplus <= 0n) return 0n;
+  // Keep the entire signed difference even outside the d20 range. Do not spend
+  // if the budget cannot change a single die face.
+  const useful = attacking ? dc - 1n : (title ? 20n : 21n) - dc;
+  const minimum = attacking ? dc - 20n : 2n - dc;
+  if (minimum > surplus) return 0n;
+  if (last) {
+    // The title itself is at stake. Aim for Sierra's 19, protecting real reserves.
+    const need = 19n - dc;
+    return need <= 0n ? 0n : need < surplus ? need : surplus;
+  }
+  const other = attacking
+    ? o.contributions.find(c => c.side === 'oppose' && (c.bid || c.levels || c.goldBid))?.realmId
+    : o.authorization.realmId;
+  const rival = other && (plan?.rival === other || injured15(relation<Treaty>(s, id, other), id) ||
+    diplomaticReaction(s, id, other) + personality.affinity(other) < 35);
+  const holdingThreat = !!t.holdingType && s.holdings.some(h => !h.destroyed &&
+    h.provinceId === t.provinceId && h.realmId === id && h.type === t.holdingType);
+  const critical = (title && (owner || attacking)) || kind === 'assassinate-character' ||
+    (kind === 'contest' && holdingThreat);
+  const value = (critical ? 5 : 0) + (priority ? 3 : 0) + (rival ? 2 : 0) +
+    (holdingThreat || owner ? 2 : 0) + (personality.focus === t.holdingType ? 1 : 0) +
+    Math.min(3, Math.floor((province?.level ?? 0) / 3));
+  const spent = (attacking ? openingInfluence15(o.order, o.quote, t).rp : 0n) +
+    (o.contributions.find(c => c.realmId === id)?.bid ?? 0n);
+  const budget = BigInt(3 + value + Math.floor(personality.risk / 2)) - spent;
+  const limit = budget < surplus ? budget : surplus;
+  if (limit <= 0n || minimum > limit) return 0n;
+  const step = BigInt(2 + Math.floor((value + personality.ambition) / 3));
+  const portion = step < minimum ? minimum : step;
+  const cap = [portion, useful, limit].reduce((a, b) => a < b ? a : b);
+  // Conversion is bounded by the small policy budget and useful d20 interval.
+  const threshold = Number(dc);
+  let offer: bigint;
+  if (attacking || title) {
+    const cautious = ['agitate', 'rule-holding', 'realm-rule', 'restore-holding'].includes(kind);
+    const chance = title
+      ? (attacking ? { easy: 65, medium: 75, hard: 85 } : { easy: 55, medium: 70, hard: 85 })[s.difficulty]
+      : cautious ? 30 : 60;
+    if (randomInt(s, 0, 99) >= chance) return 0n;
+    offer = BigInt(randomInt(s, Number(minimum > 1n ? minimum : 1n), Number(cap)));
+  } else {
+    // MULTIMAP groups Trade with Agitate. Espionage and holding development
+    // borrow the contested-action branch where the retail call is absent.
+    const branch = kind === 'trade-route' || kind === 'agitate' ? 'Agitate'
+      : kind === 'create-holding' ? 'CreateHolding'
+      : kind === 'forge-ley' ? 'ForgeLeyLine'
+      : kind === 'diplomacy' ? 'ProposeTreaty' : 'ContestHolding';
+    offer = npcDomainOpposition(s, branch, threshold, cap);
+  }
+  return offer < minimum ? 0n : offer;
 }

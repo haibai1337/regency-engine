@@ -102,6 +102,7 @@ export const courtRequest15Codec = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('improve-diplomacy'), version: z.literal(1), orderId: id, authorization,
   }),
   z.strictObject({ kind: z.literal('npc-response'), orderId: id, authorization, delegatedPlayer: z.literal(true).optional(),
+    bidTurn: id.optional(),
     strategyVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
   }),
   z.strictObject({ kind: z.literal('renounce-agreement'), targetRealmId: id, authorization }),
@@ -131,6 +132,8 @@ export const courtRequest15Codec = z.discriminatedUnion('kind', [
     side: z.enum(['support', 'oppose']),
     holdingIds: z.array(id),
     bid: rp,
+    bidTurn: id.optional(),
+    goldBid: money.optional(),
     consent: z.boolean().optional(),
   }),
   z.strictObject({ kind: z.literal('end-slot'), authorization, strategyVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional() }),
@@ -192,6 +195,7 @@ const contribution = z.strictObject({
   groupKeys: z.array(z.string()),
   levels: count,
   bid: rp,
+  goldBid: money.optional(),
   consent: z.boolean().optional(),
 });
 const outcome = z.strictObject({
@@ -199,6 +203,7 @@ const outcome = z.strictObject({
   roll: count.min(1).max(20),
   threshold: z.string().regex(/^-?(0|[1-9][0-9]*)$/),
   success: z.boolean(),
+  contributions: z.array(contribution).optional(),
 });
 const order = z.strictObject({
   id,
@@ -208,6 +213,11 @@ const order = z.strictObject({
   status: z.enum(['reserved', 'committed', 'completed', 'released']),
   index: count,
   responseIndex: count,
+  bidding: z.strictObject({
+    stage: z.enum(['responses', 'counter', 'roll']),
+    round: count,
+    opposed: z.boolean(),
+  }).optional(),
   contributions: z.array(contribution),
   results: z.array(outcome),
   diplomaticImprovement: z.strictObject({

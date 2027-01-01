@@ -1,6 +1,6 @@
 {
   "name": "regency-engine",
-  "version": "0.9-b3.3",
+  "version": "0.9-b3.4",
   "license": "GPL-2.0-or-later",
   "engines": {
     "node": ">=22.12.0"
