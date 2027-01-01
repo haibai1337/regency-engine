@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { nativeItem15 } from '../../../packages/core/personal-items15';
-import { levels } from '../../../packages/core/adventure-expeditions';
+import { divination15 } from '../../../packages/core/adventure-divination15';
+import type { PartyCommand } from '../../../packages/core/adventure-party-command';
+import { adventureEdge15, bloodSense15, hasBlood15 } from '../../../packages/core/blood-abilities15';
 import { harbourBarrier, harbourGuide, stationIds, stations, visibleStation } from '../../../packages/core/seaward';
 import { below, bridgeTag, deep, quay } from '../../../packages/core/seaward-world';
 import { sectorAt } from '../../../packages/core/adventure-exploration';
-import { CAVE } from '../../../packages/import-tools/adventure';
 import type { AdventureWorld } from '../../../packages/core/adventure-exploration';
 import type { AdventureView } from '../../../packages/rendering/adventure-view';
 
@@ -39,17 +39,9 @@ function draw(
   c.clearRect(0, 0, canvas.width, canvas.height);
   const { wad } = world,
     hero = state.position;
-  const effects=party?.members[party.active]?.effects??[];
-  const detection=(name:string)=>effects.some(e=>e.name==='detect '+name);
-  const secrets=detection('secrets');
-  const split = world.expedition==='SEAWARD'? world.cells.find(c=>below(c.points[0]!.x))?.sector : world.expedition
-    ? levels[world.expedition]?.sector
-    : world.tower && !world.palace
-      ? CAVE.sector
-      : undefined;
-  const sameLevel = (sector: number) =>
-    split === undefined || sector >= split === hero.sector >= split;
-  const visited = new Set([...(state.mapped ?? []), hero.sector].filter(sameLevel));
+  const member=party?.members[party.active];
+  const {visited,sameLevel,pins,revealed}=divination15(world,state,party,guards);
+  const secrets=revealed||member?.effects.some(e=>e.name==='detect secrets')||hasBlood15(member?.sheet.values.bloodline,215);
   if (state.seaward && party) {
     for (const m of party.members) {
       if (m.hp && sameLevel(m.position.sector)) visited.add(m.position.sector);
@@ -69,6 +61,10 @@ function draw(
           south = Math.min(south, point.y);
           north = Math.max(north, point.y);
         }
+  if(large)for(const p of pins){
+    west=Math.min(west,p.x);east=Math.max(east,p.x);
+    south=Math.min(south,p.y);north=Math.max(north,p.y);
+  }
   const scale =
     2 ** (zoom / 2) * Math.min((width - 36) / (east - west), (height - 36) / (north - south));
   // Fit the explored area on opening. Keep the leader in view as we zoom.
@@ -102,10 +98,11 @@ function draw(
     // Retail SECRET_BIT and NOT_ON_MAP_BIT. Reveal a hidden edge only
     // after seeing both rooms, without exposing other map layers.
     const both = b !== undefined && visited.has(a) && visited.has(b);
-    if (line.flags & 0x80 && !both) continue;
+    const edge=adventureEdge15(line.flags,both,secrets);
+    if (edge==='hidden') continue;
     const wall = b === undefined || !!(line.flags & 1) || !!(state.seaward && harbourBarrier(world,state.seaward,line));
     const door = state.tower?.doors[a] ?? (b === undefined ? undefined : state.tower?.doors[b]);
-    const secret = !!(line.flags & 0x20) && !both;
+    const secret = edge==='revealed'||edge==='wall';
     if (
       !wall &&
       !secret &&
@@ -123,20 +120,16 @@ function draw(
     c.lineTo(end.x, end.y);
     c.stroke();
   }
-  if(detection('magic')||detection('enemies')){
-    const marker=(p:{x:number;y:number},color:string)=>{
-      if(Math.hypot(p.x-hero.x,p.y-hero.y)>1500||!sameLevel(sectorAt(world,p)??hero.sector))return;
-      c.beginPath();c.arc(p.x,p.y,(large?4:2.5)/scale,0,Math.PI*2);c.fillStyle=color;c.fill();
-    };
-    if(detection('enemies')){
-      if(state.tower){for(const g of state.tower.foes)if(g.hp)marker(g,'#ff6251');}
-      else for(const g of guards??[])if(g.hp)marker(wad.things[g.thing]!,'#ff6251');
-    }
-    if(detection('magic')){
-      const taken=new Set(party?.members.flatMap(m=>m.items));
-      for(const thing of wad.things){
-        const id=nativeItem15[thing.type]??0;
-        if(!taken.has(thing.id)&&((id>=21&&id<=132&&![35,36].includes(id))||[233,236,237,238].includes(id)))marker(thing,'#ca99ff');
+  for(const p of pins){
+    const r=(large?4:2.5)/scale;
+    c.fillStyle={enemy:'#ff6251',magic:'#ca99ff',treasure:'#ffce55',trap:'#ff9045',objective:'#fff484'}[p.kind];
+    if(p.kind==='trap'){
+      c.beginPath();c.moveTo(p.x,p.y+r*1.6);c.lineTo(p.x-r*1.5,p.y-r);c.lineTo(p.x+r*1.5,p.y-r);c.closePath();c.fill();
+    }else{
+      c.beginPath();c.arc(p.x,p.y,r,0,Math.PI*2);c.fill();
+      if(p.kind==='objective'){
+        c.strokeStyle='#fff4a8';c.lineWidth=2/scale;
+        c.beginPath();c.arc(p.x,p.y,2.4*r,0,Math.PI*2);c.stroke();
       }
     }
   }
@@ -189,11 +182,16 @@ function draw(
   c.stroke();
   c.fillStyle = '#ffdc55';
   c.fill();
+  return (px:number,py:number)=>({x:hero.x+(px-x)/scale,y:hero.y-(py-y)/scale});
 }
 
 export function AdventureMap(props: Props) {
   const { view, paused, disabled, title, party } = props;
   const [mode, setMode] = useState<'off' | 'small' | 'large'>('off');
+  const [travel,setTravel]=useState<Extract<PartyCommand,{kind:'cast'|'activate'}>|'blood'>(), [error,setError]=useState('');
+  const unproject=useRef<ReturnType<typeof draw>>(undefined);
+  const member=party?.members[party.active], line=member?.sheet.values.bloodline;
+  const travelLeft=1-(member?.bloodSpent?.[226]??0);
   const [smallZoom, setSmall] = useState(0),
     [largeZoom, setLarge] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -204,6 +202,7 @@ export function AdventureMap(props: Props) {
     zoom = large ? largeZoom : smallZoom;
   function cycle() {
     if (disabled) return;
+    setTravel(undefined); setError('');
     if (mode === 'off') {
       setMode('small');
       if (!paused)
@@ -221,6 +220,15 @@ export function AdventureMap(props: Props) {
       if (resume.current) view.setPaused(false);
     }
   }
+  useEffect(()=>{
+    view.chooseDestination=command=>{
+      if(disabled||large)return;
+      resume.current=!paused;
+      view.setPaused(true);
+      setTravel(command);setError('');setLarge(0);setMode('large');
+    };
+    return ()=>{view.chooseDestination=undefined;};
+  },[disabled,large,paused,view]);
   function change(amount: number) {
     (large ? setLarge : setSmall)((z) => Math.max(-5, Math.min(7, z + amount)));
   }
@@ -244,14 +252,22 @@ export function AdventureMap(props: Props) {
   useLayoutEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const paint = () => draw(el, props, large, zoom);
+    const paint = () => { unproject.current=draw(el,props,large,zoom); };
     paint();
     window.addEventListener('resize', paint);
     return () => window.removeEventListener('resize', paint);
   });
   const scene = button.current?.closest('.bf-scene');
   const surface = (
-    <canvas className="adv-map-surface" ref={canvas} aria-label="Explored area" data-zoom={zoom} />
+    <canvas className="adv-map-surface" ref={canvas} aria-label="Explored area" data-zoom={zoom}
+      style={{cursor:travel?'crosshair':undefined}}
+      onClick={e=>{
+        if (!large || !travel || !unproject.current || disabled) return;
+        const to=unproject.current(e.nativeEvent.offsetX,e.nativeEvent.offsetY);
+        const result=view.command(travel==='blood'?{kind:'travel',to}:{...travel,to});
+        if (!result.ok) setError(result.reason);
+        else cycle();
+      }} />
   );
   return (
     <>
@@ -273,16 +289,25 @@ export function AdventureMap(props: Props) {
         >
           <header>
             <strong>{title}</strong>
-            <span>Exploration paused</span>
+            <span role="status">{error || (travel?(travel==='blood'?'Travel':travel.kind==='cast'?'Teleport':'Gem of Shifting')+' · Click clear ground on this level.':'Exploration paused')}</span>
+            {(!travel||travel==='blood') && hasBlood15(line,226) && <button aria-pressed={!!travel}
+              disabled={disabled || !travelLeft || !member?.hp || member.next>props.state.tick}
+              onClick={()=>{setTravel(travel?undefined:'blood');setError('')}}>
+              {travel?'Cancel Travel':'Travel · '+travelLeft+'/1'}
+            </button>}
           </header>
           {surface}
           <footer>
             <span>
               Gold arrow · You{' '}
               {party && party.members.length > 1 ? ' · Blue dots for companions' : ''}
-              {party?.members[party.active]?.effects.some(e=>e.name==='detect enemies')&&' · Red enemies'}
+              {(member?.effects.some(e=>['detect enemies','sense evil','detect evil','infravision'].includes(e.name))||
+                line && bloodSense15(line)==='Brenna')&&' · Red enemies'}
               {party?.members[party.active]?.effects.some(e=>e.name==='detect magic')&&' · Violet magic'}
-              {party?.members[party.active]?.effects.some(e=>e.name==='detect secrets')&&' · Green secrets'}
+              {(member?.effects.some(e=>e.name==='detect secrets')||hasBlood15(line,215))&&' · Green secrets'}
+              {party?.located!==undefined&&' · Ring marks objective on its level'}
+              {member?.effects.some(e=>e.name==='find traps')&&' · Orange traps'}
+              {member?.effects.some(e=>e.name==='find treasure')&&' · Gold treasure'}
               {props.state.seaward && ' · Ring for current task · Ivory to inspect · Gold visited'}
             </span>
             <button aria-label="Zoom out" disabled={zoom <= -5} onClick={() => change(-1)}>

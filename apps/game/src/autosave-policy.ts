@@ -73,7 +73,7 @@ export function autosaveDue(
           ? prev.courtActions15?.state.military?.tactical?.pending?.fingerprint
           : undefined) ||
         newCourtEvents(prev, next).some((e) =>
-          ['battle-policy', 'battle-save', 'battle-auto', 'battle-complete', 'adventure-enable'].includes(
+          ['battle-policy', 'battle-save', 'battle-auto', 'battle-complete', 'adventure-enable', 'adventure-policy'].includes(
             e.request.kind,
           ),
         ))) ||

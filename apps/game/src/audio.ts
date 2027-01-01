@@ -16,10 +16,16 @@ interface BattleSound {
   previous: HTMLAudioElement | null;
   ambience?: HTMLAudioElement;
 }
+interface AdventureSound {
+  cue: number;
+  combat: boolean;
+  repeat?: ReturnType<typeof setTimeout>;
+}
 /** Presentation-only audio; one music element, independent channel preferences and master mute. */
 export class OriginalAudio {
   private music: HTMLAudioElement | null = null;
   private battle?: BattleSound;
+  private adventure?: AdventureSound;
   private effects = new Set<HTMLAudioElement>();
   private listeners = new Set<() => void>();
   private pack: OriginalAssets | null = null;
@@ -53,16 +59,46 @@ export class OriginalAudio {
       this.stopBattleEffects();
       this.detachMusic();
       this.battle = undefined;
-      this.music = scene.previous;
-      if (this.music) {
-        this.current = this.music.dataset.track ?? '';
-        document.body.append(this.music);
-      }
-      this.sync();
-      this.emit();
+      this.restoreMusic(scene.previous);
     };
   }
+  enterAdventure() {
+    const previous = this.music;
+    this.detachMusic();
+    const scene: AdventureSound = { cue: 100, combat: false };
+    this.adventure = scene;
+    return () => {
+      if (this.adventure !== scene) return;
+      this.detachMusic();
+      this.adventure = undefined;
+      this.restoreMusic(previous);
+    };
+  }
+  adventureScore(cue: number, combat: boolean) {
+    const a = this.adventure;
+    if (!a || (a.cue === cue && a.combat === combat)) return;
+    // Personal combat restores the selected scene cue from the start. Only the
+    // campaign element retains its playback position across the whole visit.
+    if (a.combat !== combat || !combat) this.detachMusic();
+    a.cue = cue;
+    a.combat = combat;
+    this.sync();
+    this.emit();
+  }
+  private restoreMusic(previous: HTMLAudioElement | null) {
+    this.music = previous;
+    if (previous) {
+      this.current = previous.dataset.track ?? '';
+      document.body.append(previous);
+    }
+    this.sync();
+    this.emit();
+  }
   private detachMusic() {
+    if (this.adventure?.repeat !== undefined) {
+      clearTimeout(this.adventure.repeat);
+      this.adventure.repeat = undefined;
+    }
     this.request++;
     this.starting = false;
     this.music?.pause();
@@ -179,13 +215,16 @@ export class OriginalAudio {
     if (!this.unlocked || !this.pack) return;
     this.syncAmbience();
     const b = this.battle,
+      a = this.adventure,
       musicMap = this.pack.music;
-    if (b?.score === 'silent') {
+    if (a?.repeat !== undefined) return;
+    if (b?.score === 'silent' || (a && !a.combat && a.cue === 100)) {
       this.detachMusic();
       return;
     }
-    const id =
-      b?.score === 'battle'
+    const id = a && !a.combat
+      ? musicMap.adventures?.[a.cue]
+      : a?.combat || b?.score === 'battle'
         ? musicMap.battle
         : b?.score === 'victory'
           ? musicMap.victory?.[b.variant % musicMap.victory.length]
@@ -199,7 +238,7 @@ export class OriginalAudio {
     const url = id && assetUrl(this.pack, id);
     if (!id || !url) {
       this.detachMusic();
-      this.error = `Original recording ${id ?? b?.score} is unavailable. Run the original asset import.`;
+      this.error = `Original recording ${id ?? b?.score ?? a?.cue} is unavailable. Run the original asset import.`;
       return;
     }
     if (!this.music) {
@@ -210,6 +249,21 @@ export class OriginalAudio {
       music.dataset.testid = 'original-music';
       music.addEventListener('playing', this.emit);
       music.addEventListener('pause', this.emit);
+      if (a && !a.combat) {
+        music.addEventListener('ended', () => {
+          if (this.adventure !== a || this.music !== music || a.repeat !== undefined) return;
+          // WINBR checks for elapsed ticks > 60 + 18 * random(120), at 55 ms/tick.
+          // This presentation delay never advances the campaign or Adventure RNG.
+          const delay = (61 + 18 * Math.floor(Math.random() * 120)) * 55;
+          a.repeat = setTimeout(() => {
+            if (this.adventure !== a || this.music !== music) return;
+            this.detachMusic();
+            this.sync();
+            this.emit();
+          }, delay);
+          this.emit();
+        });
+      }
       music.addEventListener('error', () => {
         if (this.music !== music) return;
         this.starting = false;
@@ -219,7 +273,7 @@ export class OriginalAudio {
       document.body.append(music);
     }
     const music = this.music;
-    music.loop = !b || b.score === 'battle';
+    music.loop = a ? a.combat : !b || b.score === 'battle';
     if (id !== this.current) {
       this.request++;
       this.starting = false;
@@ -329,6 +383,7 @@ export class OriginalAudio {
     this.stopBattleEffects();
     this.battle = undefined;
     this.detachMusic();
+    this.adventure = undefined;
     for (const effect of this.effects) {
       effect.pause();
       effect.remove();

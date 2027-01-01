@@ -1,4 +1,5 @@
-import { rulingRegent } from './regents';
+import { campaignCharacter, rulingRegent } from './regents';
+import { bloodSense15 } from './blood-abilities15';
 import type { Campaign, StoredCampaign, Command, Scenario, TreatyKind } from './schema';
 import { relation, relationsFor, domainFocus } from './selectors';
 import { goldBars } from './military';
@@ -84,11 +85,12 @@ export function diplomacyFactors(
   const base = Math.max(0, raw - (hostile ? 25 : 0));
   const align =
     alignments[alignment(s, target, state)]?.[alignment(s, actor, state, characterId)] ?? 0;
-  const blood =
+  const line =
     (characterId
-      ? (s.regents?.find((c) => c.id === characterId) ?? rulingRegent(s, actor, state))
+      ? (campaignCharacter(s, characterId, state) ?? rulingRegent(s, actor, state))
       : rulingRegent(s, actor, state)
-    )?.bloodline.abilities ?? [];
+    )?.bloodline;
+  const blood = line?.abilities ?? [];
   const ability = blood.includes('blood-divine-aura')
     ? 15
     : blood.includes('blood-bloodmark')
@@ -101,6 +103,7 @@ export function diplomacyFactors(
     base,
     align,
     ability,
+    divination: line && bloodSense15(line)==='Vorynn' ? 1n : 0n,
     ambassador: base + align,
     minimum:
       kind === 'pact'

@@ -48,7 +48,7 @@ import { errors, logText, season } from '../../../packages/ui/strings';
 import { type Panel } from './Sidebar';
 import { Modal } from './Modal';
 import { CharacterEditor } from './CharacterEditor';
-import { loadOriginalAssets, assetUrl, type OriginalAssets } from './original-assets';
+import { loadAdventureMetadata, loadOriginalAssets, assetUrl, type OriginalAssets } from './original-assets';
 import { originalAudio } from './audio';
 import { OptionsPanel } from './OptionsPanel';
 import { UpdateNotice, useDesktopUpdates } from './DesktopUpdates';
@@ -75,6 +75,14 @@ import {
   type Settings,
 } from './storage';
 type Dialog = 'new' | 'load' | 'settings' | 'help' | 'menu' | 'editor' | null;
+async function adventureData() {
+  const { catalog, proof } = await loadAdventureMetadata();
+  return { catalog: JSON.parse(JSON.stringify(catalog)), proof: JSON.parse(JSON.stringify(proof)) };
+}
+async function battleCards() {
+  const { loadBattlefieldCards } = await import('../../../packages/rendering/battlefield-art');
+  return loadBattlefieldCards(new AbortController().signal);
+}
 type AdventureStart = { soloCourt?:boolean; party?:boolean; name: string; load: (scenario: Scenario) => Promise<string> };
 export function App({ adventure = false, onCloseAdventure, adventureStart }: {
   adventureStart?: AdventureStart;
@@ -483,14 +491,25 @@ function Game({
       setEndingSeason(false);
     }
   }
-  async function issue15(command: PlayerCommand15 | CharacterEditCommand | AdventureHealthCommand15 | AdventureRunCommand15) {
-    if (!working15.current && command.type === 'Court15' &&
-      ['battle-auto', 'battle-save', 'battle-complete'].includes(command.request.kind))
+  async function issue15(input: PlayerCommand15 | CharacterEditCommand | AdventureHealthCommand15 | AdventureRunCommand15 | (() => Promise<PlayerCommand15>)) {
+    if (!working15.current && typeof input !== 'function' && input.type === 'Court15' &&
+      ['battle-auto', 'battle-save', 'battle-complete'].includes(input.request.kind))
       changeAutoplay('off');
     if (!state || !isBirthright15Campaign(state) || working15.current || autoplaySession.current.status !== 'off') return false;
     working15.current = true;
     setBusy15(true);
     try {
+      const command = typeof input === 'function' ? await input() : input;
+      if (command.type === 'CompleteCouncil15' && !state.courtActions15) {
+        const [adventures, cards] = await Promise.allSettled([
+          settings.adventures !== false ? adventureData() : undefined,
+          settings.tacticalBattles !== false ? battleCards() : undefined,
+        ]);
+        command.adventures = adventures.status === 'fulfilled' ? adventures.value ?? false : false;
+        if (cards.status === 'fulfilled' && cards.value) command.battleCards = cards.value;
+        const unavailable = [adventures.status === 'rejected' && 'Adventures', cards.status === 'rejected' && 'Tactical Battles'].filter(Boolean);
+        if (unavailable.length) notice(`Missing or invalid data for ${unavailable.join(' and ')}. Retry in Options.`, true);
+      }
       const result = await work15({ kind: 'command', state, command });
       // Persist explicit checkpoints and receipts before exposing the new state.
       // A failed write leaves the pending encounter available for a retry.
@@ -570,7 +589,7 @@ function Game({
       const commit = (result: Awaited<ReturnType<typeof work15>>) => {
           const next = result.state ?? result.legacyState!;
           accept(next, autosaveDue(state, next, scenario));
-          if (next.outcome !== 'ongoing') {
+          if (next.outcome !== 'ongoing' || (isBirthright15Campaign(next) && next.courtActions15?.state.military?.tactical?.pending)) {
             session.set('off');
             setAutoplay('off');
             setHaltOther15(true);
@@ -762,6 +781,23 @@ function Game({
     } catch (e) {
       setLoadError(`Export failed: ${e instanceof Error ? e.message : 'invalid save'}`);
     }
+  }
+  const court15 = active15 ? state.courtActions15?.state : undefined;
+  function changeMode(mode: 'adventures' | 'tacticalBattles', enabled: boolean) {
+    if (!active15 || !court15) {
+      changeSettings({ ...settings, [mode]: enabled });
+      return;
+    }
+    void issue15(async () => {
+      const authorization = playerAuthorization15(state, scenario, undefined, state.playerRealm);
+      if (mode === 'adventures') {
+        if (enabled && !court15.adventures)
+          return { type: 'Court15', request: { kind: 'adventure-enable', authorization, ...await adventureData() } };
+        return { type: 'Court15', request: { kind: 'adventure-policy', authorization, enabled } };
+      }
+      return { type: 'Court15', request: { kind: 'battle-policy', authorization, enabled, battleVersion: 8,
+        ...(enabled && !court15.military?.tactical?.cards ? { cards: await battleCards() } : {}) } };
+    });
   }
   function changeSettings(next: Settings) {
     // Apply within the user gesture, including resume after an autoplay rejection.
@@ -1145,7 +1181,12 @@ function Game({
               eventOptions={state?.eventOptions ?? eventDefaults}
               difficulty={state?.difficulty ?? difficulty}
               activeCampaign={Boolean(state)}
-              campaignBusy={busy15}
+              campaignBusy={busy15 || autoplay !== 'off'}
+              campaignModes={!state || active15 ? {
+                adventures: court15 ? !!court15.adventures && !court15.adventuresDisabled : settings.adventures !== false,
+                tacticalBattles: court15 ? !!court15.military?.tactical?.enabled : settings.tacticalBattles !== false,
+              } : undefined}
+              onModeChange={changeMode}
               selectionMode={selectionMode}
               unrestrictedDiplomacy={unrestrictedDiplomacy}
               allowIncorporation={state?.allowLandedVassalIncorporation ?? incorporationDefault}
@@ -1227,8 +1268,8 @@ function Game({
                 </> : <>
                 <li><strong>Check pending orders.</strong> Closing an order leaves any reservation in place. Reopen it from the map to confirm or cancel before commitment. Answer other rulers before moving on.</li>
                 <li><strong>March in 1.5.</strong> Left-click your figure to see its stack. Point at a green-bordered neighbor to check the price. Click open ground there to move the whole stack immediately. Escape cancels the selection. Use Armies for longer routes or to split troops.</li>
-                <li><strong>Command a battle.</strong> In 1.5 open Armies and enable tactical battles. When opposing forces meet, eligible battles pause the campaign. You can always choose automatic resolution.</li>
-                <li><strong>Go on Adventure.</strong> In 1.5 choose Adventure and enable discoveries or choose the tutorial. Preparing is free. Entry costs one action. Injuries carry back to court.</li>
+                <li><strong>Command a battle.</strong> Eligible battles let you command or choose automatic resolution. Change Tactical Battles in Options.</li>
+                <li><strong>Go on Adventure.</strong> Choose Adventure to visit a discovered site or play the tutorial. Preparing is free. Entry costs one action. Injuries carry back to court.</li>
                 <li><strong>Finish your action.</strong> Unused opportunities for this round are lost. Check taxes, payroll and maintenance at season’s end.</li>
                 </>}
               </ol>

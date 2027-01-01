@@ -21,6 +21,41 @@ interface Border {
   points: number[];
   closed: boolean;
 }
+type WarState = {
+  treaties: readonly { a: string; b: string; kind: string }[];
+  warDeclarations?: readonly { actor: string; target: string }[];
+};
+
+// Sample the actual painted frontier. Prefer its length-weighted centre,
+// but keep alternatives on the line for busy crossings and divided realms.
+function frontierPoints(lines: Border[]) {
+  const points: Point[] = [];
+  let x = 0,
+    y = 0,
+    length = 0;
+  for (const { points: path, closed } of lines) {
+    for (let i = 0; i < path.length - (closed ? 0 : 2); i += 2) {
+      const j = (i + 2) % path.length;
+      const ax = path[i]!,
+        ay = path[i + 1]!,
+        dx = path[j]! - ax,
+        dy = path[j + 1]! - ay;
+      const span = Math.hypot(dx, dy),
+        count = Math.ceil(span / 8);
+      x += (ax + dx / 2) * span;
+      y += (ay + dy / 2) * span;
+      length += span;
+      for (let k = 0; k < count; k++) {
+        const t = (k + 0.5) / count;
+        points.push([ax + t * dx, ay + t * dy]);
+      }
+    }
+  }
+  x /= length;
+  y /= length;
+  const distance = ([u, v]: Point) => (u - x) ** 2 + (v - y) ** 2;
+  return points.sort((a, b) => distance(a) - distance(b));
+}
 const other = (edge: Edge, vertex: Vertex) => (edge.a === vertex ? edge.b : edge.a);
 
 /** Recovered rings are runs of 4-unit cells. Split at cell boundaries first:
@@ -141,6 +176,27 @@ export class MapBorders {
   }
   rings(id: string) {
     return this.geometry.rings.get(id)!;
+  }
+  warFrontiers(state: WarState) {
+    // As in the diplomacy panel, either declaration direction or an active
+    // war treaty qualifies. Only sovereignty on a shared edge locates a sign.
+    const pair = (a: string, b: string) => (a < b ? a + ':' + b : b + ':' + a);
+    const wars = new Set((state.warDeclarations ?? []).map((w) => pair(w.actor, w.target)));
+    for (const t of state.treaties) if (t.kind === 'war') wars.add(pair(t.a, t.b));
+    const fronts = new Map<string, Border[]>();
+    if (wars.size)
+      for (const line of this.geometry.borders) {
+        if (!line.right) continue;
+        const a = this.owners.get(line.left),
+          b = this.owners.get(line.right);
+        if (!a || !b || a === b) continue;
+        const key = pair(a, b);
+        if (!wars.has(key)) continue;
+        const lines = fronts.get(key) ?? [];
+        lines.push(line);
+        fronts.set(key, lines);
+      }
+    return Array.from(fronts, ([pair, lines]) => ({ pair, anchors: frontierPoints(lines) }));
   }
   update(provinces: ReadonlyMap<string, { owner: string }>, playerRealm: string) {
     if (this.playerRealm !== playerRealm) {

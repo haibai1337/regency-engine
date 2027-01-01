@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { hdCompatibility } from './version.mjs';
+import { hdCompatibility, hdVersions } from './version.mjs';
 
 export const format = 1;
 export { engineVersion as target, hdCompatibility } from './version.mjs';
@@ -194,6 +194,12 @@ export function openHD(file, supplementsFolder = dirname(file)) {
       index.set(name, { name, bytes, hash });
     }
     if (!patchAssets.every(({ name }) => index.has(name))) throw Error('Incomplete HD presentation');
+    // Use the standalone order and IDs even when the base predates some files.
+    const revision = supplements.length ? revisionOf(meta.registry, meta.matrix,
+      [...index.keys()].sort().map((name, i) => {
+        const { bytes, hash } = index.get(name);
+        return { id: i + 1, name, bytes, hash };
+      })) : meta.revision;
     const fetch = db.prepare('SELECT data FROM payload WHERE id=? AND length(data)=?');
     function read(name) {
       try {
@@ -208,6 +214,8 @@ export function openHD(file, supplementsFolder = dirname(file)) {
     }
     return {
       meta,
+      revision,
+      version: hdVersions[revision],
       index,
       supplements,
       read,

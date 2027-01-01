@@ -1,6 +1,6 @@
 /** Independently reconstructed domain relic rules. See docs/systems/MAGIC.md.
  * Only verified imported copies enter the Court projection; reviewed sheets are never edited. */
-import { courtRing15,gearAllowed15, itemCapacity15, itemSlot15, isPhysical15, itemUse15 } from './personal-items15';
+import { courtRing15,gearAllowed15, initialCharges15, itemSlot15, isPhysical15, itemUse15 } from './personal-items15';
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import type {
   CourtRequest15,
@@ -120,7 +120,7 @@ export const STRATEGIC_ITEMS15: Readonly<
   123: {
     name: 'Scepter of Cuiraecen',
     effect:
-      'Army +1 attack requires tactical officer participation. Personal charged lightning is adventure-only; live charges are unknown.',
+      'Army +1 attack requires tactical officer participation. One personal lightning bolt per Adventure.',
   },
   124: {
     name: "Corgandal's Staff of Transport",
@@ -161,12 +161,12 @@ export const STRATEGIC_ITEMS15: Readonly<
   236: {
     name: 'Ioun Heart',
     effect:
-      'Personal attribute/level relic; +1 to native lieutenant capacity while held. Native Realm Spell uses original regent class levels, not this modifier. No invented 3.5 advancement or domain rights.',
+      'Equip for +1 to all Adventure scores and class levels; +1 to native lieutenant capacity while held. Native Realm Spell uses original regent class levels, not this modifier. No invented 3.5 advancement or domain rights.',
   },
   237: {
     name: 'Ioun Fist',
     effect:
-      'Personal level relic; native Realm Spell uses original regent class levels. Reviewed progression remains unchanged.',
+      'Equip for +2 to all Adventure class levels; native Realm Spell uses original regent class levels. Reviewed progression remains unchanged.',
   },
   238: {
     name: 'Tome of the Prince',
@@ -189,7 +189,7 @@ export function initialStrategicItems15(sc: Scenario, includePack=false): Strate
                   sourceIndex,
                   ownerId: c.id,
                   worn: null,
-                  charges: itemCapacity15(item)===1&&item!==123?1:null,
+                  charges: initialCharges15(item),
                   consumed: false,
                 },
               ]

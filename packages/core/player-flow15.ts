@@ -18,6 +18,8 @@ import {
   validateCourtActions15,
 } from './court-actions15';
 import { courtRequest15Codec } from './court-actions-state15';
+import { adventureCourtRequests15 } from './adventure-campaign-state15';
+import { tacticalRequests15 } from './warfare-state15';
 import { maintenanceBoundary15, continueMaintenance15, maintenanceRecommendation15,
 } from './maintenance15';
 import { rulingRegent } from './regents';
@@ -120,7 +122,11 @@ export const playerCommand15Codec = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('AcknowledgeCampaignScene'), stage: z.number().int().min(1).max(3),
   }),
-  z.strictObject({ type: z.literal('CompleteCouncil15') }),
+  z.strictObject({
+    type: z.literal('CompleteCouncil15'),
+    adventures: z.union([z.literal(false), adventureCourtRequests15[0].pick({ catalog: true, proof: true })]).optional(),
+    battleCards: tacticalRequests15[0].shape.cards,
+  }),
   z.strictObject({ type: z.literal('Court15'), request: courtRequest15Codec }),
   z.strictObject({ type: z.literal('AdvanceOther15') }),
   z.strictObject({ type: z.literal('AutoplayStep15') }),
@@ -330,6 +336,13 @@ function executePlayerCommandBody15(
     let next = initializeCourtActions15(n, sc, b, true);
     next = step(next, { kind: 'enable-commerce', authorization: playerAuthorization15(next, sc) });
     next = step(next, { kind: 'enable-politics', authorization: playerAuthorization15(next, sc) });
+    const authorization = playerAuthorization15(next, sc);
+    if (cmd.adventures === false)
+      next = step(next, { kind: 'adventure-policy', authorization, enabled: false });
+    else if (cmd.adventures)
+      next = step(next, { kind: 'adventure-enable', authorization, ...cmd.adventures });
+    if (cmd.battleCards)
+      next = step(next, { kind: 'battle-policy', authorization, enabled: true, battleVersion: 8, cards: cmd.battleCards });
     return beginMaintenance(next);
   }
   if (cmd.type === 'Management15') {

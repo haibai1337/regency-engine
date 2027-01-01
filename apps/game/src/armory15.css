@@ -289,7 +289,7 @@ dialog.folio15 .armory-actions button:first-child:enabled {
   grid-template-rows: minmax(0, 1fr);
   column-gap: 9%;
   padding: calc(38 * var(--unit)) 12% calc(64 * var(--unit));
-  background: var(--codex) center / 100% 100%;
+  background: #f5dfb1 var(--codex) center / 100% 100%;
   color: var(--ink);
   box-shadow: 0 3px 8px #0008;
 }
@@ -329,6 +329,19 @@ dialog.folio15 .armory-actions button:first-child:enabled {
 .armory-page > .folio-scroll > .folio-emblem {
   width: 30%;
   height: 43%;
+}
+.reference-book[data-blood='true'] .armory-item-name small {
+  display: block;
+  padding: 0;
+  font-size: 0.88em;
+  color: inherit;
+}
+.reference-book[data-blood='true'] .armory-page > .folio-scroll > .folio-emblem {
+  height: 22%;
+}
+.reference-book[data-blood='true'] .armory-page p {
+  margin: 0.4em auto;
+  max-width: 24em;
 }
 .armory-page .armory-actions {
   margin-right: 20%;

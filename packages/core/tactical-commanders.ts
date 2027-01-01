@@ -8,6 +8,7 @@ import {
 } from './tactical-magic';
 import { COMBAT_PROFILES } from './tactical-profiles';
 import type { CombatState, CombatUnit } from './tactical-combat';
+import { FEAR_ID, FEAR_USES, fearImmune15, hasBlood15 } from './blood-abilities15';
 
 const unitId = z.string().regex(/^[a-zA-Z0-9:/_-]{1,80}$/);
 export const magicSchema = z
@@ -31,6 +32,7 @@ export interface BattleCommander {
   xp: number;
   deployed: boolean;
   magicReadyAt: number;
+  fearUsed?: number;
   effects: string[];
 }
 export function checkAttachments(
@@ -201,13 +203,28 @@ export function leadershipRatings(a: CombatUnit, d: CombatUnit, kind: 'melee' | 
   };
 }
 
+export function battleFearLeft(c:BattleCommander) {
+  return c.hp>0 && hasBlood15(c.character.bloodline,FEAR_ID) ? FEAR_USES-(c.fearUsed??0) : 0;
+}
+export function battleActions(c:BattleCommander) {
+  return [
+    ...Array.from(new Set(c.prepared), (magic) => ({ magic })),
+    ...c.items.filter((i) => (i.charges ?? 0) > 0)
+      .map((i) => ({ magic: i.nativeId, itemId: i.instanceId })),
+    ...(battleFearLeft(c)>0 ? [{magic:FEAR_ID}] : []),
+  ];
+}
 export function magicError(s: CombatState, u: CombatUnit, target: CombatUnit, order: MagicOrder) {
   const c = u.commander;
   if (s.encounter.version < 6 || !c || c.hp <= 0) return 'Select a living officer.';
   if (c.magicReadyAt > s.tick) return 'Battle magic is not ready.';
   const profile = tacticalMagicProfile(order.magic);
   if (!profile) return 'No battlefield effect for this resource.';
-  if (order.itemId !== undefined) {
+  if (profile.type === 'blood') {
+    if (order.itemId!==undefined || !battleFearLeft(c)) return 'No use of Fear available.';
+    if (fearImmune15(target.commander?.character.bloodline)) return 'Courage prevents Fear.';
+    if ((target.disabledUntil??0)>s.tick) return 'The target is already unable to attack.';
+  } else if (order.itemId !== undefined) {
     const item = c.items.find((i) => i.instanceId === order.itemId && i.nativeId === order.magic);
     if (profile.type !== 'item' || !item || item.charges === null || item.charges <= 0)
       return 'No available charge on that item.';
@@ -223,12 +240,7 @@ export function chooseMagic(
   const c = u.commander;
   if (!c) return;
   // Respect prepared priority. Never knowingly hit a friendly engagement.
-  const attacks = [
-    ...Array.from(new Set(c.prepared), (magic) => ({ magic })),
-    ...c.items
-      .filter((i) => (i.charges ?? 0) > 0)
-      .map((i) => ({ magic: i.nativeId, itemId: i.instanceId })),
-  ];
+  const attacks = battleActions(c);
   for (const entry of attacks)
     for (const d of enemies) {
       if (d.engaged) continue;

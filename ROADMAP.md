@@ -1,8 +1,8 @@
 # Roadmap
 
-## 0.9-b3.1 — Beta 3 Patch 1
+## 0.9-b3.2 — Beta 3 Patch 2
 
-[Patch 1](RELEASE_NOTES.md) extends the campaign to Kiergard, updates the character screens and introduces optional desktop updates. The next review covers stability, compatibility, performance and distribution.
+[Patch 2](RELEASE_NOTES.md) adds blood abilities, expands Adventure magic and revises officer survival and AI succession. It includes the Patch 1 campaign expansion to Kiergard. The signed Preview update takes Patch 1 to engine 0.9-b3.2 while keeping HD 0.9-b3.1.
 
 ## 1.0-rc1 — Release Candidate
 

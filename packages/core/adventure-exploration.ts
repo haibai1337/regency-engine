@@ -1,7 +1,7 @@
 import { answerVey, harbourBarrier, harbourStep, observeHarbour, type SeawardState } from './seaward';
 import { levels, playableSites as expeditions, type Expedition } from './adventure-expeditions';
 import {partyCommands} from './adventure-party-command';
-import { copyParty, issueParty, advanceParty, capture, continueParty, animate, activeHero, type AdventureParty } from './adventure-party';
+import { scale15, hasEffect15, hovering15, jumpFactor15, slowFall15, timeStopped15, copyParty, issueParty, advanceParty, capture, continueParty, animate, activeHero, type AdventureParty } from './adventure-party';
 import { z } from 'zod';
 import { overlayFingerprint, sameJSONForm } from './overlay-fingerprint';
 import { freezeData, frozenLookup } from './immutable-data';
@@ -77,6 +77,7 @@ export type AdventureWorld = ReturnType<typeof createAdventureWorld> & {
 export interface AdventureMotion {
   ceilings: Record<number, number>;
   height: number;
+  scale?: number;
   feet: number;
   airborne: boolean;
   ticks: number;
@@ -240,10 +241,13 @@ const ceiling = (w: AdventureWorld, s: AdventureState<unknown>, id: number, m?: 
   m?.ceilings[id] ?? s.tower?.ceilings?.[id] ?? s.tower?.doors[id]?.height ?? (id === w.door.sector || id === w.walkover?.linkedSector ? s.door.height : w.wad.sectors[id]!.ceiling);
 const groundLevel = (w: AdventureWorld, s: AdventureState<unknown>) =>
   s.tower?.floors[s.position.sector] ?? w.wad.sectors[s.position.sector]!.floor;
+export const waterSector15=(sec:AdventureWorld['wad']['sectors'][number])=>
+  [60,61].includes(sec.special)||/WATER|WATR|FWAT/i.test(sec.floorTexture);
 export const bodyHeight = (crouching: boolean) => crouching ? 32 : OBSERVER.height;
 export const jumpSpeed = 220, runningJumpSpeed = 280;
-export function stepGravity(body: { velocity: number }, feet: number, ground: number, top: number) {
-  body.velocity -= 20;
+export function stepGravity(body: { velocity: number }, feet: number, ground: number, top: number, feather=false) {
+  body.velocity -= feather && body.velocity<=0 ? 20/6 : 20;
+  if(feather)body.velocity=Math.max(body.velocity,-60);
   const next = Math.max(ground, Math.min(top, feet + body.velocity / 20));
   if (next === ground) body.velocity = 0;
   return next;
@@ -295,7 +299,7 @@ function lineBlocked(
     Math.min(ceiling(w, s, front), ceiling(w, s, back)) - Math.max(fa, fb) < bodyHeight(true);
   return (
     Math.min(ceiling(w, s, front, m), ceiling(w, s, back, m)) - Math.max(fa, fb, m?.feet ?? -Infinity) <
-      (m?.height ?? bodyHeight(!!s.tower?.crouching)) ||
+      (m?.height ?? bodyHeight(!!s.tower?.crouching)*scale15(s.team)) ||
     Math.max(fa, fb) > s.position.floor + step ||
     (!m && Math.min(fa, fb) < s.position.floor - step &&
       // A landing may still overlap the lip within the collision radius.
@@ -387,12 +391,14 @@ export function issueAdventure<D>(s: AdventureState<D>, w: AdventureWorld, input
   if (s.inputs.length >= (s.tower ? 8192 : inputBudget)) return reject('Exploration command budget reached.');
   const c = parsed.data,
     n = copy(s);
+  if(timeStopped15(s.team)&&['take','heal','fly','attack','seaward-response'].includes(c.kind))
+    return reject('Time Stop · move or open a door.');
   if(c.kind==='seaward-response'){
     const failure=answerVey(n,c.answer);
     if(failure)return reject(failure);
   }else if(n.seaward?.question && !['finish','retreat','input','look','crouch'].includes(c.kind))
     return reject('Finish the conversation on the gallery.');
-  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
+  if(c.kind==='blood'||c.kind==='travel'||c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
     const error=issueParty(n,w,c);
     if(error)return reject(error);
   }
@@ -428,11 +434,11 @@ export function issueAdventure<D>(s: AdventureState<D>, w: AdventureWorld, input
     // A running take-off can clear the raised landings from a sill.
     n.tower.velocity = w.expedition && expeditions[w.expedition].version >= 12 &&
       s.held.run && s.held.forward > 0 ? runningJumpSpeed : jumpSpeed;
-    if(n.team&&activeHero(n).effects.some(e=>e.name==='jumping'||e.name==='striding'))n.tower.velocity*=2;
+    if(n.team&&hasEffect15(activeHero(n),'striding'))n.tower.velocity*=2;
   }
   if (n.tower && c.kind === 'crouch') {
     n.tower.crouchHeld = c.held;
-    n.tower.crouching = c.held || ceiling(w, n, n.position.sector) - n.position.floor < OBSERVER.height;
+    n.tower.crouching = c.held || ceiling(w, n, n.position.sector) - n.position.floor < OBSERVER.height*scale15(n.team);
   }
   if (n.tower && c.kind === 'defend') {
     n.tower.defending = true;
@@ -487,17 +493,17 @@ export function tryMove(s: AdventureState<unknown>, w: AdventureWorld, to: Point
   const ground = w.wad.sectors[sector]!;
   const floor = s.tower?.floors[sector] ?? ground.floor;
   const step=climbStep(w,sector,s.position.sector);
-  if (s.tower?.foes.some(g => g.hp && !g.hanging && Math.hypot(to.x-g.x,to.y-g.y)<22)) return false;
+  if (s.tower?.foes.some(g => g.hp && !g.hanging && Math.hypot(to.x-g.x,to.y-g.y)<(10+12*scale15(s.team)))) return false;
   if (
     (!m && !s.tower && ground.special) ||
     (m ? floor > s.position.floor + step : Math.abs(floor - s.position.floor) > step) ||
-    ceiling(w, s, sector, m) - Math.max(floor, m?.feet ?? floor) < (m?.height ?? bodyHeight(!!s.tower?.crouching))
+    ceiling(w, s, sector, m) - Math.max(floor, m?.feet ?? floor) < (m?.height ?? bodyHeight(!!s.tower?.crouching)*scale15(s.team))
   )
     return false;
   for (const line of contactLines(w,to))
     if (
       pointSegmentDistance(to, w.wad.vertices[line.start]!, w.wad.vertices[line.end]!) <
-        OBSERVER.radius && lineBlocked(w, s, line, m)
+        OBSERVER.radius*(m?.scale??scale15(s.team)) && lineBlocked(w, s, line, m)
     ) {
       // Landing beside a step can leave part of the radius over its lip.
       // Permit separation on the same side, never another crossing.
@@ -543,6 +549,7 @@ export function tryMove(s: AdventureState<unknown>, w: AdventureWorld, to: Point
         s.feedback='You emerge on another landing.';
         return true;
       }
+      if(timeStopped15(s.team)) continue;
       if ([38,41].includes(line.special) && triggerPit(w,s.tower,line.special,line.tag)) continue;
       if ([7,56,57].includes(line.special) && s.tower.platforms) {
         for(const sec of w.wad.sectors) if(sec.tag===line.tag && !(line.special===56 && s.tower.floors[sec.id]!==undefined))
@@ -581,6 +588,7 @@ export function tryMove(s: AdventureState<unknown>, w: AdventureWorld, to: Point
         s.feedback = westStair ? 'You return to the tower.' : id === 212 ? 'You enter the caves beneath Malentor’s Tower.' : 'The passage transports you across the tower.';
         return true;
       }
+      if(timeStopped15(s.team))continue;
       if (id === 1006) raiseTowerDoor(w, tower, 246);
       if (id === 1098) for (const door of [221, 225]) raiseTowerDoor(w, tower, door);
       if (id === 1094) tower.floors[226] ??= 0;
@@ -650,13 +658,24 @@ export function stepAdventure<D>(prior: AdventureState<D>, w: AdventureWorld, m?
     Math.min(Math.abs(s.door.goal - s.door.height), w.door.rate);
   if (s.tower) {
     const ground = groundLevel(w, s), top = ceiling(w, s, s.position.sector);
-    if (!s.tower.crouchHeld && top - s.position.floor >= OBSERVER.height) s.tower.crouching = false;
-    const height = bodyHeight(s.tower.crouching);
+    const hero=s.team&&activeHero(s), size=scale15(s.team);
+    if (!s.tower.crouchHeld && top - s.position.floor >= OBSERVER.height*size) s.tower.crouching = false;
+    const height = bodyHeight(s.tower.crouching)*size;
+    const here=w.wad.sectors[s.position.sector]!;
+    const water=hero&&hasEffect15(hero,'water walking')&&waterSector15(here);
+    const hover=hero&&hovering15(hero);
     if(s.tower.flightTicks){
-      s.position.floor=Math.max(ground,Math.min(top-height,s.position.floor+4*(s.tower.vertical??0)));
+      const landing=hero&&hasEffect15(hero,'fly') && s.tower.flightTicks<=200;
+      const vertical=s.tower.vertical??0;
+      s.position.floor=Math.max(ground,Math.min(top-height,s.position.floor+
+        (landing?Math.min(-1,4*vertical,-(s.position.floor-ground)/s.tower.flightTicks):4*vertical)));
       if(!--s.tower.flightTicks)s.tower.vertical=0;
-    } else s.position.floor = stepGravity(s.tower, s.position.floor, ground, top - height);
-    if (s.position.floor > ground || s.tower.flightTicks)
+    } else if((hover||water)&&s.tower.velocity<=0){
+      const surface=water?Math.max(ground,s.position.floor):ground+6;
+      s.position.floor=Math.max(ground,Math.min(top-height,surface));
+      s.tower.velocity=0;
+    } else s.position.floor = stepGravity(s.tower, s.position.floor, ground, top - height,hero&&slowFall15(hero));
+    if (s.position.floor > ground || s.tower.flightTicks || hover || hero&&hasEffect15(hero,'water walking'))
       m = { ceilings: {}, feet: s.position.floor, height, airborne: true, ticks: 72000, inputs: 8192 };
   }
   s.position.yaw = (s.position.yaw + s.held.turn * 45 + 3600) % 3600;
@@ -664,10 +683,13 @@ export function stepAdventure<D>(prior: AdventureState<D>, w: AdventureWorld, m?
   const yaw = (s.position.yaw * Math.PI) / 1800,
     norm = Math.max(1, Math.hypot(s.held.forward, s.held.strafe));
   const boost=s.team?.members[s.team.active]?.effects;
-  const rate = (OBSERVER.speed * (boost?.some(e=>e.name==='speed')?2:boost?.some(e=>['haste','striding'].includes(e.name))?1.5:1) * (m?.speedMultiplier ?? 1) * (s.held.run ? 2 : 1) * EXPLORATION_TICK_MS) / 1000 / norm;
+  const actor=s.team&&activeHero(s);
+  const jump=actor&&s.tower?.velocity&&!hasEffect15(actor,'striding')?jumpFactor15(actor):1;
+  const pace=actor&&hovering15(actor)?1:jump*(boost?.some(e=>e.name==='speed')?2:boost?.some(e=>['haste','striding'].includes(e.name))?1.5:1)*(s.held.run?2:1);
+  const rate=OBSERVER.speed*pace*(m?.speedMultiplier??1)*EXPLORATION_TICK_MS/1000/norm;
   const dx = (Math.cos(yaw) * s.held.forward + Math.sin(yaw) * s.held.strafe) * rate,
     dy = (Math.sin(yaw) * s.held.forward - Math.cos(yaw) * s.held.strafe) * rate;
-  const pieces = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (OBSERVER.radius / 2)));
+  const pieces = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (OBSERVER.radius*(m?.scale??scale15(s.team)) / 2)));
   for (let i = 0; i < pieces && s.phase === 'exploring'; i++)
     if (dx || dy) {
       const x = Math.round((s.position.x + dx / pieces) * 1e6) / 1e6,

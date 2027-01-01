@@ -181,6 +181,7 @@ export const SPIDER_SIERRA_SPELLS35 = [
 export const characterSheet35Schema = z.strictObject({
   editorValues: characterEditValuesSchema.optional(),
   editorOriginalMartialLevel: z.number().nonnegative().nullable().optional(),
+  editorIronWillDelta: z.number().int().optional(),
   id: z.string(),
   name: z.string(),
   completion: z.enum(['complete', 'provisional', 'unresolved']),
@@ -273,6 +274,8 @@ export function character35(overlay: CharacterOverlay35, id: string, state?: Cha
   if (hit && Object.is(hit.score, liveScore)) return hit.sheet;
   const result = structuredClone(sheet);
   result.editorValues = v;
+  result.editorIronWillDelta = 2 * (Number(v.bloodline.abilities.includes('blood-iron-will')) -
+    Number(sheet.bloodline.abilities.includes('blood-iron-will')));
   result.editorOriginalMartialLevel=sheet.exceptionalProfile?.progression.effectiveMartialLevel??null;
   result.name=v.name; result.bloodline=structuredClone(v.bloodline);
   if(liveScore!==undefined)result.bloodline.score=Number(liveScore);
@@ -529,7 +532,9 @@ function computeCasting35(sheet: CharacterSheet35) {
   };
 }
 export function derivedSheet35(sheet: CharacterSheet35) {
-  const d=baseDerivedSheet35(sheet), v=sheet.editorValues;
+  const base=baseDerivedSheet35(sheet), v=sheet.editorValues;
+  const d=base && sheet.editorIronWillDelta
+    ? {...base,hp:Math.max(1,base.hp+sheet.editorIronWillDelta)} : base;
   if (!d || !v) return d;
   const equipped=v.inventory.filter((i) => i.slot);
   const bonus=(key:'armorBonus'|'attackBonus'|'saveBonus'|'damageBonus'|'casterBonus') => equipped.reduce((n,i) => n+i[key],0);

@@ -11,12 +11,14 @@ export const vos = 'mieres-vos';
 export const nesirie = 'mieres-nesirie';
 
 // Ruins of Empire pp.16,18. The two secular class/lineage profiles and names
-// are source material. Cleric builds and all allocation ledgers are HD design.
+// are source material. Cleric builds, allocations and individual powers are HD design.
 export const interests = [
   {
     id: governor,
     name: 'Mieres',
     ruler: 'Arron Vaumel',
+    bloodAbilities: ['blood-bloodmark', 'blood-detect-illusion'],
+    bloodReason: 'Vaumel bargains for his shipping guild and distrusts even his own household.',
     color: '#277275',
     level: 5,
     score: 17,
@@ -29,6 +31,8 @@ export const interests = [
     id: wizard,
     name: 'Mhistecai',
     ruler: 'Mhistecai',
+    bloodAbilities: ['blood-enhanced-sense', 'blood-travel'],
+    bloodReason: 'Foresight aids the governor’s rival. Travel suits her journeys to remote sources.',
     color: '#8464b2',
     level: 6,
     score: 45,
@@ -41,6 +45,8 @@ export const interests = [
     id: eloele,
     name: 'Eloéle of Mieres',
     ruler: 'Sarae Somellin',
+    bloodAbilities: ['blood-enhanced-sense'],
+    bloodReason: 'Brenna’s sight in darkness suits the hidden shrines of Eloéle.',
     color: '#933662',
     level: 5,
     score: 21,
@@ -53,6 +59,8 @@ export const interests = [
     id: vos,
     name: 'Vos of Mieres',
     ruler: 'Pyotr Selenie',
+    bloodAbilities: ['blood-fear'],
+    bloodReason: 'The war priest of Belinik inspires terror among the corsairs of Mieres.',
     color: '#ac4829',
     level: 3,
     score: 12,
@@ -65,6 +73,8 @@ export const interests = [
     id: nesirie,
     name: 'Eastern Temple of Nesirie',
     ruler: 'Maire Cwillmie',
+    bloodAbilities: ['blood-protection-from-evil'],
+    bloodReason: 'Nesirie’s priestess wards companions as her temple protects seafarers.',
     color: '#3484bf',
     level: 5,
     score: 22,
@@ -202,7 +212,7 @@ function allocate(person: (typeof interests)[number]) {
       derivation: person.derivation,
       strength: person.score,
       grade: mage ? 2 : 1,
-      abilities: [],
+      abilities: [...person.bloodAbilities],
     },
     attributes: { command: 0, diplomacy: 0 },
   };
@@ -217,14 +227,14 @@ function allocate(person: (typeof interests)[number]) {
       derivation: person.derivation,
       score: person.score,
       grade: mage ? 'major' : 'minor',
-      abilities: [],
+      abilities: [...regent.bloodline.abilities],
     },
     knownRealmSpells,
     reconstruction,
     issues: [],
     provenance: [
       {
-        paths: ['name', ...(mage || rogue ? ['bloodline'] : [])],
+        paths: ['name', ...(mage || rogue ? ['bloodline.derivation', 'bloodline.score', 'bloodline.grade'] : [])],
         category: 'source_verified',
         confidence: 'high',
         sources: ['TSR 3100 Ruins of Empire pp.16,18'],
@@ -236,13 +246,20 @@ function allocate(person: (typeof interests)[number]) {
           'reconstruction',
           'inventory',
           'knownRealmSpells',
-          ...(deity ? ['bloodline'] : []),
+          ...(deity ? ['bloodline.derivation', 'bloodline.score', 'bloodline.grade'] : []),
         ],
         category: 'reconstructed',
         confidence: 'medium',
         sources: ['mieres-hd-v1'],
         rationale:
           'HD allocations and starting spells using campaign catalogue IDs. No recovered Sierra character.',
+      },
+      {
+        paths: ['bloodline.abilities'],
+        category: 'reconstructed',
+        confidence: 'low',
+        sources: ['TSR 3100 Ruins of Empire pp.16,18', 'RULES.TXT §234', 'CHARACTERS.md#hd-blood-abilities'],
+        rationale: person.bloodReason,
       },
     ],
   };

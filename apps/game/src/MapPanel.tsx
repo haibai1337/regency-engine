@@ -245,6 +245,7 @@ export function MapPanel({
     showUnits,
     showHoldings,
     animateMarches,
+    observeOnly, // Reserve or release the Autoplay panel before the next order.
     revealed,
     ready,
     presentation,
@@ -331,6 +332,7 @@ export function MapPanel({
               Occupied by {scenario.realms.find((r) => r.id === hoverState.occupiedBy)?.name}
             </span>
           )}
+          {hoverState?.loyalty === 0 && <span>Rebellion</span>}
           {hoverState?.contested && <span>Contested control</span>}
         </div>
       )}

@@ -9,6 +9,10 @@ import { rulingRegent } from './regents';
 import { randomInt } from './random';
 import { characterDeceased15 } from './character-lifecycle15';
 import { character35, casting35, type CharacterOverlays35 } from './character-sheets';
+import { characterEdit } from './character-editor-state';
+import { recruitCandidateProblem15 } from './lieutenants15';
+import { provinceController } from './domains';
+import { relationsFor } from './selectors';
 
 function projection(s: State): Intelligence15 {
   return (s.courtActions15!.state.intelligence ??= { version: 1, missions: [], deaths: [] });
@@ -132,6 +136,38 @@ export function survivingLieutenant15(
   ).sort((a, b) => compareIds(a.regentId!, b.regentId!))[0];
 }
 
+/** HD Land's Choice. The land calls a free blooded character only after the
+ * last serving officer is gone. Never deploy a replacement into a battle. */
+function landsChoice15(s: State, sc: Scenario, b: CharacterOverlays35, realm: State['realms'][number]) {
+  const def = sc.realms.find(r => r.id === realm.id);
+  if (!b.characters || !def || realm.controller !== 'ai' || realm.id === s.playerRealm ||
+      realm.eliminated || realm.behavior || realm.lieutenantOf || realm.incorporatedInto ||
+      def.domainType === 'special' || def.domainType === 'inactive') return;
+  const capital = s.courtActions15!.state.courts.find(c => c.realmId === realm.id)?.seat ?? def.capital;
+  const seat = s.provinces.filter(p =>
+    p.owner === realm.id && provinceController(p) === realm.id && !p.contested && !p.militaryContested &&
+    !s.armies.some(a => a.provinceId === p.id && a.realmId !== realm.id && a.units.length)
+  ).sort((a, b) => Number(b.id === capital) - Number(a.id === capital) ||
+    b.level - a.level || compareIds(a.id, b.id))[0];
+  if (!seat) return;
+  const pool = b.characters;
+  const candidate = (sc.regents ?? []).filter(c =>
+    !recruitCandidateProblem15(s, sc, b, realm.id, c.id) && characterEdit(s, c.id)?.currentHP !== 0
+  ).map(c => ({
+    c,
+    local: def.original?.index !== undefined && Number(c.original?.realmIndex) === Number(def.original.index),
+    strength: character35(pool, c.id, s).bloodline.score,
+  })).filter(x => x.strength > 0).sort((a, b) =>
+    Number(b.local) - Number(a.local) || b.strength - a.strength || compareIds(a.c.id, b.c.id)
+  )[0]?.c;
+  if (!candidate) return;
+  return {
+    id: `character-${s.nextId++}`, sourceId: candidate.id, regentId: candidate.id,
+    realmId: realm.id, provinceId: seat.id, typeCode: Number(candidate.original!.avatarId),
+    role: 'regent' as const,
+  };
+}
+
 export function recordCharacterDeath15(
   s: State,
   sc: Scenario,
@@ -140,6 +176,7 @@ export function recordCharacterDeath15(
   id: string,
   successionVersion?: 2,
   b?: CharacterOverlays35,
+  cause?: Intelligence15['deaths'][number]['cause'],
 ) {
   const deployment = s.characters?.find((c) => c.id === deploymentId && c.regentId === characterId);
   if (!deployment || characterDeceased15(s, characterId))
@@ -147,9 +184,18 @@ export function recordCharacterDeath15(
   const realm = s.realms.find((r) => r.id === deployment.realmId)!;
   const ruler =
     (realm.regentId ?? sc.realms.find((r) => r.id === realm.id)!.regent.id) === characterId;
-  const successor = ruler
+  const lieutenant = ruler
     ? survivingLieutenant15(s, sc, realm.id, characterId, successionVersion, b)
     : undefined;
+  const chosen = ruler && !lieutenant && successionVersion === 2 && b
+    ? landsChoice15(s, sc, b, realm) : undefined;
+  const successor = lieutenant ?? chosen;
+  const cp = s.courtActions15!.state;
+  if (chosen) {
+    s.characters!.push(chosen);
+    if (cp.campaigns) cp.campaigns = cp.campaigns.filter(m => m.realmId !== realm.id);
+    if (cp.originalAI) cp.originalAI.realms = cp.originalAI.realms.filter(m => m.realmId !== realm.id);
+  }
   projection(s).deaths.push({
     id,
     characterId,
@@ -159,12 +205,17 @@ export function recordCharacterDeath15(
     season: s.turn,
     round: s.domainTurn!.round,
     ruler,
+    ...(cause && { cause }),
     ...(successionVersion ? { successionVersion } : {}),
     ...(successor ? { successorId: successor.regentId! } : {}),
+    ...(chosen ? { landChoice: {
+      deploymentId: chosen.id, provinceId: chosen.provinceId,
+      allies: [...relationsFor(s.treaties, realm.id)].filter(([, t]) => t.kind === 'alliance')
+        .map(([ally]) => ally).sort(compareIds),
+    } } : {}),
   });
   s.characters = s.characters!.filter((c) => c.regentId !== characterId);
   syncStackCharacters(s);
-  const cp = s.courtActions15!.state;
   cp.appointments = cp.appointments.filter((a) => a.characterId !== characterId);
   if (cp.commerce)
     cp.commerce.handlers = cp.commerce.handlers.filter((h) => h.characterId !== characterId);

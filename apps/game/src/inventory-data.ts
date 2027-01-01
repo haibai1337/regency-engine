@@ -2,6 +2,7 @@ import { isPhysical15,personalItems15, characterItems15, strategicItemCharacter1
 import type { CharacterOverlays35, Scenario, StoredCampaign } from '../../../packages/core';
 import { characterStatusModel, type CharacterStatusTarget } from './character-status-data';
 import { characterMagicDetails } from './spellbook-data';
+import { bloodDescription15, bloodIds15 } from '../../../packages/core/blood-abilities15';
 
 export const INVENTORY_CATEGORIES = [
   { id: 'IC_MUNDANE', label: 'Items' },
@@ -44,6 +45,9 @@ export function inventoryModel(
   const native = scenario.regents?.find((r) => r.id === status.id);
   if (!native) return null;
   const sheet = overlays?.characters ? character35(overlays.characters,status.id,state) : undefined;
+  const blood = sheet && isBirthright15Campaign(state)
+    ? bloodIds15(sheet.bloodline).map(id=>({id,...bloodDescription15(sheet.bloodline,id,
+        status.masked ? undefined : sheet.editorValues?.heightened)})) : undefined;
   const ids = sheet
     ? [...sheet.inventory.itemIds]
     : native.inventory
@@ -63,6 +67,7 @@ export function inventoryModel(
       .map((c) => ({id:c.id,name:c.name})) : [];
   return {
     status,
+    blood,
     consumedItems: isBirthright15Campaign(state) ? state.courtActions15?.state.strategicItems?.instances.filter((i) => i.ownerId === status.id && i.consumed) ?? [] : [],
     learnedSpells: isBirthright15Campaign(state) ? state.courtActions15?.state.strategicItems?.learnedSpells.filter((x) => x.characterId === status.id) ?? [] : [],
     runtime, recipients, deceased: status.deceased,
@@ -97,8 +102,9 @@ export function inventoryRows(
       charges: number | null;
     }
   >();
-  if (!model.verified && !model.runtime.length) return [];
-  for (const id of model.itemIds) {
+  const powers = category==='IC_BLOODAB' ? model.blood : undefined;
+  if (!model.verified && !model.runtime.length && !powers) return [];
+  for (const id of powers?.map(p=>p.id) ?? model.itemIds) {
     const item = records.get(id);
     if (!item || item.categorySymbol !== category) continue;
     const row = rows.get(id);

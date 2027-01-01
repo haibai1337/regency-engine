@@ -10,6 +10,8 @@ import type {
   BattlefieldSceneId,
 } from '../import-tools/battlefield';
 import type { BattlefieldArt, SceneImage } from './battlefield-art';
+import { battleProbe } from './battlefield-profile';
+import type { BattleImageCache } from './battlefield-cache';
 
 const hq: HdSelection = JSON.parse(hqSource);
 const expansion: typeof import('../import-tools/battlefield-environments-hd.json') =
@@ -155,7 +157,7 @@ export function validateEnvironmentSource(original: BattlefieldPack) {
   return selected;
 }
 
-export async function loadVariedEnvironment(signal: AbortSignal, art: BattlefieldArt) {
+export async function loadVariedEnvironment(signal: AbortSignal, art: BattlefieldArt, cache?: BattleImageCache) {
   const selected = validateEnvironmentSource(art.pack);
   if (!(await verifyEnvironmentRelease(art.pack.sceneId)))
     throw Error('The approved battlefield artwork has changed.');
@@ -163,24 +165,30 @@ export async function loadVariedEnvironment(signal: AbortSignal, art: Battlefiel
   const start = performance.now();
   let sourceBytes = 0,
     decodedBytes = 0;
-  // One bitmap at a time bounds transient decode memory on the laptop.
-  for (const im of selected.images) {
-    const r = await fetch('/original/enhanced/' + im.file, { signal });
-    if (!r.ok) throw Error(`Missing HD environment image: ${im.id}`);
-    const bytes = await r.arrayBuffer();
-    const hash = await digest(bytes);
-    if (bytes.byteLength !== im.bytes || hash !== im.sha256)
-      throw Error(`HD environment image hash mismatch: ${im.id}`);
+  const load = async (im: HdImage) => {
+    signal.throwIfAborted();
+    let bytes = cache?.read(im.sha256, im.bytes);
+    if (!bytes) {
+      const r = await fetch('/original/enhanced/' + im.file, { signal });
+      if (!r.ok) throw Error(`Missing HD environment image: ${im.id}`);
+      bytes = new Uint8Array(await r.arrayBuffer());
+      if (bytes.byteLength !== im.bytes || await digest(bytes.buffer) !== im.sha256)
+        throw Error(`HD environment image hash mismatch: ${im.id}`);
+    }
+    signal.throwIfAborted();
+    const pngStart = performance.now();
     const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     try {
+      signal.throwIfAborted();
       if (bitmap.width !== im.width || bitmap.height !== im.height)
         throw Error('HD environment dimensions mismatch.');
       const c = document.createElement('canvas');
       c.width = im.width;
       c.height = im.height;
-      const ctx = c.getContext('2d')!;
+      const ctx = c.getContext('2d', { willReadFrequently: true })!;
       ctx.drawImage(bitmap, 0, 0);
-      const rgba = new Uint8Array(ctx.getImageData(0, 0, im.width, im.height).data);
+      const rgba = new Uint8Array(ctx.getImageData(0, 0, im.width, im.height).data.buffer);
+      c.width = c.height = 0;
       const original = art.images.get(im.id);
       if (
         original &&
@@ -190,6 +198,7 @@ export async function loadVariedEnvironment(signal: AbortSignal, art: Battlefiel
       )
         throw Error(`HD environment registration mismatch: ${im.id}`);
       sourceBytes += bytes.byteLength;
+      cache?.remember(im.sha256, bytes);
       decodedBytes += rgba.byteLength;
       images.set(im.id, {
         width: im.width,
@@ -201,8 +210,19 @@ export async function loadVariedEnvironment(signal: AbortSignal, art: Battlefiel
       });
     } finally {
       bitmap.close();
+      battleProbe()?.span('hqPng', pngStart);
     }
-    if (signal.aborted) throw new DOMException('Review closed', 'AbortError');
+  };
+  // Two independent lanes hide small-file latency without decoding a whole biome at once.
+  let next = 0;
+  const lane = async () => {
+    while (next < selected.images.length) await load(selected.images[next++]!);
+  };
+  try {
+    await Promise.all(cache ? [lane(), lane()] : [lane()]);
+  } catch (error) {
+    next = selected.images.length;
+    throw error;
   }
   return { images, sourceBytes, decodedBytes, loadMs: performance.now() - start };
 }

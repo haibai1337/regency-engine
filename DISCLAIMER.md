@@ -1,6 +1,6 @@
 # Project Mission & Disclaimer
 
-Regency Engine 0.9-b3.1 — Beta 3 Patch 1 requires a player-supplied BIRTHV10 image. The source archive, Windows runtime and HD presentation have separate licensing terms. See the accompanying third-party notices.
+Regency Engine 0.9-b3.2 — Beta 3 Patch 2 requires a player-supplied BIRTHV10 image. The source archive, Windows runtime and HD presentation have separate licensing terms. See the accompanying third-party notices.
 
 Birthright HD is a personal passion project and a tribute to the wonderful world of Birthright.
 

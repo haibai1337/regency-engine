@@ -12,7 +12,7 @@ import {actionOpportunitySummary15} from '../../../packages/core/court-actions15
 import { createExpeditionWorld, createPalaceWorld, createMalentorWorld } from '../../../packages/core/adventure-entrance';
 import { createDungeonWorld } from '../../../packages/core/adventure-dungeon';
 import type { AdmissionHPPolicy } from '../../../packages/core/adventure-participant-state';
-import { entranceVisitProblem15, rulerEntranceEligibility15, playerAuthorization15, type Birthright15Campaign as State, type Scenario, type CharacterOverlays35, type PlayerCommand15, type AdventureRunCommand15 } from '../../../packages/core';
+import { entranceVisitProblem15, rulerEntranceEligibility15, type Birthright15Campaign as State, type Scenario, type CharacterOverlays35, type PlayerCommand15, type AdventureRunCommand15 } from '../../../packages/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type AdventureAdmissionCatalog } from '../../../packages/core/adventure-admission';
 import { loadAdventureMetadata } from './original-assets';
@@ -120,14 +120,7 @@ export function AdventureSites15({ state, scenario, overlays, busy, issue, onOpe
       </section>}
       {!quick && <section aria-label="Campaign discoveries">
         <h3>Campaign discoveries</h3>
-        {!discoveries ? <>
-          <p>Enable discoveries to hear the first report now. Further reports may arrive when the season changes.</p>
-      <button disabled={busy || loading || !!state.adventureHealth15?.pending || !!state.adventureRun15?.pending} onClick={() => void run(async () => {
-        const data = await loadAdventureMetadata();
-        if (!alive.current) return;
-        await issue({ type: 'Court15', request: { kind: 'adventure-enable', authorization: playerAuthorization15(state, scenario), catalog: JSON.parse(JSON.stringify(data.catalog)), proof: JSON.parse(JSON.stringify(data.proof)) } });
-      })}>Enable original Adventure discoveries</button>
-        </> : <>
+        {discoveries && <>
           <p>Discovered in this campaign: {discovered.map(x=>x.name).join(', ') || 'none'}.</p>
           {!playable.length && <p>No open expedition routes yet. Check again next season or play the tutorial.</p>}
         </>}
@@ -200,6 +193,7 @@ export function AdventureSites15({ state, scenario, overlays, busy, issue, onOpe
       <details className="rpg-rewards" key={r.session.id} onToggle={e=>{if(e.currentTarget.open)e.currentTarget.scrollIntoView({block:'nearest'})}}><summary>Expedition {r.session.id} · rewards and injuries</summary>
       {r.settlement.shares.map((a,i)=><p key={a.id}><b>{partyMembers(r.session.participant)[i]?.name}</b>
       {' · '+(a.lethal?'Fallen · ':'')+((r.result as {party?:{hp:number}[]}).party?.[i]?.hp??(r.result as {hp?:number}).hp??'—')+' HP · '+a.questXP+' quest XP · '+a.killXP+' combat XP · '+a.goldXP+' treasure XP · '+a.gp+' gp ('+a.banked+' gp to treasury)'}
+      {r.settlement.study?.filter(row=>row.id===a.id).flatMap(row=>row.spells).map(sp=>' · Learned '+sp.id).join('')}
       {[...r.settlement.awards,...(r.reward?[r.reward]:[])].filter(x=>x.ownerId===a.id).map(x=>' · '+personalItems15[x.originalItemId]?.name).join('')}</p>)}</details>]:[])}
 
     </div>

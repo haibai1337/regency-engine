@@ -339,16 +339,6 @@
   outline: 3px solid #693d74;
   outline-offset: 3px;
 }
-.options-save-note {
-  display: flex;
-  gap: 9px;
-  margin-top: 12px;
-  color: #61472b;
-  font-size: 16px;
-}
-.options-save-note > span {
-  color: #815d29;
-}
 .options-soundtrack {
   padding: 2px 0 13px;
 }
@@ -481,7 +471,7 @@
 }
 @media (min-width: 761px) and (max-height: 850px) {
   .options-grid:has(.options-game) { padding-block: 8px; }
-  .options-game .options-setting { padding-block: 8px; }
+  .options-game .options-setting { padding-block: 4px; }
   .options-audio .options-soundtrack { padding-block: 0 3px; }
   .options-audio .options-volume { padding-block: 3px; }
   .options-audio .options-master { margin-top: 3px; padding-block: 7px; }

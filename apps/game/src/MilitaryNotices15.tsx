@@ -12,7 +12,25 @@ import { characterName15, provinceName15, realmName15 } from './sierra-navigatio
 
 type Report = NonNullable<CourtProjection15['military']>['reports'][number];
 
+const officerOutcomes: Record<string, string> = {
+  duel: 'Killed in a duel.',
+  'blocked-retreat': 'Killed during a blocked retreat.',
+  severe: 'Severely wounded.',
+  light: 'Lightly wounded.',
+  escaped: 'Escaped.',
+  safe: 'Withdrew safely.',
+  teleport: 'Escaped by teleportation.',
+};
+
 export function officerReport15(sc: Scenario, { code, data }: Report['entries'][number]) {
+  if (data.characterId && typeof data.outcome === 'string' && officerOutcomes[data.outcome]) {
+    const name = characterName15(sc, String(data.characterId));
+    const injury = data.hpLost ? ` Lost ${data.hpLost} HP, ${data.remainingHP} HP remaining.` : '';
+    const teleport = data.teleport && data.outcome !== 'teleport' ? ' Escaped by teleportation.' : '';
+    const location = data.destination ? ` Reached ${provinceName15(sc, String(data.destination))}.`
+      : code === 'officer.survived' ? ` Remained in ${provinceName15(sc, String(data.province))}.` : '';
+    return `${name} — ${officerOutcomes[data.outcome]}${injury}${teleport}${location}`;
+  }
   if (code === 'army.retreated' && data.teleport)
     return `The Gorgon escaped by teleporting to ${provinceName15(sc, String(data.destination))}.`;
   if (!data.characterId) return;

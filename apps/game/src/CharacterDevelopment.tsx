@@ -22,6 +22,7 @@ import {
 import { playableSpell15 } from '../../../packages/core/personal-magic15';
 import { packName15, courtRing15 } from '../../../packages/core/personal-items15';
 import { characterDetails15 } from './character-status-data';
+import { realmSpellNotes15, spellAvailability15 } from './magic-commerce-ui15';
 import './character-development.css';
 
 type Props = {
@@ -83,6 +84,8 @@ function DevelopmentDialog({
 }: Props & { close: () => void }) {
   const [choice, choose] = useState<Choice>({});
   const [tab, select] = useState(book ? 'Spellbook' : 'Character');
+  const [realmPage, setRealmPage] = useState<boolean>();
+  const [realmSpellId, selectRealmSpell] = useState<string>();
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState<Record<string, number>>({});
   const ref = useRef<HTMLDialogElement>(null);
@@ -90,7 +93,7 @@ function DevelopmentDialog({
   const [sending, setSending] = useState(false);
   if (!isBirthright15Campaign(state) || !overlays?.characters || !send) return null;
   const sheet = character35(overlays.characters, id, state);
-  const { values, stats, gear, ac } = characterDetails15(sheet, state, scenario);
+  const { values, stats, gear, ac, realmBook } = characterDetails15(sheet, state, scenario);
   const xp = characterExperience15(state, overlays, id);
   const plan = advancement15(state, overlays, id, choice);
   const authorization = playerAuthorization15(state, scenario, id, realm);
@@ -128,8 +131,13 @@ function DevelopmentDialog({
       (itemSlot15(i.originalItemId) || itemUse15(i.originalItemId)),
   );
   const combat = stats?.combat;
-  const personal = tab === 'Spellbook';
-  const preparation = personal && bookRows.map((sp) => (
+  const spellbook = tab === 'Spellbook';
+  const showRealm = realmPage ?? (!bookRows.length && realmBook.length > 0);
+  const selected = realmBook.find((entry) => entry.id === realmSpellId) ?? realmBook[0];
+  const reason = spellbook && showRealm && selected?.spell
+    ? spellAvailability15(state, scenario, overlays, realm, id, '', selected.id).reason
+    : undefined;
+  const preparation = spellbook && !showRealm && bookRows.map((sp) => (
     <div key={spellKey15(sp)} className="rpg-row">
       <span>
         {folio ? readable(sp.id) : label(sp.id)} · {label(sp.classId)} {sp.level} · {used(sp)}/{sp.limit} slots
@@ -213,7 +221,7 @@ function DevelopmentDialog({
           </button>
         ))}
       </nav>
-      <fieldset disabled={busy || sending} className={folio && personal ? 'folio-book personal-book' : undefined}>
+      <fieldset disabled={busy || sending} className={folio && spellbook ? 'folio-book personal-book' : undefined}>
         {tab === 'Character' && (
           <>
             {stats && combat && (
@@ -481,44 +489,83 @@ function DevelopmentDialog({
             ))}
           </>
         )}
-        {personal && (folio ? <>
-          <section>
-            <h3>Personal Spells</h3>
-            <div className="folio-scroll">
-              {preparation}
-              {!bookRows.length && <p>No personal spells available to this character.</p>}
-            </div>
-          </section>
-          <section>
-            <h3>Prepared</h3>
-            <div className="folio-scroll">
-              <Emblem name="astrolabe" />
-              {prepared.length ? prepared.map(sp => (
-                <div key={spellKey15(sp)} className="rpg-row">
-                  <span>{readable(sp.id)} · {readable(sp.classId)} {sp.level}</span>
-                  <b>×{count(sp)}</b>
-                </div>
-              )) : <p>No spells prepared.</p>}
-              {!!bookRows.length && <p>Choose uses before departure. Each class and spell level shares a limit. New expeditions replenish prepared spells.</p>}
-            </div>
-            {!!bookRows.length && save}
-          </section>
-        </> : (
+        {spellbook && (
           <>
-            {!bookRows.length ? (
-              <p>No personal spells available to this character.</p>
+            <section>
+              <div className="rpg-book-tabs" role="group" aria-label="Spellbook sections">
+                <button aria-pressed={!showRealm} onClick={() => setRealmPage(false)}>
+                  Personal Spells
+                </button>
+                <button aria-pressed={showRealm} onClick={() => setRealmPage(true)}>
+                  Realm Spells ({realmBook.length})
+                </button>
+              </div>
+              {showRealm ? (
+                <div className="folio-scroll rpg-realm-list" role="group" aria-label="Known realm spells">
+                  {realmBook.map(({ id, name, spell }) => (
+                    <button
+                      key={id}
+                      aria-pressed={selected?.id === id}
+                      onClick={() => selectRealmSpell(id)}
+                    >
+                      {folio && <Emblem name="scroll-red" />}
+                      <span>
+                        {name}
+                        {spell && spell.effect !== 'investiture' && (
+                          <small>
+                            {spell.holding === 'source' ? 'Source' : 'Temple'} {spell.minLevel}
+                            {' · Caster level '}{spell.casterLevel ?? 1}+
+                          </small>
+                        )}
+                      </span>
+                    </button>
+                  ))}
+                  {!realmBook.length && <p>No known realm spells.</p>}
+                </div>
+              ) : (
+                <div className="folio-scroll">
+                  {preparation}
+                  {!bookRows.length && <p>No personal spells available to this character.</p>}
+                </div>
+              )}
+            </section>
+            {showRealm ? (
+              <section>
+                <h3>Realm Magic</h3>
+                <div className="folio-scroll rpg-realm-detail" key={selected?.id} aria-live="polite">
+                  {folio && <Emblem name="realm" />}
+                  {selected && <h4>{selected.name}</h4>}
+                  {selected?.spell?.effect === 'investiture' ? (
+                    <p>Use Domain actions → Investiture to perform this ceremony.</p>
+                  ) : selected && !selected.spell ? (
+                    <p>This entry has no matching realm spell in the campaign.</p>
+                  ) : (
+                    <>
+                      {selected && <p>{realmSpellNotes15[selected.id]}</p>}
+                      {reason && <p>{reason}</p>}
+                      <p>Use Domain actions → Realm Spell to check access, targets and costs.</p>
+                    </>
+                  )}
+                </div>
+              </section>
             ) : (
-              <>
-                <p>
-                  Choose uses before departure. Each class and spell level shares a limit. New
-                  expeditions replenish prepared spells.
-                </p>
-                {preparation}
-                {save}
-              </>
+              <section>
+                {folio && <h3>Prepared</h3>}
+                <div className="folio-scroll">
+                  {folio && <Emblem name="astrolabe" />}
+                  {folio && (prepared.length ? prepared.map(sp => (
+                    <div key={spellKey15(sp)} className="rpg-row">
+                      <span>{readable(sp.id)} · {readable(sp.classId)} {sp.level}</span>
+                      <b>×{count(sp)}</b>
+                    </div>
+                  )) : <p>No spells prepared.</p>)}
+                  {!!bookRows.length && <p>Choose uses before departure. Each class and spell level shares a limit. New expeditions replenish prepared spells.</p>}
+                </div>
+                {!!bookRows.length && save}
+              </section>
             )}
           </>
-        ))}
+        )}
       </fieldset>
       {notice && <p role="status">{notice}</p>}
     </dialog>,

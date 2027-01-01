@@ -7,7 +7,8 @@ import {
   type SavedVisitState,
   type SavedVisitWorld,
 } from './adventure-saved-visit';
-import { itemCapacity15, nativeItem15 } from './personal-items15';
+import { localGear15 } from './adventure-party';
+import { itemCapacity15, nativeItem15, personalTome15 } from './personal-items15';
 import { validateAdventureAdmission } from './adventure-admission';
 import { recordCharacterExperience15 } from './character-experience15';
 import { progressProjection15 } from './lieutenants15';
@@ -101,22 +102,23 @@ export function adventureSettlement15(
       if (!before.instanceId) continue;
       const held = gear.find((x) => x.i.instanceId === before.instanceId);
       const ownerId = held?.m.sheet.id ?? p.id;
+      // The scepter allowance belongs to this visit, never rewrite its campaign charge counter.
+      const remaining=before.originalItemId===123?before.charges:held?.i.charges??null;
       if (
         !held ||
         ownerId !== p.id ||
-        before.charges !== held.i.charges ||
+        before.charges !== remaining ||
         before.slot !== held.i.slot
       )
         settlement.equipment.push({
           id: before.instanceId,
           ownerId,
-          charges: held?.i.charges ?? null,
+          charges: remaining,
           worn: !!held?.i.slot,
           consumed:
             !held ||
-            (held.i.charges === 0 &&
-              itemCapacity15(held.i.originalItemId ?? 0) === 1 &&
-              held.i.originalItemId !== 123),
+            (held.i.charges === 0 && held.i.originalItemId !== 123 &&
+              itemCapacity15(held.i.originalItemId ?? 0)!==null),
         });
     }
   const voyage = version === seaward.version;
@@ -165,6 +167,12 @@ export function adventureSettlement15(
       banked: 0,
     };
     settlement.shares.push(share);
+    if(member.hp)for(const reading of member.readings??[]){
+      // A repeated site may contain the same tome again. Only its first return
+      // can teach, and the same placement cannot also return as an unused item.
+      if(reading.thing!==undefined && (voyage || !claim('loot-'+version+'-'+reading.thing)))continue;
+      (settlement.study??=[]).push({id,source:reading.instanceId??'loot-'+site.scene+'-'+reading.thing,spells:reading.spells});
+    }
     if (voyage || !survivors.length) continue;
     let doses = member.potions;
     for (const thing of member.items) {
@@ -174,7 +182,7 @@ export function adventureSettlement15(
       const relic = (item >= 104 && item <= 128) || (item >= 233 && item <= 238);
       if (relic && !completed) continue;
       const sale = coins[type] ?? (item >= 11 && item <= 20 ? 5 : 0);
-      if (!sale && !relic && (item < 21 || (item > 98 && item !== 132))) continue;
+      if (!sale && !relic && (item < 21 || (item > 98 && !personalTome15(item) && item !== 132 && item < 239))) continue;
       // Regalia appears twice. A second site can close, but cannot mint a second relic.
       if (!claim(relic ? 'relic-' + item : 'loot-' + version + '-' + thing)) continue;
       if (sale) {
@@ -189,7 +197,7 @@ export function adventureSettlement15(
         if (type === 282) charges = member.amuletUses;
         if (type === 378) charges = member.wandUses;
       } else if (run.tower?.healing?.used.includes(thing)) continue;
-      if (charges === 0 && itemCapacity15(item) === 1) continue;
+      if (charges === 0 && item!==123) continue;
       const ownerId = member.hp
         ? id
         : (party.members[party.active]?.hp ? party.members[party.active]! : survivors[0]!).sheet.id;
@@ -200,6 +208,7 @@ export function adventureSettlement15(
         nativeType: type,
         originalItemId: item,
         charges,
+        ...(member.hp && localGear15(member,thing)?.slot ? {worn:true as const} : {}),
       });
     }
   }
@@ -239,7 +248,7 @@ export function applySettlement15(
       originalItemId: a.originalItemId,
       sourceIndex: a.sourceIndex,
       charges: a.charges,
-      worn: null,
+      worn: a.worn??null,
       consumed: false,
     });
   }

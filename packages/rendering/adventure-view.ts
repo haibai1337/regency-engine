@@ -1,5 +1,6 @@
 import { levels, needsBspRings, playableSites as expeditions, isExpedition } from '../core/adventure-expeditions';
 import { buildHarbour, seawardHD } from './seaward-view';
+import { bloodSense15 } from '../core/blood-abilities15';
 import { createSeawardWorld,below } from '../core/seaward-world';
 import { harbourTarget, type SeawardState } from '../core/seaward';
 import { createExpeditionWorld } from '../core/adventure-entrance';
@@ -27,7 +28,8 @@ import {
 import { spriteView } from '../import-tools/sprite-pixels';
 import { type PartyCommand } from '../core/adventure-party-command';
 import { avatarNumber } from '../core/adventure-participant-state';
-import { heroArmor } from '../core/adventure-party';
+import { itemSlot15, nativeItem15, courtRing15 } from '../core/personal-items15';
+import { heroArmor, scale15, localGear15, timeStopped15, warm15 } from '../core/adventure-party';
 import { characterManifest,type CharacterPack } from '../import-tools/character-animation-types';
 import { characterIdentity,originalCharacterFrames,verified,characterPose } from './character-animation';
 import { MovementClock } from '../core/tactical-movement';
@@ -106,6 +108,7 @@ export class AdventureView {
   private playerOffsets = new Map<string, number>();
   private bodies:{batch:ReturnType<typeof billboardBatch>;clips:Record<string,{id:string;frames:number;frameMs:number}>;offsets:Map<string,number>}[]=[];
   private get team(){return this.dungeon?.team??this.state?.team}
+  chooseDestination?:(command:Extract<PartyCommand,{kind:'cast'|'activate'}>)=>void;
   private aiming?: {kind:'attack'|'move';slots:number[];followersOf?:number}
     | {kind:'activate';id:number} | {kind:'cast';id:number;caster?:number};
   aim(order:NonNullable<AdventureView['aiming']>){
@@ -450,7 +453,8 @@ export class AdventureView {
       input &&
       typeof input === 'object' &&
       'kind' in input &&
-      !['input', 'look', 'vertical', 'crouch', 'finish', 'retreat'].includes(String(input.kind))
+      !('to' in input&&input.to&&['cast','activate'].includes(String(input.kind)))&&
+      !['input', 'look', 'vertical', 'crouch', 'finish', 'retreat','travel'].includes(String(input.kind))
     ) {
       this.feedback = 'Resume exploration before using personal actions.';
       this.changed(this.metrics());
@@ -877,7 +881,7 @@ export class AdventureView {
   private cameraPose() {
     if (!this.state) return;
     const eye = this.dungeon?.crouching || this.state.tower?.crouching ? 28 : OBSERVER.eye;
-    this.cameraControl.pose(this.camera, this.state.position, eye, this.cameraObstacles,this.team?.members[this.team.active]?.sheet.id);
+    this.cameraControl.pose(this.camera, this.state.position, eye*scale15(this.team), this.cameraObstacles,this.team?.members[this.team.active]?.sheet.id);
   }
   private showComponent() {
     const parts=this.componentBySector;
@@ -921,6 +925,15 @@ export class AdventureView {
       batch.mesh.visible=shown && !model;
       if(batch.mesh.visible){
         batch.set(0,offsets.get(id)!+pose.frame,{id:h.sheet.id,label:h.sheet.name,source:h.sheet.avatar,x:p.x,y:p.y,ground:p.floor,facing,phase:0,kind:100},this.camera,p.floor,pose.mirror);
+        const size=scale15(team);
+        if(size!==1){
+          const matrix=new THREE.Matrix4();
+          batch.mesh.getMatrixAt(0,matrix);
+          const origin=new THREE.Vector3(p.x,p.floor,-p.y);
+          const center=new THREE.Vector3().setFromMatrixPosition(matrix).sub(origin).multiplyScalar(size).add(origin);
+          matrix.scale(new THREE.Vector3(size,size,size)).setPosition(center);
+          batch.mesh.setMatrixAt(0,matrix);
+        }
         const light=this.world!.wad.sectors[p.sector]!.light;
         batch.mesh.material.color.setScalar(this.dungeon?.utility.lightTicks?1:Math.max(.45,light/255));
         batch.mesh.instanceMatrix.needsUpdate=batch.rect.needsUpdate=true;
@@ -996,6 +1009,9 @@ export class AdventureView {
       this.cameraPose();
       if(this.state.seaward && this.harbour)this.harbour.update(this.state,this.camera,dt);
       this.presentPlayer();
+      const tint=new THREE.Color();
+      const bearer=this.team?.members[this.team.active];
+      const thermal=bearer?.effects.some(e=>e.name==='infravision')||bearer?.pack.some(i=>i.slot&&i.originalItemId===81);
       this.batch.figures.forEach((f: SceneFigure, i) => {
         let views = this.art!.pack.animations[f.nativeType!];
         let elapsed = this.animationMs,
@@ -1009,7 +1025,7 @@ export class AdventureView {
           f.y = enemy.y;
           if (enemy.facing !== undefined) f.facing = enemy.facing;
           if (f.nativeType === 141 && !enemy.hanging) views = this.art!.pack.animations[138];
-          if (enemy.action !== 'stand' && enemy.action !== 'drop') {
+          if (!enemy.petrified && enemy.action !== 'stand' && enemy.action !== 'drop') {
             const stem = views!['0']!.slice(0, -6);
             elapsed = (this.state!.tick - enemy.since) * 50;
             const fall = this.art!.sequences.get(stem + 'X0.FLC')!;
@@ -1025,7 +1041,7 @@ export class AdventureView {
         }
         const dungeonGuard = this.dungeon?.guards.find(g => f.id === `TUTOR/THINGS/${g.thing}`);
         if (dungeonGuard && this.art!.pack.encounter) {
-          const a = dungeonGuard.action;
+          const a = dungeonGuard.petrified?'stand':dungeonGuard.action;
           elapsed = (this.dungeon!.tick - dungeonGuard.actionTick) * 50;
           if (a === 'attack') views = this.art!.pack.encounter.attack;
           if (a === 'expire' || a === 'dead') views = { '0': a === 'expire' ? this.art!.pack.encounter.expire : this.art!.pack.encounter.dead };
@@ -1055,6 +1071,14 @@ export class AdventureView {
               ? Math.atan2(this.state!.position.y - f.y, this.state!.position.x - f.x)
               : (this.art!.wad.things[0]!.angle * Math.PI) / 180;
         }
+        const foe=enemy??dungeonGuard;
+        if(foe){
+          const color=foe.petrified?0x92989c:(foe.hitUntil??0)>this.state!.tick?foe.hue??0xffffff:
+            (foe.blindUntil??0)>this.state!.tick?0xad9bdd:
+            Math.max(foe.stunnedUntil??0,foe.confusedUntil??0)>this.state!.tick?0x98daaa:
+            thermal&&foe.hp&&warm15(f.nativeType!)?0xff7350:0xffffff;
+          this.batch!.mesh.setColorAt(i,tint.setHex(color));
+        }
         // Sprite octants compare source-map XY angles. Billboard yaw separately uses Three X/-Y.
         const bearing = Math.atan2(-this.camera.position.z - f.y, this.camera.position.x - f.x);
         const direction = spriteView(bearing, f.facing),
@@ -1065,7 +1089,7 @@ export class AdventureView {
           frame = seq
             ? once
               ? Math.min(seq.frames.length - 1, Math.floor(elapsed / seq.frameMs))
-              : Math.floor(this.animationMs / seq.frameMs) % seq.frames.length
+              : (foe?.petrified||foe&&timeStopped15(this.team))?0:Math.floor(this.animationMs / seq.frameMs) % seq.frames.length
             : 0;
         const mirror = !!views && views[direction.code] !== undefined && direction.mirror;
         if (f.id === 'TUTOR/THINGS/0') {
@@ -1105,10 +1129,12 @@ export class AdventureView {
           mirror,
         );
       });
+      if(this.batch.mesh.instanceColor)this.batch.mesh.instanceColor.needsUpdate=true;
       this.batch.mesh.instanceMatrix.needsUpdate = true;
       this.batch.rect.needsUpdate = true;
       const lightBearer=this.team?.members[this.team.active];
-      const bright=!!this.dungeon?.utility.lightTicks||!!lightBearer?.effects.some(e=>e.name==='light')||!!lightBearer?.pack.some(i=>i.slot&&i.originalItemId===81);
+      const bright=!!this.dungeon?.utility.lightTicks||!!lightBearer?.effects.some(e=>['light','continual light','infravision'].includes(e.name))||!!lightBearer?.pack.some(i=>i.slot&&i.originalItemId===81)||
+        (lightBearer && bloodSense15(lightBearer.sheet.values.bloodline)==='Azrai' ? 'azrai' : false);
       if(bright&&!this.illumination)this.illumination=sceneIllumination(this.cameraObstacles);
       this.illumination?.set(bright);
       if(this.harbour)this.harbour.render(this.camera);
@@ -1143,16 +1169,32 @@ export class AdventureView {
     const foe = this.state?.tower && this.world && meleeTarget(this.world,this.state,adventureLineClear);
     const goblin=this.dungeon&&this.dungeonWorld&&dungeonTarget(this.dungeon,this.dungeonWorld);
     const pickups = this.pickups(), team=this.team, hero=team?.members[team.active];
+    // HD has no modal combat screen. Use the party's attacks and enemy attack
+    // cycles so turning the camera or changing the leader never ends a fight.
+    const tick = this.state?.tick ?? 0;
+    const personalCombat = !!(
+      this.state?.tower?.foes.some(g => g.hp > 0 &&
+        (g.next > 0 || g.action === 'attack' || g.action === 'defend' || g.action === 'drop')) ||
+      this.dungeon?.guards.some(g => g.hp > 0 && g.nextAttack > tick) ||
+      team?.members.some(m => m.hp > 0 && m.action === 'A' && m.until > tick)
+    );
     const personalItems=hero?.items.filter(id=>!this.state?.tower?.healing?.used.includes(id))??[];
     return {
+      musicCues: this.art?.musicCues,
+      personalCombat,
       party:team,aiming:this.aiming?.kind,armor:hero&&this.world?heroArmor(hero,this.world):undefined,
       pack:personalItems.map(thing=>{
         const type=this.world!.wad.things[thing]!.type;
-        return {thing,type,name:(this.dungeon?DUNGEON_ITEMS:expeditionItems(this.world!))[type],equip:type>=350&&type<=353,charges:this.dungeon?undefined:team?.charges[thing]};
+        const id=nativeItem15[type]??0;
+        const equipped=!!hero&&!!localGear15(hero,thing)?.slot;
+        return {thing,type,equipped,name:(this.dungeon?DUNGEON_ITEMS:expeditionItems(this.world!))[type],equip:!this.dungeon&&!!itemSlot15(id)&&!courtRing15(id),charges:this.dungeon?undefined:team?.charges[thing]};
       }).filter(it=>it.equip||it.charges!==undefined||(team?.members.length??0)>1),
       pickup: (foe || (this.dungeon && this.facingOpponent())) ? undefined : pickups.target,
       towerItems: this.state?.tower && this.world
         ? { nearby: pickups.nearby, inventory: towerInventory(this.world, {...this.state.tower,taken:personalItems}) } : undefined,
+      foeEffects: [foe||goblin].flatMap(g=>g?[
+        ['Blind',g.blindUntil],['Confused',g.confusedUntil],['Stunned',g.stunnedUntil],['Afraid',g.afraidUntil]
+      ].flatMap(([name,until])=>typeof until==='number'&&until>this.state!.tick?[name+' '+Math.ceil((until-this.state!.tick)/20)+'s']:[]):[]),
       melee: foe ? { name:towerName(this.world!.wad.things[foe.thing]!.type===141?138:this.world!.wad.things[foe.thing]!.type), hp:foe.hp, max:foe.max } : goblin?{name:"Goblin Guard",hp:goblin.hp,max:goblin.maximumHP}:undefined,
       ready: !!this.state,
       disposed: this.disposed,
@@ -1263,15 +1305,16 @@ export class AdventureView {
       camera: this.camera.position.toArray(),
       unsupported: this.tutorial
         ? [
-            'One saved Liliene tutorial expedition. The campaign wrapper alone owns admission, action cost, remaining HP and completion return.',
-            'Original rooms, two Goblin Guards, local inventory/key/items, timed striding/illumination, doors/switch, jump/crouch/flying, lava and the Regalia objective are active. No permanent item grant, XP, gold, exit healing, death or special victory.',
-            'Stationary melee response, ascending combat, attack recovery, defend, jump/flight/hazard timing, illumination brightness and immediate necklace targeting are bounded HD policies. Wider parties, combat styles, pursuit, criticals, general spells and other item effects remain unsupported.',
+            'The campaign owns party admission, action cost and settlement on return.',
+            'The two tutorial guards use stationary melee AI. Pursuit and critical hits remain outside this tutorial.',
+            'Ascending combat, recovery, jump and flight timing, illumination, blast sizes and spell saves use HD rules.',
             'Native camera, remaps, shading, original movement/door clock and scene audio are not retail-certified. Special 211 has no SCN dialogue mapping.',
           ]
         : this.entranceParticipant
-        ? (this.art?.pack.unsupported ?? []).map(s =>
+        ? (this.art?.pack.unsupported ?? []).filter(s => !s.startsWith('SCN [Music]')).map(s =>
+            s.startsWith('Original music and ambient cues') ? 'Original ambient cues are retained as scene references.' :
             s.startsWith('Malentor entrance inspection only:')
-              ? 'The saved campaign owns the action, remaining HP and quest result. Combat uses a local clock and moving opponents. No permanent treasure or exit healing.'
+              ? 'The saved campaign owns admission and return. Combat uses a local clock and moving opponents.'
               : s)
         : this.encounterOptions
         ? [

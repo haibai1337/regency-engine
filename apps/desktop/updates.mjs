@@ -41,7 +41,7 @@ function settings(value) {
     !['stable','preview'].includes(value.channel)) throw Error('Invalid settings');
   return {autoCheck:value.autoCheck,autoDownload:value.autoDownload,channel:value.channel};
 }
-export function createUpdater({store, release, runtime, notify, restart, fetch = fetchAsset, key}) {
+export function createUpdater({store, release, runtime, hdVersion, notify, restart, fetch = fetchAsset, key}) {
   const prefsPath = join(store.dir,'settings.json');
   let prefs = {autoCheck:true,autoDownload:false,channel:defaultUpdateChannel(release.version)}, previous;
   try {
@@ -53,7 +53,7 @@ export function createUpdater({store, release, runtime, notify, restart, fetch =
   let info = store.failed
     ? {phase:'error',message:'An update failed to start. Your previous version has been restored.'}
     : {phase:'idle'};
-  const status = () => ({...settings(prefs), version:release.version, previous:previous?.version, ...info});
+  const status = () => ({...settings(prefs), version:release.version, hdVersion, previous:previous?.version, ...info});
   function publish(value) {
     info = value;
     notify(status());

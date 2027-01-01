@@ -38,9 +38,19 @@ import {
 export const NATIVE_SKELETON_MUSTER_GB = 4;
 export const SKELETON_UNIT = 'pc-unit-26';
 
+/** A vacant throne suspends the court, not foreign claims on its remaining land. */
+export function warTargetAvailable15(s: State, realm: State['realms'][number]) {
+  if (realm.eliminated || realm.lieutenantOf || realm.incorporatedInto) return false;
+  if (realm.controller !== 'passive') return true;
+  return !realm.behavior && !!s.courtActions15?.state.intelligence?.deaths.some(d =>
+    d.realmId === realm.id && d.ruler && !d.successorId &&
+    (!realm.regentId || d.characterId === realm.regentId)) &&
+    s.provinces.some(p => p.owner === realm.id);
+}
+
 export function warProblem15(s: State, target: string, actor: string) {
   const t = s.realms.find((r) => r.id === target);
-  if (!t || t.eliminated || t.controller === 'passive' || actor === target)
+  if (!t || !warTargetAvailable15(s, t) || actor === target)
     throw Error('Choose an active foreign domain.');
   if (s.warDeclarations?.some((w) => w.actor === actor && w.target === target))
     throw Error('War is already declared against this domain.');

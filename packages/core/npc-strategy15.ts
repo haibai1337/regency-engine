@@ -9,6 +9,7 @@ import { diplomaticReaction, gorgonDiplomacyBlocked15 } from './diplomacy';
 import { armyPower, relation, relationsFor } from './selectors';
 import { allied, defendsAlly15, mayInvade, hostileFortLevel, investitureGarrison } from './warfare';
 import { provinceController } from './domains';
+import { warTargetAvailable15 } from './warfare15';
 import { charterBetween, militaryDestinations15 } from './maritime';
 import { compareIds } from './order';
 import { conquestPremium15, empireScore15, empireTarget15 } from './campaign-outcomes15';
@@ -24,6 +25,9 @@ type Holding = State['holdings'][number];
 type Province = State['provinces'][number];
 type Treaty = State['treaties'][number];
 const clamp = (n: number) => Math.max(0, Math.min(10, Math.round(n)));
+const oppositeAlignment: Readonly<Record<string, string>> = {
+  LG: 'CE', CE: 'LG', LE: 'CG', CG: 'LE', NG: 'NE', NE: 'NG', LN: 'CN', CN: 'LN',
+};
 const approaches: Record<
   State['difficulty'],
   { horizon: number; breadth: number; margin: number; reserves: number }
@@ -62,6 +66,17 @@ export function npcPersonality15(s: State, sc: Scenario, b: CharacterOverlays35,
       ? character35(b.characters, ruler.id, s)
       : null;
   const alignment = sheet?.reconstruction?.alignment ?? '';
+  const accession = s.courtActions15?.state.intelligence?.deaths.find(d =>
+    d.realmId === actor && d.successorId === ruler.id && d.landChoice);
+  // Only the chosen ruler's judgement changes. Treaty reactions and rolls stay intact.
+  const affinity = (id: string) => {
+    if (!accession || !b.characters || !oppositeAlignment[alignment]) return 0;
+    const other = rulingRegent(sc, id, s);
+    if (!other || !findById(b.characters.records, other.id) ||
+        findById(s.realms, id)?.controller === 'passive') return 0;
+    const theirs = character35(b.characters, other.id, s).reconstruction?.alignment;
+    return theirs === oppositeAlignment[alignment] ? -20 : theirs === alignment ? 12 : 0;
+  };
   const race = sheet?.reconstruction?.race ?? '';
   const aggressive = alignment.endsWith('E'),
     good = alignment.endsWith('G');
@@ -107,14 +122,15 @@ export function npcPersonality15(s: State, sc: Scenario, b: CharacterOverlays35,
                     : 'court';
   const raider = ['spider', 'goblin', 'raiders', 'rhuobhe', 'chimaera'].includes(style);
   const aggression = clamp(
-    2 + war * 9 + Number(aggressive) * 2 - Number(good) + (raider ? 3 : 0) + (index === 17 ? 3 : 0),
+    2 + war * 9 + Number(aggressive) * 2 - Number(good) + (raider ? 3 : 0) + (index === 17 ? 3 : 0) +
+      (accession ? (ruler.class === 'warrior' ? 2 : -1) : 0),
   );
   const caution = clamp(
     4 +
       share(/DEFEND|ENTRENCH/) * 9 +
       (style === 'dwarf' ? 2 : 0) +
       (institution ? 2 : 0) -
-      Number(raider) * 2,
+      Number(raider) * 2 + (accession && (ruler.class === 'wizard' || ruler.class === 'priest') ? 2 : 0),
   );
   const loyalty = clamp(
     5 +
@@ -123,7 +139,8 @@ export function npcPersonality15(s: State, sc: Scenario, b: CharacterOverlays35,
       Number(aggressive) * 2,
   );
   const ambition = clamp(
-    3 + war * 6 + (ruler.class === 'warrior' ? 1 : 0) + ([4, 6, 16, 17].includes(index) ? 4 : 0),
+    3 + war * 6 + (ruler.class === 'warrior' ? 1 : 0) + ([4, 6, 16, 17].includes(index) ? 4 : 0) +
+      (accession && ruler.class === 'rogue' ? 2 : 0),
   );
   const risk = clamp((aggression + fickle + 10 - caution) / 3);
   const skill = approaches[s.difficulty];
@@ -138,6 +155,8 @@ export function npcPersonality15(s: State, sc: Scenario, b: CharacterOverlays35,
     displaced,
     focus,
     ruler,
+    accession,
+    affinity,
     index,
     loyalty,
     ambition,
@@ -214,7 +233,7 @@ export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays3
   };
   const active = (id: string) => {
     const r = findById(s.realms, id);
-    return r && !r.eliminated && r.controller !== 'passive' && !r.behavior;
+    return r && warTargetAvailable15(s, r) && !r.behavior;
   };
   const neighbours = new Set<string>();
   const contacts = new Set(
@@ -398,7 +417,7 @@ export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays3
         findById(sc.realms, id)?.original?.index === 3
       )
         return [];
-      const hostility = diplomaticReaction(s, actor, id);
+      const hostility = diplomaticReaction(s, actor, id) + p.affinity(id);
       const war = wars.includes(id);
       const reclaim = current && homelands.has(t.id);
       const cause = reclaim || injured15(treaty, actor) || id === previousEnemy || support(id);
@@ -555,7 +574,7 @@ export function responsePolicy15(
     treaty = relation<Treaty>(s, actor, other);
   const p = npcPersonality15(s, sc, b, actor, version);
   const ally = allied(s, actor, other) && !injured15(treaty, actor);
-  const warm = ally || (!injured15(treaty, actor) && diplomaticReaction(s, actor, other) >= 65);
+  const warm = ally || (!injured15(treaty, actor) && diplomaticReaction(s, actor, other) + p.affinity(other) >= 65);
   const request = o.order;
   const hostile =
     request.kind === 'contest' ||

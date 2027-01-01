@@ -1,7 +1,9 @@
 import { frozenLookup } from './immutable-data';
 import { playableSites as expeditions, lockType } from './adventure-expeditions';
 export { lockType };
-import { resistsFire, invulnerable, activeHero, weaponDamage, heroArmor, hurt, continueParty } from './adventure-party';
+import { blindPenalty15, disabledFoe15, wardStops15, magicResistance15, spellSave15 } from './adventure-magic15';
+import { type PartyMember, personalSaves15, scale15, timeStopped15, partyHasKey15, hovering15, foeBlood15, frightenHero15, protection15, resistsFire, invulnerable, activeHero, weaponDamage, heroAttack, heroArmor, hurt, continueParty } from './adventure-party';
+import { FEAR_USES, fearImmune15 } from './blood-abilities15';
 /** Shared normal-site campaign actions. Only journaled inputs cross the save boundary. */
 import type { AdventureWorld, AdventureState } from './adventure-exploration';
 import type { AdventureParticipant } from './adventure-participant-state';
@@ -118,20 +120,23 @@ export interface TowerState extends Player {
   velocity: number;
   flightTicks?: number;
   vertical?: -1|0|1;
-  foes: {
+  foes: (import('./adventure-magic15').FoeMagic15 & {
     thing: number;
     x: number;
     y: number;
     hp: number;
     max: number;
     next: number;
+    afraidUntil?: number;
+    fearUsed?: number;
+    fearReady?: number;
     hanging: boolean;
     target?:number;
     facing?: number;
     alternate?: boolean;
     action: 'stand' | 'move' | 'drop' | 'attack' | 'defend' | 'dead';
     since: number;
-  }[];
+  })[];
   taken: number[];
   healing?: {maximum:number; used:number[]};
   next: number;
@@ -333,12 +338,13 @@ export function useTower(
   attackOnly = false,
 ): string | undefined {
   const t = s.tower!;
-  const foe = meleeTarget(w, s, clear);
+  const stopped=timeStopped15(s.team);
+  const foe = !stopped && meleeTarget(w, s, clear);
   if (foe) {
     if (s.tick < t.next) return 'Your weapon is recovering.';
     const original=w.wad.things[foe.thing]!.type;
     const type=original===141 ? 138 : original;
-    const damage = hits(s, t.attack, opponents[type]!.ac)
+    const damage = hits(s, s.team ? heroAttack(activeHero(s)) : t.attack, opponents[type]!.ac-blindPenalty15(foe,s.tick))
       ? s.team?weaponDamage(s,activeHero(s).sheet):Math.max(1, randomInt(s, 1, 6) + t.damage)
       : 0;
     foe.hp = Math.max(0, foe.hp - damage);
@@ -359,10 +365,15 @@ export function useTower(
     return;
   }
   if (attackOnly) return 'Face a living opponent within reach.';
+  if(stopped){
+    const l=lineId===undefined?undefined:w.wad.lines[lineId];
+    if(!l||s.seaward||!(swingingLine(w,l.id)!==undefined||lockType(l.special)||[1,118].includes(l.special)))
+      return 'Time Stop · only doors can be used.';
+  }
   if(s.seaward)return useHarbour(w,s,clear);
   // Keep the original contextual command deterministic for recorded routes.
   // New pickups journal an explicit 'take' command, including the selected ID.
-  if (!w.expedition && !w.palace) for (const id of [44, 201, 51, 208])
+  if (!stopped && !w.expedition && !w.palace) for (const id of [44, 201, 51, 208])
     if (!t.taken.includes(id) && inReach(w, s, w.wad.things[id]!, 100, clear)) {
       collectTowerItem(w, s, id);
       return;
@@ -397,7 +408,8 @@ export function useTower(
       return;
     }
     const key=lockType(panel.special);
-    if (key && !t.taken.some(id=>[key,205].includes(w.wad.things[id]!.type))) return 'Requires the '+expeditionItems(w)[key]+'.';
+    if (key && !partyHasKey15(s.team,w,key) && !t.taken.some(id=>
+      w.wad.things[id]!.type===key || (key!==302&&w.wad.things[id]!.type===205))) return 'Requires the '+(expeditionItems(w)[key]??'matching magical gem')+'.';
     if (swing!==undefined) {
       t.swings![swing] ??= s.tick;
       s.feedback='The door swings open.';
@@ -425,8 +437,8 @@ export function useTower(
       return 'Face a nearby door, item or foe.';
     const door = t.doors[sector]!;
     if (door.goal > w.wad.sectors[sector]!.floor) return 'The way is already open.';
-    if (line.special === 63) return 'Blue lock. Try the opposite archway just to the east.';
-    if (line.special === 69 && !t.taken.includes(243)) return 'Requires the Stone Key from the west wing.';
+    if (line.special === 63 && !partyHasKey15(s.team,w,202)) return 'Blue lock. Try the opposite archway just to the east.';
+    if (line.special === 69 && !t.taken.includes(243) && !partyHasKey15(s.team,w,320)) return 'Requires the Stone Key from the west wing.';
     raiseTowerDoor(w, t, sector);
     s.feedback = line.special === 69 ? 'The Stone Key unlocks the vault.' : 'The door rises.';
     return;
@@ -460,7 +472,7 @@ export function useTower(
   )
     return 'Face a nearby item, foe, door or switch to interact.';
   const key = ({ 61: 208, 63: 51, 68: 201 } as Record<number, number>)[line.special];
-  if (key && !t.taken.includes(key)) return 'Requires the ' + TOWER_ITEMS[w.wad.things[key]!.type] + '.';
+  if (key && !t.taken.includes(key) && !partyHasKey15(s.team,w,w.wad.things[key]!.type)) return 'Requires the ' + TOWER_ITEMS[w.wad.things[key]!.type] + '.';
   const d = t.doors[sector]!;
   if (d.height !== d.goal) return 'The door is moving.';
   if (d.height > w.wad.sectors[sector]!.floor) return 'The way is already open.';
@@ -486,6 +498,32 @@ export function raiseTowerDoor(w: AdventureWorld, t: TowerState, sector: number)
 function fastDoors(w:AdventureWorld){
   return new Set(w.wad.lines.filter(l=>l.special===118).map(l=>w.wad.sides[l.back]?.sector));
 }
+
+// CD §246 gives hell hound flame, the gaze and the two wizard levels.
+// Attack selection, spell ranks for monster powers and intervals are HD.
+function monsterCast(s:Visit,g:TowerState['foes'][number],type:number,other?:PartyMember){
+  if(!s.team || ![130,132,134].includes(type) || (g.spellReady??0)>s.tick || blindPenalty15(g,s.tick))return false;
+  const h=other??activeHero(s);
+  const rank=type===130?6:type===134?4:3;
+  const name=type===130?'Petrifying gaze':type===134?'Ice storm':'Flames';
+  g.spellReady=s.tick+240;
+  g.next=s.tick+60;g.since=s.tick;g.action='attack';
+  const resistance=magicResistance15(h);
+  const blocked=invulnerable(h) || (rank===3&&resistsFire(h)) || wardStops15(h,rank) ||
+    (resistance>0&&randomInt(s,1,100)<=resistance);
+  const prefix=h.sheet.name+' · '+name;
+  if(blocked){s.feedback=prefix+' blocked';return true;}
+  const saves=personalSaves15(h);
+  const face=randomInt(s,1,20);
+  const saved=face===20 || (face!==1&&face+(rank===6?saves.fortitude:saves.reflex)+spellSave15(h)>=10+rank+(rank===6?2:0));
+  const amount=rank===6?(saved?0:h.hp):rank===3?5:roll(s,3,10);
+  const damage=saved?Math.floor(amount/2):amount;
+  hurt(h,damage,s.tick);
+  if(!other)s.tower!.hp=h.hp;
+  s.feedback=prefix+(saved?' · saved':'')+' · '+damage+' damage';
+  return true;
+}
+
 export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
   canMove: (w: AdventureWorld, s: Visit, foe: TowerState['foes'][number], to: {x:number;y:number}) => boolean) {
   const t = s.tower!;
@@ -494,6 +532,17 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
     const d = t.doors[id]!;
     const speed = w.expedition ? (fast?.has(id) ? 20 : 6) : w.palace ? 6 : id === 313 || id === 175 ? 20 : CAVE_BARS.includes(id) ? 12 : 6;
     d.height += Math.sign(d.goal - d.height) * Math.min(speed, Math.abs(d.goal - d.height));
+  }
+  if(timeStopped15(s.team)){
+    for(const g of t.foes){
+      g.since++;
+      if(g.next)g.next++;
+      for(const field of ['afraidUntil','stunnedUntil','blindUntil','confusedUntil','spellReady','fearReady'] as const)
+        if((g[field]??0)>=s.tick) g[field]!++;
+    }
+    if(t.liftStart!==null)t.liftStart++;
+    if(t.platforms)for(const id of Object.keys(t.platforms))t.platforms[+id]!++;
+    return;
   }
   if(t.pitGoals) for(const [key,goal] of Object.entries(t.pitGoals)){
     const id=Number(key), prev=t.floors[id]??w.wad.sectors[id]!.floor;
@@ -521,7 +570,7 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
         if(s.position.sector===id && s.position.floor===prev)s.position.floor=height;
         t.floors[id]=height;
       }
-      if(!(s.team&&invulnerable(activeHero(s)))&&s.position.sector===id && top-base-amount<(t.crouching?32:70) && s.tick%20===0){
+      if(!(s.team&&invulnerable(activeHero(s)))&&s.position.sector===id && top-base-amount<(t.crouching?32:70)*scale15(s.team) && s.tick%20===0){
         t.hp=Math.max(0,t.hp-1);
         s.feedback='Crushing stone. Move out of the trap.';
         if(!t.hp && !continueParty(s,w))return defeatTower(s);
@@ -553,7 +602,7 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
     if(returning&&next===base)delete t.platforms[id];
   }
   const ground=w.wad.sectors[s.position.sector]!;
-  if (w.expedition && !(s.team&&invulnerable(activeHero(s))) && [62,66].includes(ground.special) && !(ground.special===62&&s.team&&resistsFire(activeHero(s))) && s.position.floor===(t.floors[ground.id]??ground.floor) && s.tick%20===0) {
+  if (w.expedition && !t.flightTicks && !(s.team&&(invulnerable(activeHero(s))||hovering15(activeHero(s)))) && [62,66].includes(ground.special) && !(ground.special===62&&s.team&&resistsFire(activeHero(s))) && s.position.floor===(t.floors[ground.id]??ground.floor) && s.tick%20===0) {
     t.hp=Math.max(0,t.hp-1);
     s.feedback=(ground.special===66?'Acid':'Lava')+' burns you. Move to solid ground.';
     if(!t.hp && !continueParty(s,w))return defeatTower(s);
@@ -574,7 +623,7 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
     }
   }
   if (!w.expedition && t.floors[226] !== undefined) t.floors[226] = Math.max(-128, t.floors[226] - 8);
-  if (!w.expedition && !w.palace && s.position.sector === CAVE.sector + 82 && !(s.team&&resistsFire(activeHero(s))) && s.position.floor === 35 && s.tick % 20 === 0) {
+  if (!w.expedition && !w.palace && s.position.sector === CAVE.sector + 82 && !t.flightTicks && !(s.team&&(resistsFire(activeHero(s))||hovering15(activeHero(s)))) && s.position.floor === 35 && s.tick % 20 === 0) {
     t.hp = Math.max(0, t.hp - 1);
     s.feedback = 'Lava burns you. Move to solid ground.';
     if (!t.hp && !continueParty(s,w)) return defeatTower(s);
@@ -586,12 +635,34 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
     if (g.action === 'drop' || (g.action === 'attack' && elapsed >= 15) ||
         (g.action === 'defend' && elapsed >= 8)) g.action = 'stand';
     const type = w.wad.things[g.thing]!.type;
+    if(disabledFoe15(g,s.tick)){
+      const step=Math.floor(s.tick/20),heading=step*2.4+g.thing;
+      const to={x:g.x+1.5*Math.cos(heading),y:g.y+1.5*Math.sin(heading)};
+      if(((g.stunnedUntil??0)>s.tick || (step+g.thing)%2) && canMove(w,s,g,to) &&
+        !s.team?.members.some(m=>m.hp&&Math.hypot(m.position.x-to.x,m.position.y-to.y)<24)){
+        g.x=to.x;g.y=to.y;g.facing=heading;g.action='move';
+      }else g.action='stand';
+      g.next=0;
+      continue;
+    }
     const target=s.team && s.team.members.length>1 ? s.team.members
       .filter(m=>m.hp&&Math.hypot(m.position.x-g.x,m.position.y-g.y)<=240&&clear(w,{...s,position:m.position},m.position,g))
       .sort((a,b)=>Math.hypot(a.position.x-g.x,a.position.y-g.y)-Math.hypot(b.position.x-g.x,b.position.y-g.y))[0]:undefined;
     if(s.team&&s.team.members.length>1)g.target=target?s.team.members.indexOf(target):undefined;
     const view=target?{...s,position:target.position}:s;
     const other=target && target!==activeHero(s)?target:undefined;
+    const blood=foeBlood15(s.team,type);
+    if (blood?.abilities.includes(224) && g.hp<g.max && s.tick%1200===0) g.hp++;
+    if ((g.afraidUntil ?? 0) > s.tick) {
+      const dx = g.x - view.position.x, dy = g.y - view.position.y;
+      const range = Math.hypot(dx,dy);
+      const to = { x:g.x+2*dx/(range||1), y:g.y+2*dy/(range||1) };
+      if (range && range < 240 && canMove(w,view,g,to) &&
+          !s.team?.members.some(m=>m.hp && Math.hypot(m.position.x-to.x,m.position.y-to.y)<24)) {
+        g.x=to.x; g.y=to.y; g.facing=Math.atan2(dy,dx); g.action='move';
+      } else g.action='stand';
+      continue;
+    }
     if (g.action === 'stand' || g.action === 'move') {
       const dx = view.position.x - g.x, dy = view.position.y - g.y, distance = Math.hypot(dx, dy);
       if ((w.palace || w.expedition) && distance <= 240 && clear(w, view, view.position, g)) g.facing = Math.atan2(dy, dx);
@@ -602,7 +673,7 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
         continue;
       }
       // HD direct pursuit, with a clear line of sight and space for the mace swing.
-      if (distance > 72 && distance <= 240 && clear(w, view, view.position, g)) {
+      if (!blindPenalty15(g,s.tick) && distance > 72 && distance <= 240 && clear(w, view, view.position, g)) {
         const to = { x: g.x + 2 * dx / distance, y: g.y + 2 * dy / distance };
         if (canMove(w, view, g, to) && !s.team?.members.some(m=>m.hp&&Math.hypot(m.position.x-to.x,m.position.y-to.y)<24)) {
           if (g.action !== 'move') g.since = s.tick;
@@ -620,11 +691,26 @@ export function advanceTower(w: AdventureWorld, s: Visit, clear: Clear,
       continue;
     }
     if (s.tick < g.next) continue;
+    if (blood?.abilities.includes(218) && (g.fearUsed??0)<FEAR_USES && (g.fearReady??0)<=s.tick) {
+      const victim=other??activeHero(s);
+      if (!fearImmune15(victim.sheet.values.bloodline) && !victim.effects.some(e=>e.name==='shaken')) {
+        g.fearUsed=(g.fearUsed??0)+1;
+        g.fearReady=s.tick+120; g.next=s.tick+20;
+        g.action='attack'; g.since=s.tick;
+        s.feedback=victim.sheet.name+' · '+frightenHero15(s,victim,blood.level);
+        continue;
+      }
+    }
+    if(monsterCast(s,g,type,other)){
+      if(!t.hp && !continueParty(s,w))return defeatTower(s);
+      continue;
+    }
     let damage = 0;
     const armor = other?heroArmor(other,w)+(other.defending?4:0):t.armor + (t.defending ? 4 : 0);
     const actor = opponents[type === 141 ? 138 : type]!;
     for (const [count, sides, bonus] of actor.damage)
-      if (hits(s, actor.attack, armor)) damage += roll(s, count, sides) + bonus;
+      if (hits(s, actor.attack + (blood?.abilities.includes(212)?3:0) - protection15(s.team,type) - blindPenalty15(g,s.tick), armor))
+        damage += roll(s, count, sides) + bonus + (blood?.abilities.includes(212)?3:0);
     if (w.palace || w.expedition) g.alternate = !g.alternate;
     g.action = 'attack';
     g.since = s.tick;

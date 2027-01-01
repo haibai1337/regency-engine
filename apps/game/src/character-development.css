@@ -139,6 +139,29 @@ button.rpg-open:hover {
   color: #e1c284;
   cursor: pointer;
 }
+.rpg-book-tabs {
+  display: flex;
+  justify-content: center;
+  gap: .45em;
+  margin-bottom: .6em;
+}
+.rpg-realm-list button {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rpg-realm-list small {
+  display: block;
+  margin-top: .2em;
+}
+.rpg-realm-detail h4 {
+  margin: .4em 0;
+  font-size: 1.25em;
+  overflow-wrap: anywhere;
+}
 
 dialog.rpg-sheet.folio15[open] {
   display: grid;
@@ -186,6 +209,32 @@ dialog.rpg-sheet.folio15[open] {
 .personal-book .rpg-row b { color: var(--wine); }
 .personal-book .rpg-row span { font-size: var(--body); text-align: left; }
 .personal-book .folio-emblem { width: 26%; height: 35%; }
+.personal-book .rpg-book-tabs { margin: 0 0 0 14%; }
+dialog.folio15 .rpg-book-tabs button {
+  flex: 1;
+  padding-inline: .5em;
+  white-space: normal;
+}
+dialog.folio15 .rpg-realm-list button {
+  justify-content: flex-start;
+  background: none;
+  border-bottom: 1px solid #7d613d80;
+  color: var(--ink);
+  text-shadow: none;
+  white-space: normal;
+  padding: .55em .75em;
+  font-size: 1.1em;
+}
+dialog.folio15 .rpg-realm-list button:is(:hover, [aria-pressed='true']) {
+  background: linear-gradient(90deg, #9b481a12, #ac691931, #9b481a12);
+  color: var(--wine);
+}
+dialog.folio15 .rpg-realm-list button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--wine);
+}
+.rpg-realm-list .folio-emblem { width: 2.4em; height: 2.4em; }
+.personal-book .rpg-realm-detail { margin-bottom: calc(44 * var(--unit)); }
+.personal-book .rpg-realm-detail h4 { color: var(--wine); }
 dialog.folio15 .personal-book .rpg-row button {
   padding: 0;
   width: calc(39 * var(--unit));

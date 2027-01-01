@@ -1,7 +1,7 @@
 /** Catalogue expeditions. OriginalDisc catalogue, SCN/ADV/TXT, WAD and AVA joins.
  * Runtime rules and campaigns refer to the same immutable identities. */
 export const lockType = (special:number) =>
-  ({60:199,61:200,62:201,63:202,64:203,68:319,69:320,74:203,75:204,65:204,66:205,73:202,77:318,80:199,81:200,83:202,85:204,72:201,120:300,121:301} as Record<number,number>)[special];
+  ({60:199,61:200,62:201,63:202,64:203,68:319,69:320,74:203,75:204,65:204,66:205,73:202,77:318,80:199,81:200,83:202,85:204,72:201,120:300,121:301,122:302,130:300,131:301,132:302,140:300,141:301,142:302} as Record<number,number>)[special];
 
 export const expeditions = {
   BLACK_PW: {

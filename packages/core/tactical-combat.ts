@@ -18,6 +18,7 @@ import {
   magicSchema,
 } from './tactical-commanders';
 import { resolveTacticalMagic, tacticalMagicDefense, tacticalMagicProfile } from './tactical-magic';
+import { fearDC15, fearSaveBonus15, savesAgainstFear15 } from './blood-abilities15';
 import {
   isTacticalScene,
   tacticalLayout,
@@ -1029,14 +1030,16 @@ function castBattleMagic(s: CombatState, a: CombatUnit, cmd: z.infer<typeof magi
   const d = s.units.find((u) => u.id === cmd.target)!;
   const c = a.commander!,
     profile = tacticalMagicProfile(cmd.magic)!;
-  if (cmd.itemId !== undefined) {
+  if (profile.type === 'blood') {
+    c.fearUsed=(c.fearUsed??0)+1;
+  } else if (cmd.itemId !== undefined) {
     const item = c.items.find((i) => i.instanceId === cmd.itemId)!;
     item.charges = item.charges! - 1;
   } else {
     c.prepared.splice(c.prepared.indexOf(cmd.magic), 1);
     c.spent.push(cmd.magic);
   }
-  c.xp += battleExperience(c.character, 'magic');
+  if (profile.type !== 'blood') c.xp += battleExperience(c.character, 'magic');
   a.readyAt = c.magicReadyAt = s.tick + ACTION_TICKS;
   a.attackStarted = s.tick;
   a.attackUntil = s.tick + 24;
@@ -1054,6 +1057,14 @@ function castBattleMagic(s: CombatState, a: CombatUnit, cmd: z.infer<typeof magi
       tacticalMagicDefense(target.commander?.character),
       (max) => randomInt(s, 0, max),
     );
+    if (profile.type==='blood' && !effect.resisted) {
+      const officer=target.commander?.character;
+      const bonus=(officer?.saves.will ?? target.morale)+fearSaveBonus15(officer?.bloodline);
+      if (savesAgainstFear15(s,fearDC15(c.character.level),bonus)) {
+        emit(s,{kind:'attack',actor:a.id,target:target.id,detail:'Fear · Will save succeeded'});
+        return false;
+      }
+    }
     const loss = Math.min(target.strength, effect.damage);
     const detail = effect.resisted
       ? 'resisted'

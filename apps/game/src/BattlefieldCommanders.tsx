@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { battleFearLeft } from '../../../packages/core/tactical-commanders';
+import { FEAR_ID, FEAR_USES, fearDC15, hasBlood15 } from '../../../packages/core/blood-abilities15';
 import { COMBAT_PROFILES, type CombatUnit } from '../../../packages/core/tactical-combat';
 import { tacticalReferenceCharacters } from '../../../packages/core/tactical-characters';
 import type { TacticalCharacter } from '../../../packages/core/tactical-character-state';
@@ -189,6 +191,7 @@ function OfficerPicker({
           </div>
           <OfficerStats person={person} />
           <h3>Battle preparation</h3>
+          {hasBlood15(person.bloodline, FEAR_ID) && <p>Fear · {FEAR_USES} uses per battle · no preparation required</p>}
           {!available.length && !items.length && <p>No usable battle spells or charged items.</p>}
           {[...new Set(available)].map((id) => {
             const capacity = available.filter((x) => x === id).length;
@@ -260,6 +263,8 @@ function BattleMagic({
 }) {
   const [choice, setChoice] = useState('');
   const choices = [
+    ...(battleFearLeft(officer)>0 ? [{id:FEAR_ID,key:'fear',itemId:undefined,
+      label:'Fear · '+battleFearLeft(officer)+'/'+FEAR_USES}] : []),
     ...[...new Set(officer.prepared)].map((id) => ({
       id,
       key: 'spell-' + id,
@@ -282,7 +287,7 @@ function BattleMagic({
   const pending = info.units.find((u) => u.id === info.selected)?.action?.kind === 'magic';
   return (
     <div className="bf-magic" data-ready={!problem && !pending}>
-      <label htmlFor="bf-magic-action">{action.itemId ? 'Charged item' : 'Prepared spell'}</label>
+      <label htmlFor="bf-magic-action">{profile?.type==='blood' ? 'Blood ability' : action.itemId ? 'Charged item' : 'Prepared spell'}</label>
       <select
         id="bf-magic-action"
         aria-label="Battle magic"
@@ -299,13 +304,14 @@ function BattleMagic({
         <p>
           {profile.damage ? `${profile.damage} damage` : `${profile.delayRounds} rounds of delay`}
           {profile.result === 'R' && ' · rout check'} · range 1
+          {profile.type==='blood' && ' · Will DC '+fearDC15(officer.character.level)}
         </p>
       )}
       <button
         disabled={!!problem || pending}
         onClick={() => view.combatMagic(action.id, action.itemId)}
       >
-        {action.itemId ? 'Use item' : 'Cast spell'}
+        {profile?.type==='blood' ? 'Use Fear' : action.itemId ? 'Use item' : 'Cast spell'}
       </button>
       <p className="bf-magic-reason" role="status">
           {pending
@@ -389,6 +395,7 @@ export function BattlefieldCommanders({
                     {officer.xp} XP
                   </div>
                   <div>{officer.prepared.length} spells · {officer.items.length} items</div>
+                  {officer.fearUsed === FEAR_USES && <div>Fear · 0/{FEAR_USES} left</div>}
                 </div>
               </div>
               <p>

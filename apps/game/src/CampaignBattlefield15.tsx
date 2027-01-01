@@ -23,8 +23,7 @@ import { battleOutcome, BattlefieldStatus } from './BattlefieldStatus';
 
 export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
   const host = useRef<HTMLDivElement>(null),
-    view = useRef<BattlefieldView | null>(null),
-    entered = useRef(false);
+    view = useRef<BattlefieldView | null>(null);
   const [metrics, setMetrics] = useState<ReviewMetrics>(),
     [error, setError] = useState(''),
     [restored, setRestored] = useState(false),
@@ -46,9 +45,11 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
     }
     return { people, portraits };
   }, [field, p.pack]);
-  const info = restored ? metrics?.combat : undefined;
-  // Only keep successful HD selections. A complete fallback can be retried
-  // explicitly without forcing another failed load on deployment or reload.
+  // Show the real formation rail with the first paused draw. While the remaining
+  // actions and map are being prepared, only auto-resolution may change the battle.
+  const drawn = field && metrics?.combat && (metrics.combat.enhanced > 0 || metrics.combat.original > 0);
+  const info = restored || drawn ? metrics?.combat : undefined;
+  // Keep a complete fallback on Original for this encounter until the player retries.
   useEffect(() => {
     if (info?.rosterFallback && info.rosterMaterial === 'original' && p.unitArt === 'cards')
       p.selectUnitArt('original');
@@ -67,43 +68,47 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
     }
     return v.setCombatRoster(material, owners);
   };
-  const showBattle = (v: BattlefieldView) => {
-    // enterCombat establishes Original first. A material swap never rebuilds
-    // the encounter, restores a replay or changes the camera.
-    if (field) v.resetCamera();
-    setRestored(true);
-    if (p.unitArt === 'cards') return loadUnitArt(v, 'cards');
-  };
   useEffect(() => {
     let v: BattlefieldView;
     try {
-      v = new BattlefieldView(host.current!, () => {}, setMetrics, setError, scene);
+      v = new BattlefieldView(host.current!, () => {}, setMetrics, setError, scene, field ? p.images : undefined);
       view.current = v;
       v.setPaused(true);
     } catch (e) {
       setError(String(e));
       return;
     }
+    const open = async () => {
+      if (!(await v.loaded) || view.current !== v) return;
+      const { replay } = offer;
+      const varied = !p.originalMap && environmentArtworkApproved(scene);
+      if (field) {
+        await Promise.all([
+          v.enterCombat(replay.encounter, {
+            material: p.unitArt,
+            replay: replay.tick || replay.inputs.length ? replay : undefined,
+          }),
+          varied && v.setEnvironment('varied'),
+        ]);
+        if (view.current !== v) return;
+        v.resetCamera();
+        setRestored(true);
+      } else {
+        // Legacy v3 needs the separate mixed Original batch and source army owners.
+        await v.enterCombat(replay.encounter);
+        if (view.current !== v) return;
+        v.restoreCombat(replay);
+        if (varied) void v.setEnvironment('varied');
+        setRestored(true);
+        if (p.unitArt === 'cards') await loadUnitArt(v, 'cards');
+      }
+    };
+    void open().catch(e => { if (view.current === v) setError(String(e)); });
     return () => {
       v.dispose();
       view.current = null;
     };
   }, []);
-  useEffect(() => {
-    if (!metrics?.ready || entered.current || !view.current) return;
-    entered.current = true;
-    const v = view.current;
-    void v
-      .enterCombat(offer.replay.encounter)
-      .then(() => {
-        if (view.current !== v) return;
-        if (!field || offer.replay.tick || offer.replay.inputs.length) v.restoreCombat(offer.replay);
-        // Keep Original playable while the approved terrain loads or if it fails.
-        if (!p.originalMap && environmentArtworkApproved(scene)) void v.setEnvironment('varied');
-        return showBattle(v);
-      })
-      .catch((e) => setError(String(e)));
-  }, [metrics?.ready]);
   const prepare = () => {
     const current = view.current?.combatSnapshot();
     if (current?.encounter.version !== 8 || current.tick || current.inputs.length) return;
@@ -118,8 +123,11 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
     setActing(true);
     setError('');
     try {
-      await v.enterCombat(next);
-      if (view.current === v) await showBattle(v);
+      await v.enterCombat(next, { material: p.unitArt });
+      if (view.current === v) {
+        v.resetCamera();
+        setRestored(true);
+      }
     } catch (reason) {
       setError(String(reason));
     } finally {
@@ -127,7 +135,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
     }
   };
   const action = async (kind: 'battle-save' | 'battle-complete' | 'battle-auto', close = false) => {
-    if (acting || p.busy || deployment) return;
+    if (acting || p.busy || deployment || (!restored && kind !== 'battle-auto')) return;
     view.current?.setPaused(true);
     setActing(true);
     setError('');
@@ -173,7 +181,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
       /* Limit result: auto-resolution remains available. */
     }
   }
-  const disabled = p.busy || acting || !!deployment || !!info?.rosterLoading;
+  const disabled = !restored || p.busy || acting || !!deployment || !!info?.rosterLoading;
   const cards = info?.rosterMaterial === 'cards';
   const map = metrics?.environment;
   const mapName = map ? `${map.family} ${Number(scene[5]) + 1}` : scene;
@@ -233,7 +241,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
       data-commands={info?.commandCount}
       data-unit-art={info?.rosterMaterial}
       data-map-art={map?.approved ? 'varied' : 'original'}
-      data-art-loading={info?.rosterLoading}
+      data-art-loading={info && (!restored || info.rosterLoading)}
       data-hd-figures={info?.enhanced}
       data-original-figures={info?.original}
     >
@@ -295,7 +303,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
         {field && unitArtButton}
         {field && mapArt}
         {field && !info?.result && company.people.length > 0 &&
-          <button aria-pressed={officers} onClick={() => showOfficers(!officers)}>Commanders &amp; spells</button>}
+          <button disabled={!restored} aria-pressed={officers} onClick={() => showOfficers(!officers)}>Commanders &amp; spells</button>}
         {!field && <small>
           Auto-resolution discards tactical progress and resolves the original campaign encounter.
         </small>}
@@ -307,7 +315,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
       />}
       <div className="bf-workspace">
         <section className="bf-scene" aria-label="Campaign battlefield">
-          <div className="bf-canvas" ref={host} />
+          <div className="bf-canvas" ref={host} inert={!restored} />
           {field && info && <BattlefieldStatus info={info} pack={p.pack} campaign={labels} />}
           {field && info && (officers || info.result) && company.people.length > 0 && (
             <div className="bf-field-reports">
@@ -316,7 +324,7 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
           )}
           {!info && !error && (
             <div className="bf-loading" role="status">
-              Reading original battlefield and animations…
+              Reading battlefield and animations…
             </div>
           )}
           {error && (
@@ -329,11 +337,11 @@ export default function CampaignBattlefield15(p: CampaignBattlefieldProps) {
           <div className="bf-scene-caption">
             {field ? <>
               <b>Blue · Your side &nbsp; Red · Opponent</b>
-              <span>{info?.rosterMessage || 'Original troops'} · Right-click to move · Shift to queue</span>
+              <span>{info?.rosterMessage || 'Preparing battle animations…'} · Right-click to move · Shift to queue</span>
             </> : 'Tactical v3 · Blue: your forces · Red: opponent'}
           </div>
         </section>
-        <aside className={field ? 'bf-sidebar bf-battle-sidebar bf-field-sidebar' : 'bf-sidebar'} aria-label="Battle orders">
+        <aside className={field ? 'bf-sidebar bf-battle-sidebar bf-field-sidebar' : 'bf-sidebar'} aria-label="Battle orders" inert={!restored}>
           {!field && <section aria-label="Battlefield unit artwork">
             {unitArtButton}
             <small role="status">{info?.rosterMessage || 'Original units'}

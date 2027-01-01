@@ -45,8 +45,14 @@ export const intelligence15Codec = z.strictObject({
       season: count.positive(),
       round: count.min(1).max(3),
       ruler: z.boolean(),
+      cause: z.enum(['duel', 'blocked-retreat']).optional(),
       successorId: id.optional(),
-    successionVersion: z.literal(2).optional(),
+      successionVersion: z.literal(2).optional(),
+      landChoice: z.strictObject({
+        deploymentId: id,
+        provinceId: id,
+        allies: z.array(id),
+      }).optional(),
     }),
   ),
 });

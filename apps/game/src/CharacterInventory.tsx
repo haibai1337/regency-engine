@@ -333,8 +333,8 @@ function useInventory({
               <p>
                 {model.magic.bloodline.derivation} ·{' '}
                 {model.magic.bloodline.grade ?? 'grade unverified'} · score{' '}
-                {model.magic.bloodline.score}. The source abilities retain their identities.
-                No additional powers or activations are inferred.
+                {model.magic.bloodline.score}. Only assigned powers apply.
+                Increasing bloodline strength grants no new abilities.
               </p>
             ) : (
               <>

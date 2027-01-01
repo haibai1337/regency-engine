@@ -3,7 +3,7 @@ import { adventureSettlement15, rememberSettlement15, settlementHistory15 } from
 import { z } from 'zod';
 import { birthright15CampaignCodec, type Birthright15Campaign as State, type Scenario } from './schema';
 import { expeditionList, byVersion, rescueReward } from './adventure-expeditions';
-import { VISIT_LIMIT, visitSites, adventureRun15Schema, adventureRunCommand15Schema, type AdventureRunSession15 } from './adventure-campaign-state15';
+import { VISIT_LIMIT, visitSites, adventureRun15Schema, adventureRunCommand15Schema, type AdventureRunSession15, type AdventureSettlement15 } from './adventure-campaign-state15';
 import { createSavedVisit as createEntrance, exportSavedVisit as exportEntrance,
   replaySavedVisit as replayEntrance, savedVisitResult as entranceResult,
   endSavedVisit, isDungeonVisit, type SavedVisitWorld } from './adventure-saved-visit';
@@ -54,6 +54,7 @@ function bodyHash(s: State) {
   return overlayFingerprint(json(body));
 }
 export function entranceVisitProblem15(s: State, sc: Scenario, b: CharacterOverlays35, tutorial = false, scene: NormalScene = 'doom_mw', leader?:string): string | undefined {
+  if (s.courtActions15?.state.adventuresDisabled) return 'Adventures are off in Options.';
   if (s.adventureHealth15?.pending || s.adventureRun15?.pending || s.outcome !== 'ongoing' ||
     s.courtActions15?.state.military?.tactical?.pending ||
     s.courtActions15?.state.orders.some(o => ['reserved', 'committed'].includes(o.status)))
@@ -168,10 +169,10 @@ export function validateAdventureRun15(s: State) {
       : p.currentHP === null || p.currentHP < 0 || p.hpAuthority !== 'character-editor'))
       throw Error('Invalid admission HP policy.');
     const opening=p.campaign.editorRevision;
-    const verifyHP=(m:Adventurer,index:number,hp:number)=>{
+    const verifyHP=(m:Adventurer,index:number,hp:number,study?:AdventureSettlement15['study'])=>{
       const before=characterEdit({characterEditor:characterEditorAtRevision(s,index)},m.id)??m.values;
       const after=s.characterEditor?.revisions[index];
-      if(!after || after.characterId!==m.id || !sameJSONForm(after.values,{...before,currentHP:hp}))
+      if(!after || after.characterId!==m.id || !sameJSONForm(after.values,returnValues(before,m.id,hp,study)))
         throw Error('Adventure HP does not match its once-only Character Editor revision.');
     };
     if(initial.length && session.stage==='entered'){
@@ -215,9 +216,9 @@ export function validateAdventureRun15(s: State) {
           !sameJSONForm(awards, reward ? [reward.ownerId] : []))
         throw Error('Rescue settlement does not match the saved expedition.');
       if ((receipt.result as {completed?:boolean}).completed) completed.add(session.version);
-      const changes=returnHP(state,members);
+      const changes=returnHP(state,members,settlement!.study);
       const index=opening+initial.length;
-      changes.forEach(({member,hp},i)=>verifyHP(member,index+i,hp));
+      changes.forEach(({member,hp},i)=>verifyHP(member,index+i,hp,settlement.study));
       if(receipt.editorRevision!==(changes.length?index+changes.length:undefined))
         throw Error('Return revision does not match party injuries.');
     } else if (o.status !== (session.stage === 'prepared' ? 'reserved' : 'committed') ||
@@ -230,14 +231,19 @@ export function validateAdventureRun15(s: State) {
   }
   if (isImmutableData(s)) validated.add(s);
 }
-function returnHP(state:ReturnType<typeof replayEntrance>,members:Adventurer[]){
+// A tome and injuries share the one reserved return revision for this member.
+function returnValues(before:Adventurer['values'],id:string,hp:number,study?:AdventureSettlement15['study']){
+  const spells=study?.filter(r=>r.id===id).flatMap(r=>r.spells)??[];
+  return {...before,currentHP:hp,...(spells.length?{spellbook:[...before.spellbook,...spells]}:{})};
+}
+function returnHP(state:ReturnType<typeof replayEntrance>,members:Adventurer[],study?:AdventureSettlement15['study']){
   return members.flatMap((member,i)=>{
     const hp=state.team?.members[i]?.hp;
-    return hp!==undefined && (isDungeonVisit(state)||hp!==member.maximumHP)?[{member,hp}]:[];
+    return hp!==undefined && (isDungeonVisit(state)||hp!==member.maximumHP||study?.some(r=>r.id===member.id))?[{member,hp}]:[];
   });
 }
-function recordHP(n:State,p:Adventurer,hp:number,b:CharacterOverlays35){
-  const values={...structuredClone(characterEdit(n,p.id)??p.values),currentHP:hp};
+function recordHP(n:State,p:Adventurer,hp:number,b:CharacterOverlays35,study?:AdventureSettlement15['study']){
+  const values=returnValues(structuredClone(characterEdit(n,p.id)??p.values),p.id,hp,study);
   n.characterEditor??={version:1,revisions:[]};
   n.characterEditor.revisions.push({characterId:p.id,values,combatPowerDelta:editorCombatPowerDelta(character35(b.characters!,p.id),values,b)});
 }
@@ -316,9 +322,9 @@ export function applyAdventureRun15(s: State, sc: Scenario, actor: string, b: Ch
         ? { initialization: { editorRevision: n.characterEditor!.revisions.length } } : {}) };
     if (c.kind === 'return') {
       let editorRevision: number | undefined;
-      const changes=returnHP(state,members);
+      const changes=returnHP(state,members,settlement!.study);
       if(changes.length){
-        for(const {member,hp} of changes) recordHP(n,member,hp,b);
+        for(const {member,hp} of changes) recordHP(n,member,hp,b,settlement!.study);
         n.characterEditor??={version:1,revisions:[]};
         editorRevision = n.characterEditor.revisions.length;
         if (n.courtActions15?.state.strategicItems) initializeStrategicItems15(n, sc);

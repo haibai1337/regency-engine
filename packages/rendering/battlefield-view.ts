@@ -5,6 +5,8 @@ import {
   type SceneFigure,
 } from './scene-presentation';
 import * as THREE from 'three';
+import { battleProbe } from './battlefield-profile';
+import type { BattleImageCache } from './battlefield-cache';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { spriteView } from '../import-tools/sprite-pixels';
 import { createBattlefieldGeometry, sceneTexture } from './battlefield-geometry';
@@ -25,7 +27,7 @@ import {
   advanceRosterPlayback, defaultRoster, fixtureRequests, loadRosterLibrary, rosterFixture, rosterMaterialName, rosterFootprint, RosterSprites,
   type RosterOptions,
 } from './battlefield-roster';
-import { CombatFormations, verifyCombatScene } from './battlefield-combat';
+import { CombatFormations, sameFieldRoster, verifyCombatScene } from './battlefield-combat';
 import { battlefieldRealm } from '../import-tools/battlefield-livery';
 import { ArcherModel, loadArcherAnatomy, type ArcherEquipment } from './archer-model';
 import {
@@ -137,6 +139,7 @@ function battlefieldSky() {
 
 /** Isolated review controller/presentation. No Campaign, campaign dispatcher or campaign RNG enters it. */
 export class BattlefieldView {
+  readonly loaded: Promise<boolean>;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private sky = battlefieldSky();
@@ -266,7 +269,9 @@ export class BattlefieldView {
     private onMetrics: (m: ReviewMetrics) => void,
     private onError: (error: string) => void,
     private sceneId: BattlefieldSceneId = 'BATLP0',
+    private campaignImages?: BattleImageCache,
   ) {
+    const glStart = performance.now();
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -316,7 +321,8 @@ export class BattlefieldView {
     this.observer.observe(host);
     this.resetCamera();
     this.resize();
-    void this.load();
+    battleProbe()?.span('webgl', glStart);
+    this.loaded = this.load();
   }
   private cameraChanged = () => {
     this.pendingInput ??= performance.now();
@@ -343,9 +349,12 @@ export class BattlefieldView {
         false,
         false,
         this.sceneId,
+        !!this.campaignImages,
       );
-      if (this.disposed) return;
+      if (this.disposed) return false;
       this.art = art;
+      battleProbe()?.span('scene', this.started);
+      const sceneStart = performance.now();
       this.terrain = createBattlefieldGeometry(art, art.cells ? { cells: art.cells } : undefined);
       this.scene.add(this.terrain.group);
       this.originalSky = originalPanorama(art);
@@ -373,7 +382,7 @@ export class BattlefieldView {
         }));
       this.scenery.mesh.count = this.scenery.figures.length;
       this.scene.add(this.scenery.mesh);
-      for (const actor of art.pack.actors) {
+      for (const actor of this.campaignImages ? [] : art.pack.actors) {
         const images: SceneImage[] = [],
           offsets: Record<string, number> = {};
         for (const [view, id] of Object.entries(actor.views)) {
@@ -387,10 +396,13 @@ export class BattlefieldView {
       }
       this.setMode('sample');
       this.ready = true;
+      battleProbe()?.span('geometry', sceneStart);
       this.pendingInput = undefined;
       this.frame = requestAnimationFrame(this.tick);
+      return true;
     } catch (error) {
       if (!this.disposed) this.onError(String(error));
+      return false;
     }
   }
   setMode(mode: 'sample' | 'stress') {
@@ -404,7 +416,7 @@ export class BattlefieldView {
     if (this.combatMarkers) this.combatMarkers.visible = false;
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
     this.controls.mouseButtons.MIDDLE = THREE.MOUSE.DOLLY;
-    if (!this.art) return;
+    if (!this.art || this.campaignImages) return;
     this.batches.forEach((batch) => {
       batch.mesh.visible = true;
       batch.figures = [];
@@ -531,7 +543,8 @@ export class BattlefieldView {
       this.environmentMessage = 'Loading Varied HQ. Original map visible…';
       this.environmentLoading = (async () => {
         try {
-          const art = await loadVariedEnvironment(this.abort.signal, this.art!);
+          const groundStart = performance.now();
+          const art = await loadVariedEnvironment(this.abort.signal, this.art!, this.campaignImages);
           if (this.disposed) return;
           const ids = [...new Set(Object.values(this.art!.pack.scenery))];
           const batch = billboardBatch(
@@ -584,7 +597,9 @@ export class BattlefieldView {
           // Canvas rows start at the zenith; equirectangular DataTexture v increases upward.
           this.hdSky.flipY = true;
           this.environmentArt = art;
+          battleProbe()?.span('hq', groundStart);
         } catch (error) {
+          if (this.disposed) return;
           this.releaseEnvironmentArt();
           this.environmentMessage = String(error);
         }
@@ -798,8 +813,10 @@ export class BattlefieldView {
     this.rosterLoadingLabel = rosterMaterialName[material];
     const signal = request.signal;
     this.onMetrics(this.metrics());
+    const preview = this.campaignImages && !this.rosterSprites && this.combat.phase === 'running'
+      ? this.combatFormations : undefined;
     try {
-      const library = this.rosterLibrary ?? (await loadRosterLibrary(signal));
+      const library = this.rosterLibrary ?? (await loadRosterLibrary(signal, this.campaignImages));
       signal.throwIfAborted();
       this.rosterLibrary = library;
       const realms = new Map<string, number>();
@@ -828,6 +845,14 @@ export class BattlefieldView {
           capacity: fullRoster ? profile.rows * profile.columns : 15,
         }));
       });
+      const officers = async (sprites: RosterSprites) => {
+        const start = performance.now();
+        if (!signal.aborted && this.combat)
+          await sprites.prepareOfficers(this.combat.units.flatMap(u => u.commander ? [u.commander.character] : []),
+            this.renderer.capabilities.maxTextureSize, signal);
+        battleProbe()?.span('officers', start);
+      };
+      const spriteStart = performance.now();
       const sprites = await RosterSprites.prepare(
         library,
         requests,
@@ -837,15 +862,26 @@ export class BattlefieldView {
         this.spectator ? (complete, total) => {
           this.rosterLoadingLabel = rosterMaterialName[material] + ' · ' + complete + ' / ' + total;
         } : undefined,
+        preview ? {
+          actions: preview.openingActions(this.combat, this.camera, realms),
+          show: async (opening) => {
+            await officers(opening);
+            signal.throwIfAborted();
+            this.combatRealms = realms;
+            this.combatMaterial = opening.hasEnhanced ? material : 'original';
+            this.rosterSprites = opening;
+            opening.mount(this.scene);
+            this.input();
+          },
+        } : undefined,
       );
-      if (!signal.aborted && this.combat)
-        await sprites.prepareOfficers(this.combat.units.flatMap(u => u.commander ? [u.commander.character] : []),
-          this.renderer.capabilities.maxTextureSize, signal);
+      battleProbe()?.span(material, spriteStart);
+      if (!preview) await officers(sprites);
       if (signal.aborted) {
         sprites.dispose();
         return;
       }
-      this.rosterSprites?.dispose();
+      if (this.rosterSprites !== sprites) this.rosterSprites?.dispose();
       this.combatRealms = realms;
       this.combatMaterial = sprites.hasEnhanced ? material : 'original';
       this.rosterSprites = sprites;
@@ -858,6 +894,7 @@ export class BattlefieldView {
       }
     } catch (error) {
       if (!signal.aborted) {
+        if (preview) this.rosterSprites = undefined;
         this.combatFallback = 'Could not load ' + rosterMaterialName[material];
         if (this.rosterSprites || !fullRoster)
           this.combatFallback += ' · ' + rosterMaterialName[this.combatMaterial] + ' retained';
@@ -1252,13 +1289,20 @@ export class BattlefieldView {
   movementReplay() {
     return exportMovement(this.movementSnapshot());
   }
-  async enterCombat(encounter: CombatEncounter, options?: { spectator: true }) {
+  async enterCombat(encounter: CombatEncounter, options?: {
+    spectator?: true;
+    material?: 'cards' | 'original';
+    replay?: ReturnType<typeof exportCombat>;
+  }) {
     if (encounter.version < 5 && this.sceneId !== 'BATLP0') return;
     if (!this.ready || !this.art) return;
     if (this.combatLoading) return this.combatLoading;
     this.combatLoading = (async () => {
       try {
         const fullRoster = encounter.version >= 4;
+        const reuse = this.campaignImages && this.rosterSprites && !this.rosterRequest &&
+          this.combat && this.combatMaterial === options?.material &&
+          sameFieldRoster(this.combat.encounter, encounter);
         const replace = this.combat && (
           this.combat.encounter.version !== encounter.version ||
           (fullRoster && (this.mode === 'combat' ||
@@ -1275,7 +1319,7 @@ export class BattlefieldView {
             this.art!.loadMs += performance.now() - start;
           }
           if (this.mode !== 'combat') this.resetCamera();
-          this.setMode('sample');
+          if (!reuse) this.setMode('sample');
           this.batches.forEach((batch) => (batch.mesh.visible = false));
           if (!this.guides) {
             this.guides = movementGuides(this.terrain!.floorAt, layout.cells);
@@ -1292,6 +1336,7 @@ export class BattlefieldView {
         if (fullRoster) this.paused = true;
         if (fullRoster && !this.battleEffects) {
           // A missing optional pack must never prevent an encounter from opening.
+          const effectsStart = performance.now();
           const clips = await loadStrikeSequences(this.abort.signal, this.art!).catch(() => undefined);
           if (this.disposed) return;
           if (clips) {
@@ -1302,9 +1347,11 @@ export class BattlefieldView {
             clips?.sequences ?? new Map(), this.renderer.capabilities.maxTextureSize,
           );
           this.scene.add(this.battleEffects.group);
+          battleProbe()?.span('effects', effectsStart);
         }
         this.clearCombatPreview();
         if (replace) {
+          this.battleEffects?.clear();
           const batch = this.combatBatch;
           if (batch) {
             this.scene.remove(batch.mesh);
@@ -1377,9 +1424,16 @@ export class BattlefieldView {
         if (!this.combat) {
           if (encounter.version < 7 && encounter.units.length > 8)
             throw Error('This renderer fixture supports at most eight units');
-          this.combat = createCombat(encounter, this.art!.combatCards!);
+          this.combat = options?.replay
+            ? replayCombat(options.replay, this.art!.combatCards!)
+            : createCombat(encounter, this.art!.combatCards!);
+          if (options?.replay && JSON.stringify(this.combat.encounter) !== JSON.stringify(encounter))
+            throw Error('Different battle replay.');
           this.previousCombat = this.combat;
-          this.selectInitialCommander();
+          if (options?.replay) {
+            this.combatSelection = [];
+            this.combatMessage = 'Saved battle restored. Resume when ready.';
+          } else this.selectInitialCommander();
           if (fullRoster) this.combatFormations = this.createFormations(this.combat);
           else this.combatBatch!.figures = this.combat.units.flatMap((unit) =>
             Array.from({ length: 15 }, (_, n) => ({
@@ -1412,7 +1466,8 @@ export class BattlefieldView {
           this.combatBatch.mesh.count = this.combatBatch.figures.length;
         } else {
           this.combatMarkers!.count = 0;
-          await this.setCombatRoster(false);
+          if (this.campaignImages) this.resetCamera();
+          if (!reuse) await this.setCombatRoster(options?.material ?? 'original');
           if (this.disposed || this.mode !== 'combat') return;
         }
         this.select(undefined);
@@ -1428,7 +1483,10 @@ export class BattlefieldView {
     return this.combatLoading;
   }
   private createFormations(state: CombatState) {
-    return new CombatFormations(state, state.encounter.version >= 5 ? this.terrain!.floorAt : undefined);
+    const start = performance.now();
+    const result = new CombatFormations(state, state.encounter.version >= 5 ? this.terrain!.floorAt : undefined);
+    battleProbe()?.span('formations', start);
+    return result;
   }
   private selectInitialCommander() {
     if (!this.combat || this.combat.encounter.version < 6) return;
@@ -1961,7 +2019,7 @@ export class BattlefieldView {
     }
   };
   private pointerDown = (event: PointerEvent) => {
-    if (this.spectator) return;
+    if (this.spectator || (this.campaignImages && this.combatLoading)) return;
     if (
       event.button === 0 ||
       ((this.mode === 'movement' || this.mode === 'combat') && event.button === 2)
@@ -2123,6 +2181,12 @@ export class BattlefieldView {
   }
   private tick = (now: number) => {
     if (this.disposed || !this.art || !this.terrain) return;
+    // No sample actors or empty full-speed renders behind the campaign loading screen.
+    if (this.campaignImages && (!this.rosterSprites ||
+      (this.paused && this.rosterRequest && this.pendingInput === undefined && now - this.lastTime < 150))) {
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
     // Keep an idle spectator tab light. Resume with a fresh simulation clock.
     if (this.spectator && (this.paused || this.combatEndMs >= 6000) &&
       this.pendingInput === undefined && now - this.lastTime < 250) {
@@ -2252,6 +2316,9 @@ export class BattlefieldView {
       new THREE.Quaternion().setFromUnitVectors(level, direction),
     );
     this.renderer.render(this.scene, this.camera);
+    if (this.mode === 'combat' && this.rosterSprites?.drawn)
+      battleProbe()?.rendered(this.renderer.domElement, this.rosterSprites.enhanced > 0,
+        this.environmentMode === 'varied', this.camera.position.toArray());
     this.frames++;
     if (!this.firstFrameMs) this.firstFrameMs = performance.now() - this.started;
     this.cpuTimes.push(performance.now() - begin);

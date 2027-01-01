@@ -17,8 +17,9 @@ import { npcDecisionForecast15, type EconomicForecast15 } from './economy15';
 import { playerControls } from './fealty';
 import { sha256Text } from './overlay-fingerprint';
 import { findById, frozenLookup, isImmutableData } from './immutable-data';
-import { controllerSlot15, planSpecialController15 } from './warfare15';
+import { controllerSlot15, planSpecialController15, warTargetAvailable15 } from './warfare15';
 import { npcTemplateIndex15 } from './npc-strategy15';
+import { inheritedAllianceToRenounce15 } from './npc-negotiations15';
 
 export const ORIGINAL_AI_ATTEMPTS15 = 50; // Two 25-attempt modes, then a bounded HD pass.
 type OriginalMode15 = NonNullable<Scenario['originalStrategicAI']>['modes'][number];
@@ -113,7 +114,7 @@ function triggeredMode(
     for (const def of targets) {
       const target = def.id,
         active = findById(s.realms, target);
-      if (!active || active.eliminated || active.controller === 'passive') continue;
+      if (!active || !warTargetAvailable15(s, active)) continue;
       const mask = trigger.tests;
       let actualTarget = target;
       const test = (bit: number, condition: () => boolean) => !(mask & (1 << bit)) || condition();
@@ -284,6 +285,11 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
   // All attempts and the existing choice read the same economic snapshot. The
   // shadow below changes only the selector and RNG, neither of which sets prices.
   const decision = strategicDecision15(s, sc, b, true);
+  const strategy = decision.strategy!;
+  const inherited = inheritedAllianceToRenounce15(s, strategy);
+  if (inherited) return {
+    kind: 'renounce-agreement', targetRealmId: inherited, authorization: npcAuthorization15(s, sc, actor),
+  };
   const project = () => planStrategicNPC15(s, sc, b, undefined, undefined, decision, delegatePlayer);
   if (!originalNPCProfile15(sc, actor)) return project();
   const row = cp.originalAI?.realms.find((r) => r.realmId === actor);
@@ -292,7 +298,6 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
   if (cp.orders.some(o => o.authorization.realmId === actor && o.quote.seasonIndex === s.turn &&
       o.quote.round === s.domainTurn!.round && o.status === 'completed' && o.quote.standard && !o.quote.dmControl))
     return project();
-  const strategy = decision.strategy!;
   if (strategy.stage && !strategy.recovering && strategy.memory.units <
       strategy.memory.provinces * 2 + 15) {
     const monster = planMonsterAcquisition15(s, sc, undefined, delegatePlayer, strategy.reserve);
@@ -304,7 +309,7 @@ export function planOriginalNPC15(s: State, sc: Scenario, b: CharacterOverlays35
     intent.selected >= 23 &&
     intent.selected <= 26 &&
     intent.oldEnemy &&
-    s.realms.some((r) => r.id === intent.oldEnemy && !r.eliminated && r.controller !== 'passive') &&
+    s.realms.some((r) => r.id === intent.oldEnemy && warTargetAvailable15(s, r)) &&
     !allied(s, actor, intent.oldEnemy)
       ? intent.oldEnemy
       : undefined);

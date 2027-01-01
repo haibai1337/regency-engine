@@ -324,7 +324,7 @@ export function strategicResult15(
       ),
       ...(death?.successorId
         ? [
-            `Lieutenant succeeds: ${sc.regents?.find((r) => r.id === death.successorId)?.name ?? death.successorId}.`,
+            `${death.landChoice ? "Land's Choice" : 'Lieutenant succeeds'}: ${sc.regents?.find((r) => r.id === death.successorId)?.name ?? death.successorId}.`,
           ]
         : death?.ruler
           ? ['No surviving lieutenant. The NPC realm retains its property with no active ruler.']

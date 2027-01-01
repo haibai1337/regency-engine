@@ -31,6 +31,10 @@ export const characterEditValuesSchema = z
     race: text,
     culture: z.string().max(160),
     alignment: text,
+    heightened: z.strictObject({
+      key: z.enum(['strength','dexterity','constitution','intelligence','wisdom','charisma']),
+      amount: integer.min(1).max(6),
+    }).optional(),
     abilities: z.strictObject({
       strength: score,
       dexterity: score,

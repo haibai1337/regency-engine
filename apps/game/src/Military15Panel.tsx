@@ -1,6 +1,5 @@
 import { CharacterDevelopment } from './CharacterDevelopment';
 import { charterBetween, militaryDestinations15 } from '../../../packages/core/maritime';
-import { CampaignBattlePolicy15 } from './CampaignBattle15';
 import { BattleReport15, mergeProblem15, officerReport15, pendingBattleNotices15, playerBattleReports15 } from './MilitaryNotices15';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SierraActionFrame } from './SierraActionFrame';
@@ -264,7 +263,6 @@ export function Military15Panel(
                   </button>
                 ))}
               </nav>
-              {armyPage === 'March' && <CampaignBattlePolicy15 {...props} />}
             </>
           )}
           {muster && (

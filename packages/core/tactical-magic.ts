@@ -1,6 +1,7 @@
 import { spellSlots35 } from './character-rules35';
 import type { TacticalCharacter } from './tactical-character-state';
 import { COMBAT_PROFILES } from './tactical-profiles';
+import { FEAR_ID } from './blood-abilities15';
 
 type BattleResult = 'R' | 'D' | 'N';
 type Element = 'fire' | 'cold' | 'magic';
@@ -8,7 +9,7 @@ type School = 'wizard' | 'priest';
 export interface TacticalMagicProfile {
   readonly id: number;
   readonly name: string;
-  readonly type: 'spell' | 'item';
+  readonly type: 'spell' | 'item' | 'blood';
   readonly school: School | null;
   readonly level: number;
   readonly result: BattleResult;
@@ -79,8 +80,13 @@ function charged(ids: number[], name: string, element: Element, restricted = tru
     }),
   );
 }
+const fear: TacticalMagicProfile = Object.freeze({
+  id: FEAR_ID, name:'Fear', type:'blood', school:null, level:0,
+  result:'N', damage:0, delayRounds:2, undeadOnly:false, element:'magic',
+});
 const profiles = new Map(
   [
+    fear,
     ...spells,
     ...charged([91, 248, 249], 'Wand of Fire', 'fire'),
     ...charged([92, 250, 251], 'Wand of Frost', 'cold'),
@@ -221,6 +227,7 @@ export function tacticalMagicTargetError(nativeId: number, targetIcon: number): 
   const p = profiles.get(nativeId);
   if (!p) return 'No battlefield effect for this spell or item.';
   if (!COMBAT_PROFILES[targetIcon]) return 'Missing military target.';
+  if (nativeId === FEAR_ID && targetIcon === 26) return 'Undead are immune to Fear.';
   if (p.undeadOnly && targetIcon !== 26) return 'Turn Undead requires a skeleton unit.';
   return null;
 }

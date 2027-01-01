@@ -8,10 +8,12 @@ import { CHARACTER_EDITOR_REVISION_LIMIT, characterEdit } from './character-edit
 import { editorCombatPowerDelta, originalEditorValues } from './character-editor';
 import { recordCharacterExperience15 } from './character-experience15';
 import { recordCharacterDeath15 } from './intelligence15';
+import type { AutoBattle15 } from './auto-officers15';
 import { overlayFingerprint } from './overlay-fingerprint';
 import { campaignTacticalCharacter, type TacticalCharacter } from './tactical-characters';
 import type { characterOutcome } from './tactical-commanders';
 import { availableBattleSpells, readyBattleItems } from './tactical-magic';
+import { openPack15 } from './strategic-items15';
 
 type Outcome = ReturnType<typeof characterOutcome>;
 type Attachment = { unit: string; character: TacticalCharacter; prepared: number[] };
@@ -85,7 +87,7 @@ function returnedValues(
     const admitted=officer.inventory.find(v=>v.id===item.instanceId);
     const tracked=admitted?.instanceId?state.courtActions15!.state.strategicItems?.instances.find(i=>i.id===admitted.instanceId&&i.ownerId===officer.id&&!i.consumed):undefined;
     const local=values.inventory.find(v=>v.id===item.instanceId&&v.originalItemId===item.nativeId);
-    const copy=tracked??local;
+    const copy=admitted?.instanceId ? tracked : local;
     if (
       item.instanceId !== opening.instanceId ||
       item.nativeId !== opening.nativeId ||
@@ -125,13 +127,38 @@ function trappedOfficers(state: State, destinations: ReadonlyMap<string, string 
 export function commitAutoOfficers15(
   state: State, scenario: Scenario, overlays: CharacterOverlays35,
   engagementId: string, destinations: ReadonlyMap<string, string | null>,
-  battlefield: string, fallen?: ReadonlySet<string>,
+  battlefield: string, auto?: AutoBattle15,
 ) {
   const lost = trappedOfficers(state, destinations);
-  for (const id of fallen ?? []) lost.add(id);
-  if (!lost.size) return { rulerDeaths: [] };
+  const revisions: NonNullable<ReturnType<typeof returnedValues>>[] = [];
+  for (const [id, { characterId, outcome, injury, teleported }] of auto?.officers ?? []) {
+    if (!outcome) continue;
+    if (outcome === 'duel' || outcome === 'blocked-retreat') {
+      lost.add(id);
+      continue;
+    }
+    const deployment = state.characters?.find(d => d.id === id && d.regentId === characterId);
+    if (!deployment || lost.has(id)) throw Error('Invalid Auto officer return.');
+    if (injury) {
+      const source = character35(overlays.characters!, characterId);
+      const values = structuredClone(characterEdit(state, characterId) ?? originalEditorValues(source));
+      values.currentHP = injury.hp;
+      revisions.push({ characterId, values, combatPowerDelta: editorCombatPowerDelta(source, values, overlays) });
+    }
+    const withdrew = deployment.provinceId !== battlefield;
+    state.log.push({
+      turn: state.turn, code: withdrew ? 'army.retreated' : 'officer.survived', realmId: deployment.realmId,
+      data: {
+        province: battlefield, characterId, outcome,
+        ...(withdrew && { destination: deployment.provinceId }),
+        ...(teleported && { teleport: true }),
+        ...(injury && { hpLost: injury.loss, remainingHP: injury.hp }),
+      },
+    });
+  }
+  if (!lost.size && !revisions.length) return { rulerDeaths: [] };
   const key = 'battle-' + overlayFingerprint([state.turn, state.domainTurn!.round, engagementId]);
-  return settleOfficers(state, scenario, overlays, key, lost, [], [], [], battlefield);
+  return settleOfficers(state, scenario, overlays, key, lost, [], revisions, [], battlefield, auto);
 }
 
 export function commitTacticalOfficers15(
@@ -204,6 +231,9 @@ export function commitTacticalOfficers15(
       throw Error('Officer return differs from the verified battle opening.');
     if (result.dead) lost.add(ch.deploymentId);
     const hp = lost.has(ch.deploymentId) ? 0 : result.hp;
+    // The opening can read an untouched personal pack lazily. Settle charges
+    // against those same instances, including on an officer's first battle.
+    if (result.items.length) openPack15(state, scenario, ch.id);
     const revision = returnedValues(state, overlays, ch, result, hp);
     if (revision) revisions.push(revision);
     if (hp > 0 && result.xp > 0)
@@ -227,6 +257,7 @@ function settleOfficers(
   revisions: NonNullable<ReturnType<typeof returnedValues>>[],
   awards: Parameters<typeof recordCharacterExperience15>[2][],
   battlefield?: string,
+  auto?: AutoBattle15,
 ) {
   const court = state.courtActions15!.state;
   const casualties = [...lost].map((id) => {
@@ -236,16 +267,13 @@ function settleOfficers(
     const leader = rulingRegent(scenario, d.realmId, state)?.id === actor;
     if (!attachments.some((a) => a.character.id === actor)) {
       const prior = characterEdit(state, actor);
-      if (prior?.currentHP != null && prior.currentHP > 0) {
-        const values = { ...structuredClone(prior), currentHP: 0 };
+      if (auto?.version === 6 || (prior?.currentHP != null && prior.currentHP > 0)) {
+        const source = character35(overlays.characters!, actor);
+        const values = { ...structuredClone(prior ?? originalEditorValues(source)), currentHP: 0 };
         revisions.push({
           characterId: actor,
           values,
-          combatPowerDelta: editorCombatPowerDelta(
-            character35(overlays.characters!, actor),
-            values,
-            overlays,
-          ),
+          combatPowerDelta: editorCombatPowerDelta(source, values, overlays),
         });
       }
     }
@@ -272,6 +300,9 @@ function settleOfficers(
     // which may already have reached its refuge.
     if (battlefield) deployment.provinceId = battlefield;
     if (guard) deployment.provinceId = guard.character.provinceId;
+    const cause = auto?.version === 6
+      ? auto.officers.get(deployment.id)?.outcome === 'duel' ? 'duel' : 'blocked-retreat'
+      : undefined;
     const death = recordCharacterDeath15(
       state,
       scenario,
@@ -280,11 +311,12 @@ function settleOfficers(
       key + '-' + index,
       2,
       overlays,
+      cause,
     );
     if (court.militaryRules15?.version === 2)
       state.log.push({
         turn: state.turn, code: 'officer.fallen', realmId: deployment.realmId,
-        data: { province: deployment.provinceId, characterId: actor },
+        data: { province: deployment.provinceId, characterId: actor, ...(cause && { outcome: cause }) },
       });
     if (death) rulerDeaths.push(death);
   }

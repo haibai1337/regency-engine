@@ -275,6 +275,9 @@ export function campaignTacticalCharacter(
       h.deploymentId === deployment.id &&
       h.season <= state.turn,
   );
+  const chosen = court?.intelligence?.deaths.some(d =>
+    d.realmId === (deployment.originRealm ?? realm.id) && d.successorId === characterId &&
+    d.landChoice?.deploymentId === deployment.id && d.season <= state.turn);
   if (
     !(
       original &&
@@ -282,7 +285,7 @@ export function campaignTacticalCharacter(
       original.sourceId === deployment.sourceId &&
       original.realmId === (deployment.originRealm ?? realm.id)
     ) &&
-    !(hired && deployment.sourceId === characterId)
+    !((hired || chosen) && deployment.sourceId === characterId)
   )
     throw Error('The character deployment is missing its original or employment record.');
   return snapshot(scenario, overlays, deployment, ruler ? 'regent' : 'lieutenant', {

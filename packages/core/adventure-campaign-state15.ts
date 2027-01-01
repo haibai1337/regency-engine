@@ -20,6 +20,7 @@ export const adventureDiscovery15Codec = z.strictObject({
 });
 export const adventureCourtRequests15 = [
   z.strictObject({ kind: z.literal('adventure-enable'), authorization, catalog: z.json(), proof: z.json() }),
+  z.strictObject({ kind: z.literal('adventure-policy'), authorization, enabled: z.boolean() }),
   z.strictObject({ kind: z.literal('adventure-checkpoint'), authorization, orderId: id,
     tick: count.max(72000), inputs: count.max(8192), digest: hash }),
 ] as const;
@@ -76,8 +77,11 @@ const session = z.strictObject({ ...sessionBody, version: visitVersion, authorit
 });
 export const adventureSettlementSchema=z.strictObject({
   claims:z.array(id).max(8192),
+  study:z.array(z.strictObject({id,source:id,spells:z.array(z.strictObject({
+    id:z.string().min(1).max(100).regex(/^[a-z][a-z ']*$/),level:count.min(1).max(9),classId:z.literal('wizard')
+  })).min(1).max(5)})).max(4096).optional(),
   shares:z.array(z.strictObject({id,killXP:count,questXP:count,goldXP:count,gp:count,banked:count,lethal:z.boolean()})).max(4),
-  awards:z.array(z.strictObject({ownerId:id,instanceId:id,sourceIndex:count,nativeType:count,originalItemId:count,charges:count.nullable()})).max(4096),
+  awards:z.array(z.strictObject({ownerId:id,instanceId:id,sourceIndex:count,nativeType:count,originalItemId:count,charges:count.nullable(),worn:z.literal(true).optional()})).max(4096),
   equipment:z.array(z.strictObject({id,ownerId:id,charges:count.nullable(),worn:z.boolean(),consumed:z.boolean()})).max(4000),
 });
 export type AdventureSettlement15=z.infer<typeof adventureSettlementSchema>;

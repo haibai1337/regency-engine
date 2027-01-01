@@ -68,6 +68,7 @@ export function checkCaveScene(bytes: Uint8Array) {
   const get = (name: string) => scene.sections.find(s => s.name === name)?.lines.join(' ').replace(/\s+/g,' ');
   if (scene.wad.toUpperCase() !== 'DOOM2MW.WAD' || scene.palette.toUpperCase() !== 'NOVA_D' ||
       get('QuestThingType') !== '393' || get('Exit') !== '1 513 doom_mw') throw Error('Unqualified Malentor cave scene.');
+  return scene;
 }
 
 export function joinMalentorMaps(tower: AdventureSpace, cave: AdventureSpace) {
@@ -201,8 +202,8 @@ export interface AdventureSpace {
   bsp: SceneBsp;
   cells: { id: number; sector: number; points: { x: number; y: number }[] }[];
 }
-export function decodeCaveSpace(wadBytes: Uint8Array, sceneBytes: Uint8Array): AdventureSpace {
-  checkCaveScene(sceneBytes);
+export function decodeCaveSpace(wadBytes: Uint8Array, sceneBytes: Uint8Array) {
+  const scene = checkCaveScene(sceneBytes);
   const wad = decodeBattlefieldWad(wadBytes), bsp = decodeSceneBsp(wad, wadBytes);
-  return { wad, bsp, cells: sceneCells(wad, bsp) };
+  return { wad, bsp, cells: sceneCells(wad, bsp), scene };
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { battleProbe } from './battlefield-profile';
 import type { SceneImage } from './battlefield-art';
 import { sceneTexture } from './battlefield-geometry';
 export type SceneFigure = {
@@ -30,12 +31,14 @@ export function sceneIllumination(roots: THREE.Object3D[]) {
     for (const material of Array.isArray(object.material) ? object.material : [object.material])
       if (material instanceof THREE.MeshBasicMaterial && !colors.has(material)) colors.set(material, material.color.clone());
   });
-  let lit = false;
+  let lit: boolean | 'azrai' = false;
   return {
-    set(active: boolean) {
+    set(active: boolean | 'azrai') {
       if (lit === active) return;
       for (const [material, original] of colors) {
-        if (active) material.color.setScalar(1);
+        if (active==='azrai') material.color.setRGB(Math.min(1,original.r*1.5),
+          Math.min(1,original.g*1.5),Math.min(1,original.b*1.5));
+        else if (active) material.color.setScalar(1);
         else material.color.copy(original);
       }
       lit = active;
@@ -49,6 +52,7 @@ function atlas<T extends FrameGeometry>(
   // Align roster cells to the coarsest sampled mip. Even at an eightfold
   // reduction a full transparent texel separates adjacent silhouettes.
   const padding = coverage ? 8 : 2;
+  const start = performance.now();
   const span = (size: number) => (coverage ? Math.ceil(size / 8) * 8 : size) + 2 * padding;
   const cw = span(Math.max(...images.map((f) => f.width))),
     ch = span(Math.max(...images.map((f) => f.height)));
@@ -89,6 +93,7 @@ function atlas<T extends FrameGeometry>(
   texture.generateMipmaps = coverage;
   texture.minFilter = coverage ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+  battleProbe()?.span('atlas', start);
   return { frames, texture, width, height, bytes: rgba.length };
 }
 export function billboardBatch(images: SceneImage[], capacity: number, maxTexture: number, coverage = false) {

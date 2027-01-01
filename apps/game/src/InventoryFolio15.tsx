@@ -1,5 +1,5 @@
 import type { InventoryView } from './CharacterInventory';
-import { STRATEGIC_ITEMS15, itemSlot15, itemUse15, personalItems15 } from '../../../packages/core';
+import { STRATEGIC_ITEMS15, itemPower15, itemSlot15, itemUse15, personalItems15 } from '../../../packages/core';
 import {
   Equipped,
   FolioFooter,
@@ -114,7 +114,8 @@ function Rack({ view, book }: { view: InventoryView; book: boolean }) {
           const worn = instances.some((i) => i.worn) || row.worn;
           const charges = instances.length === 1 ? row.charges : null;
           const spell = loaded?.spells.find((s) => s.itemId === id);
-          const name = itemName(it);
+          const power = model.blood?.find(p=>p.id===id);
+          const name = power?.name ?? itemName(it);
           const choose = () => {
             setSelectedId(active ? null : id);
             setNotice('');
@@ -143,6 +144,7 @@ function Rack({ view, book }: { view: InventoryView; book: boolean }) {
               </div>
               <div className="armory-item-name">
                 {name}
+                {power && <small>{power.mode}</small>}
                 {worn && <small>Worn</small>}
                 {charges != null && charges < 255 && (
                   <small>
@@ -325,6 +327,10 @@ function ItemRecord({ view, details }: { view: InventoryView; details?: Personal
 // Descriptive text for the personal effects in personal-items15 and adventure-party.
 // Only an existing command or the expedition itself can apply them.
 function personalEffect(id: number) {
+  id=itemPower15(id);
+  if(id===27||id===28)return 'While carried by a '+(id===27?'good':'evil')+' cleric, +1 Wisdom and +1 effective cleric level in Adventures.';
+  if(id>=47&&id<=49)return '+1 effective wizard level in Adventures for a '+['neutral','evil','good'][id-47]+' wizard while carried.';
+  if(id>=129&&id<=131)return 'A wizard can read this once in an Adventure. Study '+[5,3,1][id-129]+' unknown spells of ranks '+['1–3','4–6','7–9'][id-129]+' and prepare them after returning.';
   if ((id >= 73 && id <= 76) || (id >= 30 && id <= 32))
     return (
       '+' +
@@ -337,19 +343,29 @@ function personalEffect(id: number) {
     return 'In an Adventure, temporarily boosts attack and damage according to the recipient’s Strength.';
   if (id >= 83 && id <= 87) return 'In an Adventure, temporarily adds +' + (id - 82) + ' AC.';
   const uses: Record<number, string> = {
-    22: 'Increases party speed',
+    21: 'Slows the party’s fall',
+    22: 'Doubles speed and adds 1 AC',
     23: 'Improves party movement and jumping',
+    24: 'Turns undead as a level 6 priest',
+    25: 'Lets the party walk on water',
     26: 'Heals 1d3 HP',
+    29: 'Opens keyed doors automatically while carried',
+    35: 'Unlocks blue gem doors',
+    36: 'Unlocks green gem doors',
+    37: 'Unlocks doors sealed for the Gem of Passage',
+    38: 'Moves the party to a safe map location',
     50: 'Deals 2d6 damage',
-    64: 'Grants temporary invulnerability',
-    65: 'Grants flight',
+    63: 'Shrinks the party to one quarter size',
+    64: 'Grants temporary invulnerability to a warrior',
+    65: 'Floats the party above the floor at walking speed',
     66: 'Protects the party from fire',
     67: 'Grants flight',
     68: 'Heals 2d4 + 2 HP',
     69: 'Heals 3d6 + 3 HP',
-    72: 'Increases jump height',
+    70: 'Slows the party’s fall',
+    72: 'Doubles the party’s jump range',
     82: 'Revives a fallen companion',
-    88: 'Heals 3d6 + 3 HP',
+    88: 'A cleric can heal 6–21 HP per use. A full staff has 3 charges',
     89: 'Deals 1d6 damage',
     90: 'Detects enemies',
     91: 'Deals 6d6 damage',
@@ -357,7 +373,9 @@ function personalEffect(id: number) {
     93: 'Illuminates the party',
     94: 'Deals 6d6 damage',
     95: 'Detects magic',
+    96: 'Petrifies one foe on a failed save',
     97: 'Detects secrets',
+    98: 'Adds two priest caster levels for 180 seconds',
   };
   if (uses[id]) return 'Adventure use · ' + uses[id] + '.';
   if (id === 71) return 'Grants fire resistance in Adventures while worn.';
@@ -366,27 +384,43 @@ function personalEffect(id: number) {
     : 'No strategic use recorded.';
 }
 
-function ReferenceBook({ view }: { view: InventoryView }) {
+function ReferenceBook({ view, details }: { view: InventoryView; details?: PersonalDetails }) {
   const { category, selected, description, magic, model, preparation } = view;
   const blood = category === 'IC_BLOODAB';
+  const power = blood && model.blood?.find(p=>p.id===selected?.item.itemId);
+  const known = category === 'IC_REALM_SPELL' && !selected && !magic && details?.realmBook;
   return (
-    <section className="folio-book reference-book">
+    <section className="folio-book reference-book" data-blood={blood}>
       <Rack view={view} book />
       <article className="armory-page">
-        <h3>{magic ? 'Birthright 1.5' : 'Sierra record'}</h3>
+        <h3>{blood ? 'Blood Abilities · 1.5' : known ? 'Known in this campaign' : magic ? 'Birthright 1.5' : 'Sierra record'}</h3>
         <div className="folio-scroll" key={String(!!magic) + category + view.selectedId}>
           {!magic && (
             <Emblem
               name={blood ? 'bloodstone' : category === 'IC_REALM_SPELL' ? 'realm' : 'astrolabe'}
             />
           )}
-          {selected && <h4>{itemName(selected.item)}</h4>}
-          {magic ||
-            (selected ? (
-              <p>{description}</p>
-            ) : (
-              <p>Choose {blood ? 'an ability' : 'a spell'} to read the original entry.</p>
-            ))}
+          {selected && <h4>{power ? power.name : itemName(selected.item)}</h4>}
+          {power && <>
+            <strong>{power.mode}{model.deceased ? ' · Deceased' : power.limit ? ' · Adventure' : ''}</strong>
+            <p>{power.effect}</p>
+            {!!power.limit && !model.deceased && <p>
+              {power.limit}/{power.limit} per expedition · 1s recovery
+              {power.id===218 && <><br />Battle · Commanders &amp; magic · 2.5s recovery</>}
+            </p>}
+            {details?.hdBlood?.ids.includes(power.id) && (
+              <details>
+                <summary>HD interpretation</summary>
+                <p>{details.hdBlood.note}</p>
+              </details>
+            )}
+          </>}
+          {known && <p>{known.map((entry) => entry.name).join(' · ') || 'No known realm spells.'}</p>}
+          {magic}
+          {!magic && selected && !power && <p>{description}</p>}
+          {!magic && !selected && (!known || view.rows.length > 0) && (
+            <p>Choose {blood ? 'an ability' : 'a spell'} to read the original entry.</p>
+          )}
           {preparation && <p>Personal preparation is available through the Spellbook.</p>}
           {category === 'IC_REALM_SPELL' && !!model.learnedSpells.length && (
             <p>
@@ -395,7 +429,7 @@ function ReferenceBook({ view }: { view: InventoryView }) {
             </p>
           )}
         </div>
-        <div className="armory-actions">{view.actionButtons}</div>
+        {!blood && <div className="armory-actions">{view.actionButtons}</div>}
       </article>
     </section>
   );
@@ -422,7 +456,7 @@ export function InventoryFolio15({ view }: { view: InventoryView }) {
     : 'Missing source inventory · possessions remain unverified';
   return (
     <>
-      <FolioHeader model={model.status} pack={pack} title={book ? 'Spellbook' : 'Inventory'} />
+      <FolioHeader model={model.status} pack={pack} title={category==='IC_BLOODAB' ? 'Blood Abilities' : book ? 'Spellbook' : 'Inventory'} />
       <div className="armory-content">
         <div role="group" aria-label="Inventory categories" className="armory-tabs">
           {INVENTORY_CATEGORIES.map((tab, i) => (
@@ -438,7 +472,7 @@ export function InventoryFolio15({ view }: { view: InventoryView }) {
           ))}
         </div>
         {book ? (
-          <ReferenceBook view={view} />
+          <ReferenceBook view={view} details={details} />
         ) : (
           <div className="armory-columns">
             <section className="armory-owner">
@@ -474,6 +508,7 @@ export function InventoryFolio15({ view }: { view: InventoryView }) {
               ? 'Loading Inventory…'
               : view.preparation
                 ? PREPARATION_UNAVAILABLE
+                : category==='IC_BLOODAB' ? 'Select an ability to see its effects. Use active powers during an expedition or battle.'
                 : evidence ||
                   (view.copy
                     ? 'Choose a numbered slot to assign or clear a shortcut.'

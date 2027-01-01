@@ -1,29 +1,40 @@
 # Regency Engine
 
-An open-source engine for *Birthright: The Gorgon's Alliance* (1997).
+An open-source engine for *Birthright: The Gorgon's Alliance* (1997). The standard Birthright 1.5 campaign spans **224 provinces**, including Mieres and Kiergard.
 
-**0.9-b3.1 · Beta 3 Patch 1**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
+**0.9-b3.2 · Beta 3 Patch 2**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
 
-## [Download Regency Engine 0.9-b3.1 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip)
+## [Download Regency Engine 0.9-b3.2 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip)
 
-The **full ZIP** includes Patch 1, the Windows runtime and HD artwork. Extract it to a new folder and run `RegencyEngine.exe`. You need your own copy of the original PC game. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1.zip.sha256)
+**Already playing Patch 1?** Open **Settings → Updates** at the main menu, choose **Preview** and click **Check for updates**. Choose **Update and restart**. The launcher shows **Engine 0.9-b3.2** and **HD 0.9-b3.1** after the update.
 
-**Already on Beta 3?** [Download the small Patch 1 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.1/RegencyEngine-0.9-b3.1-patch.zip.sha256). It works with both the original and fixed Beta 3 installations. Choose one download.
+The [full ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip) includes the Windows runtime, HD artwork and both patches. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip.sha256)
 
-[Install and play](INSTALLATION.md) · [0.9-b3.1 release](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.1) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
+For a manual upgrade from any Beta 3 installation, use the [cumulative Patch 2 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2-patch.zip.sha256).
 
-**Start a new Birthright 1.5 campaign.** The expanded map has a different campaign identity. Different betas share their save slots. Back up the entire `%LOCALAPPDATA%\RegencyEngine\saves` folder, including `.previous` files, before playing.
+[Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Patch 2 on GitHub](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.2) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-As the ruler of **Kiergard**, you begin as a vassal of the Gorgon. Your ten provinces border a dangerous frontier. In the south, choose Arron Vaumel to govern Mieres, charter a ship or follow a letter to Seaward. See the [changelog](CHANGELOG.md).
+**Back up your saves and start a new Birthright 1.5 campaign, even if you played Patch 1.** The new starting blood abilities change campaign data. All betas share `%LOCALAPPDATA%\RegencyEngine\saves`. Copy the whole folder, including `.previous` files, before updating. Keep your existing Beta 3 disc import.
+
+## What’s new in Patch 2
+
+- **Blood abilities** give your choice of regent, envoy and expedition leader more weight. All nine characters from Mieres and Kiergard have their own starting powers.
+- **Adventure magic** expands the spellbook, map targeting and equipment effects. Use Locate Object to track your goal or Travel to bring your party back to explored ground.
+- **Adventure music** follows the current map and switches during fights. Leaving the adventure resumes the campaign track where it paused.
+- **Auto battles** can leave defeated officers wounded. AI realms can find a new ruler through Land’s Choice or enter an interregnum.
+- **Map and battle improvements** make borders, realm names, wars, rebellions and occupations easier to spot. Tactical battles favor visible units when loading HD artwork.
+- **Game & Audio** lets you toggle Adventures and Tactical Battles independently. Kiergard and Mieres can now leave the opening Council with Adventures enabled.
+
+See [all changes](CHANGELOG.md) for previous releases.
 
 ## Getting started
 
 You need your own legally obtained copy of the original PC game. Final Beta supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
 
-1. Close the game. Extract the **full ZIP** to a new writable folder. If you chose the **small patch** instead, copy everything inside the extracted `RegencyEngine-0.9-b3.1-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
+1. Close the game. Extract the **full ZIP** to a new writable folder. For the **manual patch**, copy everything inside the extracted `RegencyEngine-0.9-b3.2-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
 2. Run `RegencyEngine.exe`. New players should select their game image and choose **Import & Continue**. Players upgrading from Beta 2 or earlier need to reimport via **Repair game files**. A complete Beta 3 import still works.
 
-The Windows executable is unsigned and Windows may show a warning. See the [installation guide](INSTALLATION.md) for disk space, verification and repair. The [previous Beta 3 Fixed ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3/RegencyEngine-0.9-b3-fixed.zip) remains available.
+The Windows executable is unsigned and Windows may show a warning. See the [installation guide](INSTALLATION.md) for disk space, verification and repair. [Patch 1](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.1) remains available for earlier campaigns.
 
 ## A return to Anuire
 
@@ -33,11 +44,11 @@ Regency Engine runs **Birthright HD**. This free, unofficial fan project aims to
 
 ## What you can play in the Final Beta
 
-- **Legacy** has 206 provinces, 51 domains and 116 regent records. **Birthright 1.5** adds eight provinces in Mieres and ten in Kiergard for a total of 224. Expanded faction selection opens additional starts. Only a subset of regents can lead a campaign.
+- **Birthright 1.5** has 224 provinces, 60 domains and 125 regent records. Choose from 20 rulers in Classic or 34 landed domains in Unrestricted. Mieres adds eight provinces and Kiergard adds ten to the **Legacy** map of 206 provinces, 51 domains and 116 regent records.
 - **Realm management** brings together holdings, taxation, trade, diplomacy, warfare and realm magic. Strategic AI runs the other domains. Manage your characters and choose who will take the field.
 - **Birthright 1.5** offers tactical battles across 16 battlefields alongside automatic resolution. Choose up to four adventurers, manage equipment and prepared spells, and return with the items you recover. Seaward is a separate, newly authored voyage.
 - **Presentation** includes Original and Relief map views, enhanced portraits, terrain and battle art.
-- **Offline play** uses local saves and a one-time import from your copy of the game. By default the launcher checks the **Preview** channel and waits for you to start a download. It keeps an existing **Stable** preference. Change the channel or disable checks in **Options → Updates**.
+- **Offline play** uses local saves and a one-time import from your copy of the game. By default the launcher checks the **Preview** channel and waits for you to start a download. It keeps an existing **Stable** preference. Change the channel or disable checks in **Settings → Updates**.
 
 Classic rules use seasonal declarations of war. Enhanced rules allow wars to continue across seasons. Faction access is a separate setting. For tactical combat and adventures, choose Birthright 1.5 when starting a campaign.
 
@@ -55,13 +66,13 @@ AI decisions can be uneven and some turns take longer than others. Dungeon art a
 
 ## Help test the game
 
-Try a favorite domain or an unfamiliar start. If a treaty ends unexpectedly or a battle goes wrong, tell us how to reproduce it. Open an issue with the version, campaign settings, steps and expected result. Please keep disc files and personal information out of reports.
+Try a favorite domain or an unfamiliar start. If a treaty ends unexpectedly or a battle goes wrong, tell us how to reproduce it. Open an issue with the engine and HD versions, campaign settings, steps and expected result. Please keep disc files and personal information out of reports.
 
 For ideas, fixes and build instructions, see [Contributing](CONTRIBUTING.md) and [Building](BUILDING.md).
 
 ## License and credits
 
-Copyright © 2026 Regency Engine contributors. The Regency Engine code, including its launcher, importer and build scripts, is available under the GNU General Public License, version 2 or any later version, without warranty. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). The code license does not cover the original game, setting, trademarks or HD artwork.
+Copyright © 2026–2027 Regency Engine contributors. The Regency Engine code, including its launcher, importer and build scripts, is available under the GNU General Public License, version 2 or any later version, without warranty. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). The code license does not cover the original game, setting, trademarks or HD artwork.
 
 The Windows build uses [FFmpeg](https://ffmpeg.org/) under the [LGPL 2.1 or later](https://opensource.org/license/lgpl-2-1) through Electron 45.8.2. The [release notes](RELEASE_NOTES.md#source-code) list the source archives for the engine and FFmpeg.
 

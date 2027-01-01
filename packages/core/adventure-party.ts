@@ -1,7 +1,10 @@
-import { personalPreparation15 } from './personal-magic15';
-import { offensiveItem15,gearAllowed15, itemCapacity15, itemSlot15, itemUse15, nativeItem15, normalizeEquipment15 } from './personal-items15';
-import { passages } from './seaward-world';
-import { playableSites as expeditions } from './adventure-expeditions';
+import { hostileMagic15, monsterResistance, undead15, spellSave15, magicResistance15, blindPenalty15, type MagicEnemy15 } from './adventure-magic15';
+export { undead15 } from './adventure-magic15';
+import { personalPreparation15, readTome15, spellTarget15 } from './personal-magic15';
+import { personalItems15, personalBonuses15, itemPower15, personalTome15, carriedBook15, isWarrior15, offensiveItem15,gearAllowed15, itemCapacity15, itemSlot15, itemUse15, nativeItem15, normalizeEquipment15 } from './personal-items15';
+import { passages, below } from './seaward-world';
+import { playableSites as expeditions, levels } from './adventure-expeditions';
+import { adventureBloodLimit15, bloodWrath15, bloodName15, fearDC15, hasBlood15, savesAgainstFear15 } from './blood-abilities15';
 import type { z } from 'zod';
 import {
   partyMembers,
@@ -13,6 +16,7 @@ import {
   jumpSpeed,
   runningJumpSpeed,
   stepGravity,
+  waterSector15,
   adventureLineClear,
   sectorAt,
   climbStep,
@@ -21,9 +25,10 @@ import {
   type AdventureState,
   type AdventureMotion,
 } from './adventure-exploration';
-import { opponents } from './adventure-malentor';
+import { opponents, raiseTowerDoor, swingingLine, lockType } from './adventure-malentor';
 import { randomInt } from './random';
-import { CAVE } from '../import-tools/adventure';
+import { abilityModifier35, derivedCombat35 } from './character-rules35';
+import { CAVE, PALACE_QUEST } from '../import-tools/adventure';
 
 import { type PartyCommand, type PartyOrder as Order } from './adventure-party-command';
 type Position = AdventureState['position'];
@@ -49,11 +54,12 @@ export interface PartyMember {
   since: number;
   until: number;
   items: number[];
-  ring?: number;
   spells: ReturnType<typeof personalPreparation15>;
+  bloodSpent?: Record<number,number>;
   kills: number[];
   lethal?: boolean;
-  effects: {name:string;until:number;armor?:number;attack?:number;damage?:number}[];
+  effects: {name:string;until:number;armor?:number;attack?:number;damage?:number;strength?:number;baseAC?:number}[];
+  readings?: {thing?:number;instanceId?:string;spells:ReturnType<typeof readTome15>}[];
   pack: Adventurer['values']['inventory'];
   gear: {attack:number;damage:number;armor:number;saves:number;resistance:number;weapon?:number};
   fireRing: boolean;
@@ -63,6 +69,7 @@ export interface PartyMember {
   wandUses: number;
 }
 export interface AdventureParty {
+  located?: number;
   active: number;
   members: PartyMember[];
   charges: Record<number, number>;
@@ -87,24 +94,75 @@ export function gearStats(h:PartyMember) {
   normalizeEquipment15(values);
   const items=h.pack.filter(i=>i.slot);
   const sum=(field:'attackBonus'|'damageBonus'|'armorBonus'|'saveBonus')=>items.reduce((n,i)=>n+i[field],0);
+  const bonus=personalBonuses15(values);
+  const base=h.sheet.values.abilities;
+  const strength=abilityModifier35(bonus.abilities.strength)-abilityModifier35(base.strength);
+  const dexterity=abilityModifier35(bonus.abilities.dexterity)-abilityModifier35(base.dexterity);
+  // Replace isolated odd/even editor previews with one combined modifier.
+  const projected=items.filter(i=>[33,34,39,42].includes(i.originalItemId??0));
+  const preview=(key:'attackBonus'|'damageBonus'|'armorBonus')=>projected.reduce((n,i)=>n+i[key],0);
+  const combat=(improved:boolean)=>derivedCombat35(values.classes.flatMap(c=>
+    Array.from({length:c.level+(improved?bonus.level(c.classId):0)},()=>c)),
+    improved?bonus.abilities:base,values.feats,values.race);
+  const bab=combat(true).baseAttack-combat(false).baseAttack;
   const weapon=items.find(i=>i.slot==='weapon')?.originalItemId??undefined;
   const focused=h.sheet.values.feats.some(f=>f.id==='weaponFocus'&&f.target===(weapon===122||weapon===10?'longsword':weapon===7?'dagger':weapon===116||!weapon&&!h.sheet.values.stowedWeapon&&h.sheet.equipment.nativeWeapon===9?'heavy-mace':''));
   return {
-    attack:sum('attackBonus')-h.sheet.equipment.modifiers.attack+Number(focused),
-    damage:sum('damageBonus')-h.sheet.equipment.modifiers.damage,
-    armor:h.sheet.values.armorClass===null?sum('armorBonus')-h.sheet.equipment.modifiers.armor:0,
+    attack:sum('attackBonus')+bab+strength-preview('attackBonus')-h.sheet.equipment.modifiers.attack+Number(focused),
+    damage:sum('damageBonus')+strength-preview('damageBonus')-h.sheet.equipment.modifiers.damage,
+    armor:h.sheet.values.armorClass===null?sum('armorBonus')+dexterity-preview('armorBonus')-h.sheet.equipment.modifiers.armor:0,
     saves:sum('saveBonus'),weapon,
     resistance:Math.max(0,...items.map(i=>i.originalItemId&&i.originalItemId>=78&&i.originalItemId<=80?(i.originalItemId-77)*25:0)),
   };
 }
+function refreshGear15(h:PartyMember) {
+  h.gear=gearStats(h);
+  // Limit in original preparation order. Losing a bonus never refreshes a cast.
+  const now=personalPreparation15({...h.sheet.values,inventory:h.pack});
+  for (const sp of h.spells){
+    const row=now.find(r=>r.classId===sp.classId && r.name===sp.name && r.rank===sp.rank);
+    const spent=sp.prepared-sp.remaining;
+    sp.remaining=Math.max(0,Math.min(sp.prepared,row?.prepared??0)-spent);
+    sp.prepared=spent+sp.remaining;
+    if(row){sp.dc=row.dc;sp.level=row.level;}
+  }
+}
+export function personalSaves15(h:PartyMember) {
+  const values={...h.sheet.values,inventory:h.pack};
+  const bonus=personalBonuses15(values);
+  return derivedCombat35(values.classes.flatMap(c=>Array.from({length:c.level+bonus.level(c.classId)},()=>c)),
+    bonus.abilities,values.feats,values.race);
+}
 export const wears=(h:PartyMember,id:number)=>h.pack.some(i=>i.originalItemId===id&&!!i.slot);
 export const invulnerable=(h:PartyMember)=>h.effects.some(e=>e.name==='invulnerable');
 export const resistsFire=(h:PartyMember)=>invulnerable(h)||h.fireRing||wears(h,71)||h.effects.some(e=>['resist fire','resist energy'].includes(e.name));
-const effectBonus=(h:PartyMember,key:'attack'|'damage'|'armor')=>Math.max(0,...h.effects.map(e=>e[key]??0));
-export const heroAttack=(h:PartyMember)=>h.sheet.attack+h.gear.attack+effectBonus(h,'attack');
+export const hasEffect15=(h:PartyMember,name:string)=>h.effects.some(e=>e.name===name);
+export const timeStopped15=(team?:AdventureParty)=>!!team?.members.some(m=>hasEffect15(m,'time stop'));
+export const scale15=(team?:AdventureParty)=>team?.members.some(m=>hasEffect15(m,'diminution'))?0.25:
+  team?.members.some(m=>hasEffect15(m,'reduce'))?0.5:1;
+export const jumpFactor15=(h:PartyMember)=>hasEffect15(h,'jump')||hasEffect15(h,'striding')?3:hasEffect15(h,'jumping')?2:1;
+export const slowFall15=(h:PartyMember)=>hasEffect15(h,'feather fall');
+export const hovering15=(h:PartyMember)=>hasEffect15(h,'levitate');
+const strengthDelta=(h:PartyMember)=>{
+  if(!h.effects.some(e=>e.strength||e.name==='reduce'))return 0;
+  const base=personalBonuses15({...h.sheet.values,inventory:h.pack}).abilities.strength;
+  const value=Math.max(base,...h.effects.map(e=>e.name==='giant strength'?e.strength??0:0))+
+    (h.effects.find(e=>e.name==='strength')?.strength??0);
+  return abilityModifier35(hasEffect15(h,'reduce')?Math.floor(value/2):value)-abilityModifier35(base);
+};
+const effectBonus=(h:PartyMember,key:'attack'|'damage'|'armor')=>h.effects.reduce((n,e)=>n+(e[key]??0),0)+(key==='armor'?0:strengthDelta(h));
+// CD WINBR type table 0x15f3a4, stride 20, flags at +9. Only playable actors.
+export const warm15 = (type:number) => [65,68,69,83,84,91,117,119,121,124,130,131,132,133,134,139,568,571].includes(type);
+const warded = (team?:AdventureParty) =>
+  team?.members.some(m=>m.hp>0 && hasBlood15(m.sheet.values.bloodline,223));
+export const protection15 = (team:AdventureParty|undefined,type:number) =>
+  (undead15(type) || [130,132,134,137].includes(type)) && (warded(team)||team?.members.some(m=>hasEffect15(m,'protection from evil'))) ? 2 : 0;
+export const heroAttack=(h:PartyMember)=>h.sheet.attack+h.gear.attack+effectBonus(h,'attack')+
+  bloodWrath15(h.sheet.values.bloodline)-(h.effects.some(e=>e.name==='shaken')?2:0);
 export const weaponDamage = (s: State, p: Adventurer,h=activeHero(s)) => {
-  const extra=h.gear.damage+effectBonus(h,'damage');
-  if(h.gear.weapon===116)return randomInt(s,6,15);
+  const wrath=bloodWrath15(p.values.bloodline);
+  const extra=h.gear.damage+effectBonus(h,'damage')+wrath;
+  if(h.gear.weapon===116)return Math.max(1,randomInt(s,6,15)+wrath+effectBonus(h,'damage'));
   if(h.gear.weapon)return Math.max(1,roll(s,1,h.gear.weapon===7?4:8)+p.strengthDamage+p.equipmentDamage+extra);
   if(p.values.stowedWeapon)return Math.max(1,roll(s,1,3)+p.strengthDamage+p.equipmentDamage+extra);
   const { count, sides, bonus } = p.equipment.weaponDamage;
@@ -136,7 +194,7 @@ export function createParty(
       until: 0,
       items: [],
       spells: personalPreparation15(sheet.values),
-      kills:[],effects:[],pack:sheet.values.inventory.filter(i=>i.instanceId||i.slot).map(i=>({...i})),
+      kills:[],effects:[],pack:sheet.values.inventory.filter(i=>i.instanceId||i.slot).map(i=>({...i,...(i.originalItemId===123?{charges:1}:{})})),
       gear:{attack:0,damage:0,armor:0,saves:0,resistance:0},
       fireRing: false,
       missiles: 0,
@@ -197,11 +255,9 @@ export function hurt(h: PartyMember, damage: number, tick: number) {
   h.message = damage ? '−' + damage + ' HP' : 'Blocked';
   animate(h, h.hp ? 'D' : 'X', tick, h.hp ? 9 : 72001);
 }
-export function heroArmor(h: PartyMember, w: AdventureWorld) {
-  const type = h.ring === undefined ? 0 : w.wad.things[h.ring]!.type;
-  const protection=Math.max(0,...h.pack.map(i=>i.slot&&i.originalItemId&&[30,31,32,73,74,75,76].includes(i.originalItemId)?i.armorBonus:0));
-  return h.sheet.armorClass+h.gear.armor+effectBonus(h,'armor')+Number(h.sheet.values.feats.some(f=>f.id==='dodge'))+
-    (type >= 350 && type <= 353 ? Math.max(0,type-349-protection):0);
+export function heroArmor(h: PartyMember, _w: AdventureWorld) {
+  return Math.max(h.sheet.armorClass,...h.effects.map(e=>e.baseAC??0))+h.gear.armor+effectBonus(h,'armor')+
+    Number(h.sheet.values.feats.some(f=>f.id==='dodge'));
 }
 // These fields are the existing movement/combat engine's view of the controlled body.
 // Only semantic commands and the admitted sheets cross the replay boundary.
@@ -236,6 +292,8 @@ export function capture(s: State, w: AdventureWorld) {
       const type = w.wad.things[id]!.type;
       const charges = itemCapacity15(nativeItem15[type]??0);
       if (charges) s.team.charges[id] = charges;
+      addLocalGear(h,id,nativeItem15[type]??0);
+      if(s.team.located===id)delete s.team.located;
     }
   if (moved > 0 && s.tick >= h.until)
     animate(h, h.crouching ? 'C' : scene(s).held.run ? 'M' : 'W', s.tick);
@@ -314,7 +372,7 @@ function motion(s: State, p: Position, height = 70): AdventureMotion | undefined
   if (!inKeep(s)) return;
   return {
     ceilings: Object.fromEntries(Object.entries(s.doors).map(([k, v]) => [k, v.height])),
-    height,
+    height:height*scale15(s.team),scale:scale15(s.team),
     feet: p.floor,
     airborne: !!s.flightTicks,
     ticks: 72000,
@@ -324,24 +382,19 @@ function motion(s: State, p: Position, height = 70): AdventureMotion | undefined
 function sight(w: AdventureWorld, s: State, p: Position, to: Point) {
   return adventureLineClear(w, { ...scene(s), position: p }, p, to, motion(s, p, 32));
 }
-type Enemy = {
-  thing: number;
-  pos: Point;
-  actor: DungeonState['guards'][number] | NonNullable<AdventureState['tower']>['foes'][number];
-  ac: number;
-};
+type Enemy = MagicEnemy15;
 function enemies(s: State, w: AdventureWorld): Enemy[] {
   return inKeep(s)
     ? s.guards
         .filter((g) => g.hp)
-        .map((g) => ({ thing: g.thing, pos: w.wad.things[g.thing]!, actor: g, ac: 14 }))
+        .map((g) => ({ thing: g.thing, pos: w.wad.things[g.thing]!, actor: g, ac: 14-blindPenalty15(g,s.tick) }))
     : s
         .tower!.foes.filter((g) => g.hp && !g.hanging && g.action !== 'drop')
         .map((g) => ({
           thing: g.thing,
           pos: g,
           actor: g,
-          ac: opponents[w.wad.things[g.thing]!.type]!.ac,
+          ac: opponents[w.wad.things[g.thing]!.type]!.ac-blindPenalty15(g,s.tick),
         }));
 }
 function deal(s: State, h: PartyMember, g: Enemy, amount: number) {
@@ -360,6 +413,193 @@ function deal(s: State, h: PartyMember, g: Enemy, amount: number) {
   h.message = amount ? (a.hp ? 'Hit ' + amount : 'Defeated') : 'Miss';
   s.feedback = h.sheet.name + ' · ' + (h.message === 'Defeated' ? 'Enemy defeated' : h.message);
 }
+const bloodLevel = (h:PartyMember) => Math.max(1,h.sheet.values.classes.reduce((n,c)=>n+c.level,0));
+export function foeBlood15(team:AdventureParty|undefined,type:number) {
+  return team?.members[0]?.sheet.campaign?.opposition?.find(f=>f.type===type);
+}
+export function frightenHero15(s:AdventureState<unknown>, h:PartyMember, level:number) {
+  const v=h.sheet.values;
+  const resistance=magicResistance15(h);
+  if (resistance && randomInt(s,1,100)<=resistance) return 'resisted Fear';
+  const will=personalSaves15(h).will+spellSave15(h)+
+    (hasBlood15(v.bloodline,218)?2:0)+(warded(s.team)&&!hasEffect15(h,'protection from evil')?2:0);
+  if (savesAgainstFear15(s,fearDC15(level),will)) return 'saved against Fear';
+  h.effects.push({name:'shaken',until:s.tick+120});
+  return 'shaken · −2 attack for 6s';
+}
+
+// Probe each landing without crossing a linedef, opening a door or collecting a pickup.
+// The map and keyboard paths use the same command and the same collision geometry.
+function travelParty(s:State,w:AdventureWorld,to:Point) {
+  const a=scene(s), team=s.team!, from=a.position;
+  const revealed=team.members.some(m=>hasEffect15(m,'true seeing'));
+  const split=w.expedition ? levels[w.expedition]?.sector : w.tower && !w.palace ? CAVE.sector : undefined;
+  if(team.members.some(m=>m.hp&&((split!==undefined&&(m.position.sector>=split)!==(from.sector>=split))||
+    (a.seaward&&below(m.position.x)!==below(from.x)))))return 'Regroup on this level first.';
+  const places:Position[]=[];
+  function landing(point:Point) {
+    const sector=sectorAt(w,point);
+    if (sector===undefined || (!revealed && !(a.mapped??[from.sector]).includes(sector)) ||
+        (split!==undefined && (from.sector>=split)!==(sector>=split)) ||
+        (a.seaward && below(from.x)!==below(point.x))) return;
+    const ground=w.wad.sectors[sector]!;
+    if (!w.qualifiedSectors.includes(sector)||a.tower?.platforms?.[sector]!==undefined||
+        a.tower?.pitGoals?.[sector]!==undefined || team.members.some(m=>!m.hp&&distance(m.position,point)<28) ||
+        [62,66].includes(ground.special) || (w.tower&&!w.expedition&&!w.palace&&sector===CAVE.sector+82) ||
+        places.some(p=>distance(p,point)<28) || enemies(s,w).some(g=>distance(g.pos,point)<28)) return;
+    const pos={...from,...point,sector,floor:a.tower?.floors[sector]??ground.floor};
+    const probe={...a,position:pos,tower:a.tower&&{...a.tower,crouching:false}};
+    if (!tryMove(probe,w,point,motion(s,pos),true)) return;
+    if (places.length && (Math.abs(places[0]!.floor-pos.floor)>24 ||
+        !sight(w,s,places[0]!,point))) return;
+    return pos;
+  }
+  const center=landing(to);
+  if (!center || distance(from,to)<32) return 'Choose clear, explored ground on this level, away from your current position.';
+  places.push(center);
+  const living=[activeHero(s),...team.members.filter(m=>m.hp && m!==activeHero(s))];
+  for (const radius of [38,62,86]) {
+    for (let i=0;i<12 && places.length<living.length;i++) {
+      const angle=i*Math.PI/6;
+      const pos=landing({x:to.x+radius*Math.cos(angle),y:to.y+radius*Math.sin(angle)});
+      if (pos) places.push(pos);
+    }
+  }
+  if (places.length!==living.length) return 'The party needs more clear space at the destination.';
+  living.forEach((m,i)=>{
+    m.position=places[i]!;
+    m.velocity=0; m.crouching=false; m.route=[]; m.cursor=0; m.stuck=0;
+    m.target=undefined; m.order={mode:'follow'};
+  });
+  team.trail=[]; team.previous={};
+  a.mapped=[...new Set([...(a.mapped??[from.sector]),...places.map(p=>p.sector)])];
+  a.held={forward:0,strafe:0,turn:0,pitch:0,run:false};
+  if (inKeep(s)) s.vertical=0;
+  else { s.tower!.vertical=0; s.tower!.crouchHeld=false; s.tower!.caveEntryArmed=false; }
+}
+
+function useBlood(s:State,w:AdventureWorld,h:PartyMember,c:Extract<PartyCommand,{kind:'blood'|'travel'}>) {
+  const id=c.kind==='travel'?226:c.id, limit=adventureBloodLimit15(h.sheet.values.bloodline,id);
+  const spent=h.bloodSpent?.[id]??0;
+  if (!limit) return 'This blood ability is unavailable.';
+  if (spent>=limit) return 'No uses left this expedition.';
+  let result:string;
+  if (c.kind==='travel') {
+    const failure=travelParty(s,w,c.to);
+    if (failure) return failure;
+    result='Party teleported';
+  } else if (id===217) {
+    if (h.effects.some(e=>e.name==='sense evil'&&e.until>s.tick)) return 'Detection already active.';
+    const seconds=20*bloodLevel(h);
+    h.effects.push({name:'sense evil',until:s.tick+20*seconds});
+    result='Foes marked on map for '+seconds+'s';
+  } else if (id===218) {
+    const target=enemies(s,w).filter(g=>{
+      const type=w.wad.things[g.thing]!.type;
+      return !undead15(type) && ![126,138,141].includes(type) && !foeBlood15(s.team,type)?.abilities.includes(211) && (g.actor.afraidUntil??0)<=s.tick &&
+        distance(h.position,g.pos)<=240 && sight(w,s,h.position,g.pos);
+    }).sort((a,b)=>distance(h.position,a.pos)-distance(h.position,b.pos)||a.thing-b.thing)[0];
+    if (!target) return 'No visible foe susceptible to Fear within 240 units.';
+    const type=w.wad.things[target.thing]!.type, powers=foeBlood15(s.team,type)?.abilities;
+    const resist=Math.max(monsterResistance(type),powers?.includes(225)?50:0);
+    const foe=opponents[type]!;
+    if (resist && randomInt(s,1,100)<=resist) result=foe.name+' resisted';
+    else if (savesAgainstFear15(s,fearDC15(bloodLevel(h)),Math.floor(foe.attack/2)+
+      (powers?.includes(218)?2:0)+(powers?.includes(223)?2:0))) result=foe.name+' saved';
+    else {
+      target.actor.afraidUntil=s.tick+120;
+      target.actor.action='stand';
+      result=foe.name+' frightened for 6s';
+    }
+  } else {
+    const restored=h.sheet.maximumHP-h.hp;
+    if (restored<=0) return 'Already at full health.';
+    h.hp=h.sheet.maximumHP;
+    result='Restored '+restored+' HP';
+  }
+  h.bloodSpent={...h.bloodSpent,[id]:spent+1};
+  h.next=s.tick+20;
+  animate(h,'F',s.tick,15);
+  project(s,w);
+  s.feedback=bloodName15(id)+' · '+result+' · '+(limit-spent-1)+' left';
+}
+
+export function objectiveThing15(w:AdventureWorld){
+  return w.expedition?expeditions[w.expedition].quest.thing:w.palace?PALACE_QUEST.thing:w.tower?44:7;
+}
+export function localGear15(h:PartyMember,thing:number){
+  return h.pack.find(i=>!i.instanceId && i.id==='found-'+thing);
+}
+function addLocalGear(h:PartyMember,thing:number,id:number){
+  if(!itemSlot15(id)&&!carriedBook15(id)&&id!==127)return;
+  h.pack.push({id:'found-'+thing,originalItemId:id,name:personalItems15[id]!.name,
+    charges:null,slot:null,attackBonus:0,damageBonus:0,armorBonus:0,saveBonus:0,casterBonus:0});
+  refreshGear15(h);
+}
+function toggleGear(h:PartyMember,item:PartyMember['pack'][number]){
+  const id=item.originalItemId!,slot=itemSlot15(id);
+  if(!slot || !gearAllowed15(id,h.sheet.values.classes.map(c=>c.classId),h.sheet.values.race))return 'Cannot equip this item.';
+  if([104,105,117].includes(id))return 'Manage this ring at Court before departure.';
+  if(!item.slot && h.pack.filter(x=>x.slot===slot).length+Number(slot==='ring'&&h.fireRing)>=(slot==='ring'?2:1))
+    return 'Remove another item first.';
+  h.pack=h.pack.map(i=>i===item?{...i,slot:item.slot?null:slot}:i);
+  refreshGear15(h);
+}
+export function partyHasKey15(team:AdventureParty|undefined,w:AdventureWorld,native:number){
+  const key=nativeItem15[native];
+  return team?.members.some(m=>m.pack.some(i=>i.originalItemId===key||i.originalItemId===29) ||
+    m.items.some(id=>[native,291].includes(w.wad.things[id]!.type)));
+}
+// Only working key panels, with a qualified opening on the far side.
+// A switch, a one-way barrier or an inaccessible facade (150) is not a lock.
+function knock(s:State,w:AdventureWorld,h:PartyMember){
+  const from=h.position,heading=from.yaw*Math.PI/1800;
+  const candidates=w.wad.lines.flatMap(line=>{
+    const swing=swingingLine(w,line.id);
+    const panel=swing===undefined?line:w.wad.lines[swing]!;
+    if(inKeep(s)?![49,324].includes(line.id):!lockType(panel.special))return [];
+    const a=w.wad.vertices[line.start]!,b=w.wad.vertices[line.end]!;
+    const dx=b.x-a.x,dy=b.y-a.y;
+    const t=Math.max(0,Math.min(1,((from.x-a.x)*dx+(from.y-a.y)*dy)/(dx*dx+dy*dy||1)));
+    const point={x:a.x+dx*t,y:a.y+dy*t},d=distance(from,point);
+    const dot=((point.x-from.x)*Math.cos(heading)+(point.y-from.y)*Math.sin(heading))/(d||1);
+    if(d>750 || (dot<0.7 && h===activeHero(s)) || !sight(w,s,from,point))return [];
+    const sector=inKeep(s)?12:w.wad.sides[panel.back]?.sector;
+    return [{sector,swing,d,order:line.id}];
+  }).sort((a,b)=>a.d-b.d||a.order-b.order);
+  for(const {sector,swing} of candidates){
+    if(inKeep(s)){
+      if(s.doors[12]!.goal===158)continue;
+      s.doors[12]!.goal=158;
+    }else if(swing!==undefined){
+      if(s.tower!.swings?.[swing]!==undefined)continue;
+      (s.tower!.swings??={})[swing]=s.tick;
+    }else{
+      if(sector===undefined)continue;
+      const door=s.tower!.doors[sector];
+      if(!door||door.goal!==door.height||door.height>w.wad.sectors[sector]!.floor)continue;
+      raiseTowerDoor(w,s.tower!,sector);
+    }
+    s.feedback='Knock · lock opened.';
+    return;
+  }
+  return 'Face a visible locked door within 750 units.';
+}
+function magicSight(s:State,w:AdventureWorld,h:PartyMember,from:Point,to:Point) {
+  const sector=sectorAt(w,from);
+  if(sector===undefined)return false;
+  const origin=from===h.position?h.position:{...h.position,...from,sector,
+    floor:scene(s).tower?.floors[sector]??w.wad.sectors[sector]!.floor};
+  return sight(w,s,origin,to);
+}
+
+// The tutorial's dedicated necklace shortcut uses the same visibility, blast,
+// saving throws and kill attribution as an item activated from a pack.
+export function resolveOffense15(s:State,w:AdventureWorld,h:PartyMember,name:string,id:number,level:number,dc:number,target:number) {
+  return hostileMagic15(s,w,h,name,id,level,dc,target,enemies(s,w),
+    (from,to)=>magicSight(s,w,h,from,to),(g,amount)=>deal(s,h,g,amount),heroAttack(h));
+}
+
 export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string | undefined {
   const team = s.team;
   if (!team) return 'No admitted party.';
@@ -367,6 +607,8 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
   const h = c.kind === 'cast' && c.caster !== undefined ? team.members[c.caster] : activeHero(s);
   if (!h?.hp) return 'Choose a living adventurer.';
   const p = h.position;
+  if(timeStopped15(team)&&!['control','order'].includes(c.kind))return 'Time Stop · move or open a door.';
+  if(timeStopped15(team)&&c.kind==='order'&&c.order.mode==='attack')return 'Time Stop prevents attacks.';
   if (c.kind === 'control') {
     if (!team.members[c.slot]?.hp) return 'Select a living party member.';
     if (team.active !== c.slot) control(s, w, c.slot);
@@ -414,13 +656,10 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
   if(c.kind==='pack'){
     const item=h.pack[c.copy], id=item?.originalItemId;
     if(!item?.instanceId||!id)return 'Unknown campaign copy.';
+    if(itemUse15(id)&&item.charges===0&&id!==123)return 'This copy is spent.';
     if(c.operation==='wear'){
-      const slot=itemSlot15(id);
-      if(!slot||!gearAllowed15(id,h.sheet.values.classes.map(c=>c.classId),h.sheet.values.race))return 'Cannot equip this item.';
-      if([104,105,117].includes(id))return 'Manage this ring at Court before departure.';
-      if(!item.slot&&h.pack.filter(x=>x.slot===slot).length+Number(slot==='ring'&&(h.ring!==undefined||h.fireRing))>=(slot==='ring'?2:1))return 'Remove another item first.';
-      h.pack=h.pack.map((i,j)=>({...i,...(j===c.copy?{slot:item.slot?null:slot}:{})}));
-      h.gear=gearStats(h);
+      const failure=toggleGear(h,item);
+      if(failure)return failure;
     }else{
       if(item.slot)return 'Remove equipment first.';
       if(c.operation==='give'){
@@ -429,8 +668,10 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
         const given={...item};
         delete given.quick;
         m.pack.push(given);
+        refreshGear15(m);
       }
       h.pack.splice(c.copy,1);
+      refreshGear15(h);
     }
     project(s,w);
     return;
@@ -440,14 +681,16 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
       return 'Item is not available.';
     const type = w.wad.things[c.thing]!.type;
     if (c.kind === 'equip') {
-      if (type < 350 || type > 353) return 'Cannot equip this object.';
-      if(h.ring===undefined&&h.pack.filter(i=>i.slot==='ring').length>=2)return 'Two rings already worn.';
-      h.ring = h.ring === c.thing ? undefined : c.thing;
-      s.feedback = h.ring === undefined ? 'Ring removed.' : 'Protection ring equipped.';
+      const item=localGear15(h,c.thing);
+      if(!item || team.charges[c.thing]===0 || (inKeep(s)&&type===347))return 'Cannot equip this object here.';
+      const failure=toggleGear(h,item);
+      if(failure)return failure;
+      s.feedback=item.name+(item.slot?' removed.':' equipped.');
     } else {
       const m = team.members[c.slot];
       if (!m?.hp || m === h) return 'Choose a different living companion.';
-      if (h.ring === c.thing || (type === 347 && h.fireRing)) return 'Remove the ring first.';
+      if (localGear15(h,c.thing)?.slot || (type === 347 && h.fireRing)) return 'Remove equipment first.';
+      if(team.charges[c.thing]===0)return 'No charges left.';
       if (inKeep(s)) {
         if (type === 214) {
           if (!h.potions) return 'No doses left.';
@@ -469,86 +712,150 @@ export function issueParty(s: State, w: AdventureWorld, c: PartyCommand): string
       }
       h.items.splice(h.items.indexOf(c.thing), 1);
       m.items.push(c.thing);
+      const local=localGear15(h,c.thing);
+      if(local){
+        h.pack=h.pack.filter(i=>i!==local);refreshGear15(h);
+        m.pack.push(local);refreshGear15(m);
+      }
       s.feedback = 'Given to ' + m.sheet.name + '.';
     }
     project(s, w);
     return;
   }
   if (h.next > s.tick) return 'Wait for recovery.';
+  if (c.kind === 'blood' || c.kind === 'travel') return useBlood(s,w,h,c);
   const sp=c.kind==='cast'?h.spells[c.spell]:undefined;
   const copy=c.kind==='activate'&&c.thing>=4096?h.pack[c.thing-4096]:undefined;
-  const id=c.kind==='activate'?(c.thing>=4096?copy?.originalItemId:h.items.includes(c.thing)?nativeItem15[w.wad.things[c.thing]!.type]:0)??0:0;
-  if(c.kind==='cast'?!sp?.remaining:!itemUse15(id)||!(copy?copy.charges:c.kind==='activate'&&team.charges[c.thing])||
-    (!copy&&(inKeep(s)||s.tower?.healing?.used.includes(c.thing))))return 'No available charge.';
-  if(!copy&&[26,67,68,69].includes(id))return 'Use the collected supply in the expedition inventory.';
-  if(id&&!gearAllowed15(id,h.sheet.values.classes.map(k=>k.classId),h.sheet.values.race))return 'Requires a cleric.';
-  const name=sp?.name??'', level=sp?.level??1;
-  const buff=(m:PartyMember,name:string,seconds:number,armor=0,attack=0,damage=0)=>{
-    m.effects=m.effects.filter(e=>e.name!==name);
-    m.effects.push({name,until:s.tick+seconds*20,armor,attack,damage});
+  const raw=c.kind==='activate'?(c.thing>=4096?copy?.originalItemId:
+    h.items.includes(c.thing)?nativeItem15[w.wad.things[c.thing]!.type]:0)??0:0;
+  const id=itemPower15(raw);
+  if(c.kind==='cast'){
+    if(!sp?.remaining)return 'No prepared uses left.';
+  }else{
+    if(!itemUse15(raw)||!(copy?copy.instanceId&&copy.charges:team.charges[c.thing])||
+      (!copy&&(inKeep(s)||s.tower?.healing?.used.includes(c.thing))))return 'No available charge.';
+    if(!copy&&[26,67,68,69].includes(id))return 'Use the collected supply in the expedition inventory.';
+    if(!gearAllowed15(id,h.sheet.values.classes.map(k=>k.classId),h.sheet.values.race))
+      return 'This character does not meet the class requirement.';
+  }
+  const itemSpells:Record<number,string>={
+    21:'feather fall',22:'speed',23:'striding',24:'turn undead',25:'water walking',38:'teleport',
+    50:'fireball',63:'diminution',64:'invulnerable',65:'levitate',66:'resist fire',67:'fly',
+    70:'feather fall',72:'jumping',82:'resurrection',89:'holy water',90:'detect enemies',
+    91:'fireball',92:'cone of cold',93:'light',94:'lightning bolt',95:'detect magic',
+    96:'flesh to stone',97:'detect secrets',98:'candle of invocation',123:'lightning bolt',
   };
-  if(sp?.enemy||offensiveItem15(id)){
-    const g=enemies(s,w).find(g=>g.thing===c.target);
-    const reach=sp?['fireball','disintegrate'].includes(name)?750:1500:900;
-    if(!g||distance(p,g.pos)>reach||!sight(w,s,p,g.pos))return 'No clear target.';
-    const type=w.wad.things[g.thing]!.type;
-    if(id===89&&![125,128,135,136,140,566].includes(type))return 'Holy water requires an undead target.';
-    const resist=({130:95,134:25,137:15} as Record<number,number>)[type]??0;
-    const blocked=resist&&randomInt(s,1,100)<=Math.max(0,resist-(h.sheet.values.feats.some(f=>f.id==='spellPenetration')?10:0));
-    const missiles=Math.min(5,Math.ceil(level/2));
-    let amount=blocked?0:!sp?id===89?roll(s,1,6):id===50?roll(s,2,6):id===123?roll(s,12,8):roll(s,6,6):
-      name==='magic missile'?roll(s,missiles,4)+missiles:
-      name==='scorching ray'?roll(s,4*Math.min(3,1+Math.floor(Math.max(0,level-3)/4)),6):
-      name==='ice storm'?roll(s,5,6):
-      roll(s,Math.min(['fireball','lightning bolt'].includes(name)?10:20,level),6);
-    let saved=false;
-    if(amount&&sp&&!['magic missile','ice storm','scorching ray'].includes(name)){
-      const face=randomInt(s,1,20);
-      saved=face===20||(face!==1&&face+Math.floor((opponents[type]?.attack??1)/2)>=sp.dc);
-      if(saved)amount=Math.floor(amount/2);
-    }
-    deal(s,h,g,amount);
-    if(blocked)s.feedback='Magic resisted.';
-    if(saved)s.feedback+=' · Saved for half';
-  } else {
-    const m=team.members[c.target],revive=id===82||name==='resurrection';
-    if(!m||!!m.hp===revive||distance(p,m.position)>100||!sight(w,s,p,m.position))return 'Choose a valid ally within reach.';
+  const name=sp?.name??itemSpells[id]??personalItems15[id]!.name;
+  const priest=sp&&['cleric','ranger','paladin'].includes(sp.classId);
+  const level=sp?Math.min(102,sp.level+(priest&&hasEffect15(h,'candle of invocation')?2:0)):id===24?6:1;
+  if(c.to && name!=='teleport')return 'Only teleportation accepts a map destination.';
+  const solo=(m:PartyMember,name:string,seconds:number,data:Partial<PartyMember['effects'][number]>={})=>{
+    m.effects=m.effects.filter(e=>e.name!==name);
+    m.effects.push({name,until:s.tick+seconds*20,...data});
+  };
+  const group=(effect:string,seconds:number,data:Partial<PartyMember['effects'][number]>={})=>{
+    for(const member of team.members)solo(member,effect,seconds,data);
+  };
+  if(name==='teleport'){
+    if(!c.to)return 'Choose a destination on the map.';
+    const error=travelParty(s,w,c.to);
+    if(error)return error;
+    s.feedback='Party teleported · '+(sp?'Teleport':'Gem of Shifting');
+  }else if(name==='knock'){
+    const error=knock(s,w,h);
+    if(error)return error;
+  }else if(name==='locate object'){
+    const thing=objectiveThing15(w);
+    if(thing<0 || !w.wad.things[thing])return 'No physical quest object in this scene.';
+    if(body(s).taken.includes(thing)||team.located===thing)return 'Objective already found.';
+    team.located=thing;
+    s.feedback='Objective marked on its map level.';
+  }else if(personalTome15(id)&&c.kind==='activate'){
+    const known=[...h.sheet.values.spellbook,...(h.readings??[]).flatMap(r=>r.spells)];
+    const spells=readTome15(s,id,known);
+    if(!spells.length)return 'You know every spell in this tome.';
+    h.readings=[...h.readings??[],{...(copy?{instanceId:copy.instanceId}:{thing:c.thing}),spells}];
+    s.feedback='Studied · '+spells.map(sp=>sp.id).join(', ')+' · prepare after return';
+  }else if(sp?.enemy||offensiveItem15(id)||name==='holy word'){
+    const error=resolveOffense15(s,w,h,name,id,level,sp?.dc??(id===96?16:13),c.target);
+    if(error)return error;
+  }else{
+    const ally=spellTarget15(name)==='ally'||[26,68,69,88].includes(id);
+    const m=ally?team.members[c.target]:h,revive=name==='resurrection';
+    if(!m||!!m.hp===revive||distance(p,m.position)>100||!sight(w,s,p,m.position))
+      return 'Choose a valid ally within reach.';
     if(revive||name.startsWith('cure')||name==='heal'||[26,68,69,88].includes(id)){
-      if(m.hp===m.sheet.maximumHP)return 'Already at full health.';
+      const cleanse=name==='heal'&&m.effects.some(e=>['poison','paralysis','blindness','shaken'].includes(e.name));
+      if(m.hp===m.sheet.maximumHP && !cleanse)return 'Already at full health.';
+      if(cleanse)m.effects=m.effects.filter(e=>!['poison','paralysis','blindness','shaken'].includes(e.name));
       const amount=revive?1:id===26?roll(s,1,3):id===68?roll(s,2,4)+2:id===69||id===88?roll(s,3,6)+3:
-        name==='heal'?m.sheet.maximumHP:roll(s,['cure light wounds','cure moderate wounds','cure serious wounds','cure critical wounds'].indexOf(name)+1,8)+Math.min(level,10);
+        name==='heal'?m.sheet.maximumHP:name==='cure light wounds'?roll(s,1,8):
+        name==='cure serious wounds'?roll(s,2,8)+1:name==='cure critical wounds'?roll(s,3,8)+3:
+        roll(s,2,8)+Math.min(level,10);
       m.hp=Math.min(m.sheet.maximumHP,m.hp+amount);
       if(revive){delete m.lethal;animate(m,'S',s.tick);}
       s.feedback=m.sheet.name+' · '+m.hp+' HP';
     }else{
-      const flight=name==='fly'||name==='levitate'||id===67||id===65;
-      if(flight){
-        const bodyState=inKeep(s)?s:s.tower!;
-        if(bodyState.flightTicks)return 'Already flying.';
-        bodyState.flightTicks=id?2400:Math.min(7200,level*600);
-        bodyState.velocity=0;bodyState.vertical=0;
-      }else if(name==='light'||id===93)for(const member of team.members)buff(member,'light',id?180:60*level);
-      else if(id===22||id===23)for(const member of team.members)buff(member,id===22?'speed':'striding',60);
-      else if(id===64)buff(m,'invulnerable',60);
-      else if(id===72)buff(m,'jumping',60);
-      else if(name==='detect magic'||name==='detect secret doors')buff(m,name==='detect magic'?name:'detect secrets',60*level);
-      else if(name==='expeditious retreat')buff(m,'speed',10*level);
-      else if(name==='protection from energy')buff(m,'resist energy',20*level);
-      else if([90,95,97].includes(id))buff(m,id===90?'detect enemies':id===95?'detect magic':'detect secrets',60);
-      else if(id===66)for(const member of team.members)buff(member,'resist fire',180);
-      else if(id>=51&&id<=55)buff(m,'sharpness',180,0,id-50,id-50);
-      else if(id>=56&&id<=62){const bonus=Math.max(0,Math.floor((id-47)/2)-m.sheet.strengthDamage);buff(m,'strength',180,0,bonus,bonus)}
-      else if(id>=83&&id<=87)buff(m,'armor enhancement',180,id-82);
-      else if(['resist energy','resist fire'].includes(name))buff(m,name,20*level);
-      else if(name==='haste')buff(m,name,6*level,1,1);
-      else buff(m,name,20*level,({shield:4,'mage armor':4,'mirror image':3,stoneskin:5,barkskin:Math.min(5,2+Math.floor(level/3)),'magical vestment':Math.max(1,Math.floor(level/4))} as Record<string,number>)[name]??2);
-      s.feedback=m.sheet.name+' · '+(name||copy?.name||'Magic item')+' active';
+      if(id>=51&&id<=55)solo(h,'sharpness',180,{attack:id-50,damage:id-50});
+      else if(id>=56&&id<=62)solo(h,'giant strength',180,{strength:id-37});
+      else if(id>=83&&id<=87)solo(h,'armor enhancement',180,{armor:id-82});
+      else switch(name){
+        case 'fly':{
+          const b=body(s);
+          if(b.flightTicks)return 'Already flying.';
+          const seconds=id?30:100*level;
+          b.flightTicks=20*seconds;b.velocity=0;b.vertical=0;
+          group(name,seconds);break;
+        }
+        case 'levitate':group(name,id?60:20*level);break;
+        case 'jump':case 'feather fall':group(name,id?60:10*level);break;
+        case 'jumping':case 'striding':case 'water walking':case 'diminution':group(name,60);break;
+        case 'speed':group(name,60,{armor:1});break;
+        case 'invulnerable':solo(h,name,60);break;
+        case 'reduce':group(name,50*level);break;
+        case 'light':group(name,id?180:100*level);break;
+        case 'continual light':group(name,24000);break;
+        case 'detect magic':case 'detect enemies':case 'detect evil':case 'find traps':
+        case 'find treasure':case 'true seeing':group(name,id?60:20*level);break;
+        case 'detect secrets':case 'detect secret doors':group('detect secrets',id?60:60*level);break;
+        case 'infravision':group(name,1000*level);break;
+        case 'candle of invocation':solo(h,name,180);break;
+        case 'strength':{
+          const classes=m.sheet.values.classes.map(k=>k.classId);
+          const die=isWarrior15(classes)?8:classes.some(cls=>['cleric','rogue','bard'].includes(cls))?6:4;
+          solo(m,name,1000*level,{strength:roll(s,1,die)});break;
+        }
+        case 'shillelagh':solo(h,name,20*level,{attack:1,damage:1});break;
+        case 'stoneskin':solo(h,name,40*level,{baseAC:18});break;
+        case 'barkskin':solo(h,name,40*level,{baseAC:14+Math.floor(level/4)});break;
+        case 'magical vestment':solo(h,name,40*level,{baseAC:Math.min(20,15+Math.floor(level/3))});break;
+        case 'minor globe of invulnerability':group(name,30*level);break;
+        case 'globe of invulnerability':case 'protection from evil':case 'time stop':group(name,20*level);break;
+        case 'spell immunity':solo(m,name,100*level);break;
+        case 'resist fire':group(name,id?180:20*level);break;
+        case 'expeditious retreat':solo(m,'speed',10*level);break;
+        case 'resist energy':case 'protection from energy':solo(m,'resist energy',20*level);break;
+        case 'haste':solo(m,name,6*level,{armor:1,attack:1});break;
+        case 'shield':case 'mage armor':case 'mirror image':solo(m,name,20*level,{armor:name==='mirror image'?3:4});break;
+        default:return 'No personal effect for this item.';
+      }
+      s.feedback=m.sheet.name+' · '+name+' active';
     }
   }
   if(sp)sp.remaining--;
   else if(c.kind==='activate'){
-    if(copy)h.pack[c.thing-4096]={...copy,charges:copy.charges!-1};
-    else team.charges[c.thing]!--;
+    if(copy){
+      const spent={...copy,charges:copy.charges!-1};
+      if(!spent.charges&&id!==123){
+        delete spent.quick;
+        spent.slot=null;
+      }
+      h.pack[c.thing-4096]=spent;
+    }else{
+      team.charges[c.thing]!--;
+      const item=localGear15(h,c.thing);
+      if(!team.charges[c.thing]&&item?.slot)toggleGear(h,item);
+    }
   }
   h.next = s.tick + 20;
   animate(h, 'F', s.tick, 15);
@@ -570,7 +877,7 @@ function followerMotion(s: State, w: AdventureWorld, p: Position) {
     (scene(s).tower!.flightTicks ||
       p.floor > (scene(s).tower!.floors[p.sector] ?? w.wad.sectors[p.sector]!.floor))
   )
-    return { feet: p.floor, ceilings: {}, height: 32, airborne: true, ticks: 72000, inputs: 8192 };
+    return { feet: p.floor, ceilings: {}, scale:scale15(s.team),height: 32*scale15(s.team), airborne: true, ticks: 72000, inputs: 8192 };
   return motion(s, p, 32);
 }
 function stride(s: State, w: AdventureWorld, from: Position, to: Point, armed = false) {
@@ -589,9 +896,9 @@ function stride(s: State, w: AdventureWorld, from: Position, to: Point, armed = 
   if (Math.abs(p.floor - from.floor) > climbStep(w, p.sector, from.sector)) return;
   if (
     (w.wad.sectors[p.sector]!.special === 62 &&
-      (!inKeep(s) || !s.flightTicks) &&
+      !body(s).flightTicks && !s.team?.members.some(hovering15) &&
       !(w.expedition && s.team!.trail.some((v) => v.sector === p.sector && distance(p, v) < 48))) ||
-    (p.sector === CAVE.sector + 82 && !w.expedition && !w.palace && w.tower)
+    (p.sector === CAVE.sector + 82 && !body(s).flightTicks && !s.team?.members.some(hovering15) && !w.expedition && !w.palace && w.tower)
   )
     return;
   return p;
@@ -749,6 +1056,10 @@ export function advanceParty(
   for (const m of team.members) {
     if(m.effects.length)m.effects=m.effects.filter(e=>e.until>tick);
     if(m.hp&&m.hp<m.sheet.maximumHP&&tick>0&&tick%200===0&&(wears(m,45)||wears(m,77)))m.hp++;
+    if (m.hp && m.hp<m.sheet.maximumHP && tick>0 && tick%1200===0 && hasBlood15(m.sheet.values.bloodline,224)) {
+      m.hp++;
+      m.message='Regeneration +1 HP';
+    }
     if (m.hp && tick >= m.until && /^−\d+ HP$/.test(m.message)) m.message = '';
   }
   body(s).hp=hero.hp;
@@ -785,7 +1096,7 @@ export function advanceParty(
     trail.shift();
     for (const m of team.members) m.cursor = Math.max(0, m.cursor - 1);
   }
-  const foes = enemies(s, w);
+  const foes = timeStopped15(team)?[]:enemies(s, w);
   let rank = 0;
   for (const h of team.members) {
     if (h === hero || !h.hp) continue;
@@ -813,7 +1124,7 @@ export function advanceParty(
     const top =
       (a.tower?.ceilings?.[p.sector] ??
         body(s).doors[p.sector]?.height ??
-        w.wad.sectors[p.sector]!.ceiling) - 32;
+        w.wad.sectors[p.sector]!.ceiling) - 32*scale15(team);
     // A one-person pedestal leaves the rest of the party at its foot.
     // Once within reach, do not replay a stale jump onto the occupied top.
     const besideStep =
@@ -841,10 +1152,12 @@ export function advanceParty(
       h.velocity = 0;
       const height = Math.min(follow ? ahead.floor : p.floor, top);
       p.floor = Math.max(ground, p.floor + Math.max(-4, Math.min(4, height - p.floor)));
+    } else if(hovering15(h)||hasEffect15(h,'water walking')&&waterSector15(w.wad.sectors[p.sector]!)){
+      h.velocity=0;p.floor=Math.min(top,hovering15(h)?ground+6:Math.max(p.floor,ground));
     } else if (inKeep(s)) {
       if (follow && p.floor === ground && ahead.floor > ground + 35 && distance(p, ahead) < 105)
-        h.velocity = jumpSpeed * (s.utility.stridingTicks ? 2 : 1);
-      p.floor = stepGravity(h, p.floor, ground, top);
+        h.velocity = jumpSpeed * (s.utility.stridingTicks||hasEffect15(h,'striding') ? 2 : 1);
+      p.floor = stepGravity(h, p.floor, ground, top,slowFall15(h));
     } else if (usesJumpTrail(w)) {
       if (follow && p.floor === ground && !h.velocity) {
         if (
@@ -878,10 +1191,10 @@ export function advanceParty(
           h.velocity = jumpSpeed;
         }
       }
-      p.floor = stepGravity(h, p.floor, ground, top);
+      p.floor = stepGravity(h, p.floor, ground, top,slowFall15(h));
     } else p.floor = ground;
     if (
-      tick % 20 === 0 &&
+      !timeStopped15(team)&&!body(s).flightTicks&&!hovering15(h)&&tick % 20 === 0 &&
       ((w.expedition && a.tower?.platforms?.[p.sector] !== undefined && top < ground) ||
         (w.expedition && w.wad.sectors[p.sector]!.special === 66 && p.floor === ground) ||
         (w.wad.sectors[p.sector]!.special === 62 && !resistsFire(h) && p.floor === ground) ||
@@ -1027,7 +1340,8 @@ export function advanceParty(
       trail.slice(Math.max(0,h.cursor-14),h.cursor).some(v=>v.takeoff);
     const speed =
       (runningLeap || o.mode === 'regroup' || distance(p, goal) > 140 || a.held.run ? 16 : 9) *
-      (inKeep(s) && s.utility.stridingTicks ? 1.5 : 1);
+      (hasEffect15(h,'speed')?2:hasEffect15(h,'striding')||hasEffect15(h,'haste')||inKeep(s)&&s.utility.stridingTicks?1.5:
+        h.velocity?jumpFactor15(h):1);
     const moved = advanceMember(s, w, h, dest, speed, armed);
     if (!moved || distance(h.position, dest) >= distance(p, dest) - 2) h.stuck++;
     else h.stuck = 0;

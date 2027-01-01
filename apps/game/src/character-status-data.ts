@@ -12,6 +12,7 @@ import {
   type CharacterSheet35,
 } from '../../../packages/core';
 import { adventureGear, baseArmor15 } from '../../../packages/core/adventure-gear';
+import { bloodIds15 } from '../../../packages/core/blood-abilities15';
 import { packName15 } from '../../../packages/core/personal-items15';
 import type { AnuireResearch } from '../../../packages/world-data/anuire-research';
 import { sharedCampaignModel } from '../../../packages/world-data/mieres-models';
@@ -43,7 +44,20 @@ export function characterDetails15(sheet: CharacterSheet35, state: StoredCampaig
           itemId: null, instanceId: undefined});
     }
   }
-  return { values, stats, ac, gear, equipped };
+  // Campaign knowledge includes edits and learned spells, even without a Sierra inventory.
+  const realmBook = values.realmSpells.map((id) => {
+    const spell = scenario.spells.find((entry) => entry.id === id);
+    return { id, name: spell?.name ?? id, spell };
+  });
+  // Match the authored powers by person, even after an oath or an equipment edit.
+  const interpretation = sheet.provenance.find(
+    (p) => p.category === 'reconstructed' && p.paths.includes('bloodline.abilities'),
+  );
+  const original = interpretation && scenario.regents?.find((r) => r.id === sheet.id)?.bloodline;
+  const hdBlood = interpretation && original && original.derivation === values.bloodline.derivation
+    ? { ids: bloodIds15(original), note: interpretation.rationale }
+    : undefined;
+  return { values, stats, ac, gear, equipped, realmBook, hdBlood };
 }
 const classes = ['Fighter', 'Paladin', 'Ranger', 'Priest', 'Wizard', 'Magician', 'Thief', 'Bard'];
 const alignments = [

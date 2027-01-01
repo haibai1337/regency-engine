@@ -119,6 +119,7 @@ function showUpdate(status) {
 ui.status().then(status => {
   const edition = document.querySelector('.edition');
   if (!edition.textContent.includes(status.version)) edition.textContent = status.version;
+  if (status.hdVersion) edition.append('  ·  HD ' + status.hdVersion);
   if (status.packProblem) {
     document.querySelector('h2').textContent = 'HD.pack unavailable';
     for (const item of [choose, begin, el('file'), document.querySelector('.intro')]) item.hidden = true;

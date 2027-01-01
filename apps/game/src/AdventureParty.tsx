@@ -1,16 +1,33 @@
 import { useState, useEffect, useRef } from 'react';
 import { CharacterPortrait } from './CharacterPortrait';
-import { type OriginalAssets, loadOriginalAssets } from './original-assets';
+import { loadInventoryArt } from './inventory-art';
+import { inventoryIcon } from './inventory-data';
+import { spellTarget15, sceneSpells15 } from '../../../packages/core/personal-magic15';
+import { spellSave15,magicResistance15 } from '../../../packages/core/adventure-magic15';
+import { type OriginalAssets, loadOriginalAssets, assetUrl } from './original-assets';
 import { avatarNumber, type Adventurer } from '../../../packages/core/adventure-participant-state';
 import { adventureGear } from '../../../packages/core/adventure-gear';
 import type { AdventureView } from '../../../packages/rendering/adventure-view';
 import { heroAttack } from '../../../packages/core/adventure-party';
-import { itemSlot15,itemUse15,nativeItem15,packName15,offensiveItem15 } from '../../../packages/core/personal-items15';
+import { personalBonuses15, itemSlot15,itemUse15,nativeItem15,packName15,offensiveItem15 } from '../../../packages/core/personal-items15';
 import type { AdventureParty } from '../../../packages/core/adventure-party';
 import type { PartyCommand } from '../../../packages/core/adventure-party-command';
 import { adventureKeys as keys } from '../../../packages/rendering/adventure-keys';
 import './adventure-party.css';
 
+function PowerIcon({id}:{id?:number}){
+  const [src,set]=useState<string>();
+  useEffect(()=>{
+    if(!id)return;
+    let live=true;
+    void Promise.all([loadOriginalAssets(),loadInventoryArt()]).then(([pack,art])=>{
+      const item=art.items.find(row=>row.itemId===id);
+      if(live&&item)set(assetUrl(pack,inventoryIcon(item,false))??undefined);
+    }).catch(()=>{ /* The action remains available without the private art. */ });
+    return ()=>{live=false;};
+  },[id]);
+  return src?<img src={src} width={22} height={22} style={{verticalAlign:'middle',objectFit:'contain'}} alt="" />:null;
+}
 export function HeroPortrait({ hero }: { hero: Adventurer }) {
   const [original, set] = useState<OriginalAssets>();
   useEffect(() => {
@@ -353,7 +370,8 @@ export function PartyBar({ metrics, party, view, disabled }: Props) {
           return <button key={n} title={item?packName15(item):'Empty'} disabled={disabled||!item||(!itemSlot15(id)&&!item.charges)}
             onClick={()=>{if(!item)return;
               if(itemUse15(id)&&item.charges){
-                if(offensiveItem15(id))view.aim({kind:'activate',id:4096+copy});
+                if(id===38)view.chooseDestination?.({kind:'activate',thing:4096+copy,target:party.active});
+                else if(offensiveItem15(id))view.aim({kind:'activate',id:4096+copy});
                 else view.direct({kind:'activate',thing:4096+copy,target:id===82?party.members.findIndex(m=>!m.hp):party.active});
               }else view.direct({kind:'pack',copy,operation:'wear'});
             }}>{n+1} {item?packName15(item):'—'} {item?.charges??''}</button>
@@ -379,17 +397,26 @@ function SpellChoices({
   return (
     <>
       {h.spells.map((sp, i) => {
+        const mode=spellTarget15(sp.name);
+        const original=sceneSpells15.find(r=>r.name===sp.name&&r.classId===sp.classId)??sceneSpells15.find(r=>r.name===sp.name);
         const revive = sp.name === 'resurrection', healing=revive||sp.name.startsWith('cure')||sp.name==='heal';
         const eligible = party.members.flatMap((m, j) =>
-          !!m.hp !== revive && (m.hp<m.sheet.maximumHP||!healing) ? [j] : [],
+          !!m.hp !== revive && (m.hp<m.sheet.maximumHP||!healing||sp.name==='heal'&&m.effects.some(e=>['poison','paralysis','blindness','shaken'].includes(e.name))) ? [j] : [],
         );
         return (
           <div key={i}>
             <span>
-              {sp.name} × {sp.remaining}
+              <PowerIcon id={original?.itemId}/> {sp.name} × {sp.remaining} <small>{sp.classId} {sp.rank} · CL {sp.level+Number(sp.classId==='cleric'&&h.effects.some(e=>e.name==='candle of invocation'))*2}</small>
             </span>{' '}
             {sp.remaining > 0 &&
-              (sp.enemy ? (
+              (mode!=='enemy'&&mode!=='ally'?(
+                <button disabled={disabled} onClick={()=>{
+                  close?.();
+                  const command={kind:'cast' as const,spell:i,caster,target:caster};
+                  if(mode==='map')view.chooseDestination?.(command);
+                  else view.direct(command);
+                }}>{mode==='map'?'Choose on map…':mode==='door'?'Open lock':'Cast'}</button>
+              ):sp.enemy ? (
                 <button
                   disabled={disabled}
                   onClick={() => {
@@ -443,7 +470,10 @@ export function PartyPack({ metrics, party, view, disabled, type }: Props & { ty
           ),
       )
     );
-  const activate=(thing:number,id:number)=>offensiveItem15(id)?target(thing,true,false):
+  const bonus=personalBonuses15({...h.sheet.values,inventory:h.pack});
+  const activate=(thing:number,id:number)=>id===38?
+    <button disabled={disabled} onClick={()=>view.chooseDestination?.({kind:'activate',thing,target:party.active})}>Choose on map…</button>:
+    offensiveItem15(id)?target(thing,true,false):
     [26,68,69,82,88].includes(id)?target(thing,false,id===82):
     <button disabled={disabled} onClick={()=>use({kind:'activate',thing,target:party.active})}>Use</button>;
   if (type === undefined)
@@ -452,41 +482,44 @@ export function PartyPack({ metrics, party, view, disabled, type }: Props & { ty
         <strong>{equipmentName(h.sheet,h.pack)}</strong>
         <p>
           {career(h.sheet)} · AC {metrics.armor} · Attack {heroAttack(h) >= 0 ? '+' : ''}
-          {heroAttack(h)} · Saves {h.gear.saves>=0?'+':''}{h.gear.saves} · Magic resistance {h.gear.resistance}%
-          {h.effects.map(e=>' · '+e.name+' '+Math.ceil((e.until-(metrics.state?.tick??0))/20)+'s')}
+          {heroAttack(h)} · Spell saves {spellSave15(h)>=0?'+':''}{spellSave15(h)} · Magic resistance {magicResistance15(h)}%
+          {h.sheet.values.classes.filter(c=>bonus.level(c.classId)).map(c=>' · '+c.classId+' +'+bonus.level(c.classId))}
+          {Object.entries(bonus.abilities).filter(([key,n])=>n!==h.sheet.values.abilities[key as keyof typeof bonus.abilities]).map(([key,n])=>' · '+key+' '+n)}
+          {h.readings?.flatMap(row=>row.spells).map(sp=>' · Studied '+sp.id)}
+          {h.effects.map(e=>' · '+e.name+(e.strength?' '+e.strength:'')+' '+Math.ceil((e.until-(metrics.state?.tick??0))/20)+'s')}
         </p>
         <SpellChoices party={party} view={view} disabled={disabled} caster={party.active} />
         {h.pack.map((item,copy)=>({item,copy})).filter(({item})=>item.instanceId).sort((a,b)=>(a.item.quick??7)-(b.item.quick??7)).map(({item,copy})=>{
           const id=item.originalItemId!;
           return <details key={item.instanceId}>
-            <summary>{item.quick?'['+item.quick+'] ':''}{packName15(item)}{item.slot?' · equipped':''}{item.charges===null?'':' × '+item.charges}</summary>
+            <summary><PowerIcon id={id}/> {item.quick?'['+item.quick+'] ':''}{packName15(item)}{item.slot?' · equipped':''}{item.charges===null?'':' × '+item.charges}</summary>
             {itemUse15(id)&&!!item.charges&&activate(4096+copy,id)}
-            {itemSlot15(id)&&![104,105,117].includes(id)&&<button disabled={disabled} onClick={()=>use({kind:'pack',operation:'wear',copy})}>{item.slot?'Remove':'Equip'}</button>}
-            {!item.slot&&party.members.map((m,i)=>m!==h&&m.hp>0?<button key={i} disabled={disabled} onClick={()=>use({kind:'pack',operation:'give',copy,slot:i})}>Give to {m.sheet.name.split(' ')[0]}</button>:null)}
-            {!item.slot&&<button disabled={disabled} onClick={()=>{if(window.confirm('Leave '+packName15(item)+' behind permanently?'))use({kind:'pack',operation:'drop',copy})}}>Drop</button>}
+            {item.charges!==0&&itemSlot15(id)&&![104,105,117].includes(id)&&<button disabled={disabled} onClick={()=>use({kind:'pack',operation:'wear',copy})}>{item.slot?'Remove':'Equip'}</button>}
+            {!item.slot&&(item.charges!==0||id===123)&&party.members.map((m,i)=>m!==h&&m.hp>0?<button key={i} disabled={disabled} onClick={()=>use({kind:'pack',operation:'give',copy,slot:i})}>Give to {m.sheet.name.split(' ')[0]}</button>:null)}
+            {!item.slot&&(item.charges!==0||id===123)&&<button disabled={disabled} onClick={()=>{if(window.confirm('Leave '+packName15(item)+' behind permanently?'))use({kind:'pack',operation:'drop',copy})}}>Drop</button>}
           </details>;
         })}
       </section>
     );
   const copies = metrics.pack.filter((i) => i.type === type);
-  const item = copies.find((i) => h.ring === i.thing) ?? copies.find((i) => i.charges) ?? copies[0];
-  if (type === 214 && !h.potions) return null;
-  return item ? (
-    <div className="adv-share">
+  if(type===214&&metrics.dungeon&&!h.potions)return null;
+  return <>{copies.map(item=>
+    <div key={item.thing} className="adv-share">
+      <PowerIcon id={nativeItem15[type]}/>
       {item.charges !== undefined && <small>{item.charges} charges</small>}
-      {item.equip && (
+      {item.equip && item.charges!==0 && (
         <button disabled={disabled} onClick={() => use({ kind: 'equip', thing: item.thing })}>
-          {h.ring === item.thing ? 'Remove' : 'Wear'}
+          {item.equipped ? 'Remove' : 'Wear'}
         </button>
       )}
       {!!item.charges&&![214,211,213,286].includes(item.type)&&activate(item.thing,nativeItem15[item.type]!)}
-      {party.members.map(
+      {item.charges!==0&&party.members.map(
         (m, i) =>
           m !== h &&
           m.hp > 0 && (
             <button
               key={i}
-              disabled={disabled || h.ring === item.thing || (type === 347 && h.fireRing)}
+              disabled={disabled || item.equipped || (type === 347 && h.fireRing)}
               onClick={() => use({ kind: 'give', thing: item.thing, slot: i })}
             >
               Give to {m.sheet.name.split(' ')[0]}
@@ -494,5 +527,5 @@ export function PartyPack({ metrics, party, view, disabled, type }: Props & { ty
           ),
       )}
     </div>
-  ) : null;
+  )}</>;
 }

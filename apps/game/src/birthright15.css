@@ -768,10 +768,6 @@
 .sierra15 .br15-maintenance td small {display:block; font-size:14px; color:#5c391e}
 .sierra15 .maintenance-table tbody td:first-child {text-align:left}
 .sierra15 .map-loading {pointer-events:none;z-index:1}
-.sierra15 .sierra-military > section[aria-label="Battle resolution preference"] {
-  padding:6px 10px; border:1px solid #966e38; background:#fff1cf8c
-}
-.sierra15 .sierra-military > section[aria-label="Battle resolution preference"] label {margin:2px 0;font-weight:bold}
 .sierra15 .sierra-military fieldset > label {margin:4px 0}
 .sierra15 .br15-inspector:not(.sierra-domain-action) {top:68px}
 .sierra15 .sierra-military .march-orders {padding:5px 8px; background:#f4dfae; margin:4px 0}

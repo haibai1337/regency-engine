@@ -1,6 +1,5 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { playerAuthorization15 } from '../../../packages/core';
-import { CAMPAIGN_UNITS_PER_SIDE } from '../../../packages/core/tactical-combat';
 import type { SierraProps15 } from './SierraCampaign15';
 import { realmName15 } from './sierra-navigation15';
 import { strategicMaterials } from './StrategicArt';
@@ -8,20 +7,26 @@ import './battlefield-command.css';
 import { Modal } from './Modal';
 import './campaign-battle.css';
 import { approvedBattleCards } from '../../../packages/import-tools/battlecard-release';
+import { battleProbe } from '../../../packages/rendering/battlefield-profile';
+import { BattleImageCache } from '../../../packages/rendering/battlefield-cache';
 
-const unitArtKey = 'birthright-hd.battlecard-encounter';
+const originalUnitsKey = 'birthright-hd.original-units-encounter';
 const originalMapKey = 'birthright-hd.original-map-encounter';
 export type CampaignUnitArt = 'original' | 'cards';
 export type CampaignBattlefieldProps = SierraProps15 & {
   onReturn: () => void;
   unitArt: CampaignUnitArt;
+  images: BattleImageCache;
   selectUnitArt: (material: CampaignUnitArt) => void;
   originalMap: boolean;
   selectOriginalMap: (original: boolean) => void;
 };
-const CampaignBattlefield = lazy(() =>
-  import('./CampaignBattlefield15').catch(() => ({ default: FailedBattlefield })),
-);
+const CampaignBattlefield = lazy(() => {
+  const start = performance.now();
+  return import('./CampaignBattlefield15')
+    .catch(() => ({ default: FailedBattlefield }))
+    .finally(() => battleProbe()?.span('import', start));
+});
 function FailedBattlefield(p: CampaignBattlefieldProps) {
   const o = p.state.courtActions15!.state.military!.tactical!.pending!;
   return (
@@ -48,58 +53,6 @@ function FailedBattlefield(p: CampaignBattlefieldProps) {
   );
 }
 
-export function CampaignBattlePolicy15(p: SierraProps15) {
-  const [loading, setLoading] = useState(false),
-    [error, setError] = useState('');
-  const policy = p.state.courtActions15?.state.military?.tactical;
-  const enabled = policy?.enabled ?? false;
-  return (
-    <section aria-label="Battle resolution preference">
-      <label>
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={p.busy || loading}
-          onChange={async (e) => {
-            const next = e.target.checked;
-            setLoading(true);
-            setError('');
-            try {
-              const cards = next
-                ? await (
-                    await import('../../../packages/rendering/battlefield-art')
-                  ).loadBattlefieldCards(new AbortController().signal)
-                : undefined;
-              const accepted = await p.issue({
-                type: 'Court15',
-                request: {
-                  kind: 'battle-policy',
-                  battleVersion: 8,
-                  authorization: playerAuthorization15(p.state, p.scenario),
-                  enabled: next,
-                  ...(cards ? { cards } : {}),
-                },
-              });
-              if (!accepted) setError('The battle preference could not be changed.');
-            } catch (e) {
-              setError(String(e));
-            } finally {
-              setLoading(false);
-            }
-          }}
-        />{' '}
-        Offer supported tactical battles
-      </label>
-      {loading && <small role="status">Updating battle preference…</small>}
-      <small>
-        {enabled && policy?.battleVersion !== 8
-          ? 'This save uses the older plains battles. Turn offers off and back on to use terrain and commanders.'
-          : `Battles follow the last action of each round. Command up to ${CAMPAIGN_UNITS_PER_SIDE} units per side, including reserves.`}
-      </small>
-      {error && <p role="alert">{error}</p>}
-    </section>
-  );
-}
 // Keep explicit artwork overrides for this battle in this tab, outside the save.
 function useBattleArtOverride(key: string, fingerprint: string) {
   const [active, setActive] = useState(() => {
@@ -120,7 +73,8 @@ function useBattleArtOverride(key: string, fingerprint: string) {
 export function CampaignBattleDecision15(p: SierraProps15) {
   const [open, setOpen] = useState(false);
   const offer = p.state.courtActions15!.state.military!.tactical!.pending!;
-  const [cards, selectCards] = useBattleArtOverride(unitArtKey, offer.fingerprint);
+  const images = useMemo(() => new BattleImageCache(), [offer.fingerprint]);
+  const [originalUnits, selectOriginalUnits] = useBattleArtOverride(originalUnitsKey, offer.fingerprint);
   const [originalMap, selectOriginalMap] = useBattleArtOverride(originalMapKey, offer.fingerprint);
   const request = {
     authorization: playerAuthorization15(p.state, p.scenario),
@@ -140,8 +94,9 @@ export function CampaignBattleDecision15(p: SierraProps15) {
           </Modal>
         }
       >
-        <CampaignBattlefield key={offer.fingerprint} {...p} onReturn={() => setOpen(false)}
-          unitArt={approvedBattleCards && cards ? 'cards' : 'original'} selectUnitArt={art => selectCards(art === 'cards')}
+        <CampaignBattlefield key={offer.fingerprint} {...p} images={images} onReturn={() => setOpen(false)}
+          unitArt={approvedBattleCards && !originalUnits ? 'cards' : 'original'}
+          selectUnitArt={art => selectOriginalUnits(art === 'original')}
           originalMap={originalMap} selectOriginalMap={selectOriginalMap} />
       </Suspense>
     );
@@ -155,7 +110,7 @@ export function CampaignBattleDecision15(p: SierraProps15) {
     <Modal title="Battle awaits your decision" className="campaign-battle-offer bf-offer"
       style={strategicMaterials(p.pack)} onClose={() => {}}>
       <p className="bf-province">
-        {p.scenario.provinces.find((x) => x.id === engagement.provinceId)?.name} · Campaign paused
+        {p.scenario.provinces.find((x) => x.id === engagement.provinceId)?.name} · {started ? 'Resume or Auto?' : 'Manual or Auto?'}
       </p>
       {field ? <>
         <p>

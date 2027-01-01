@@ -319,7 +319,7 @@ export function diplomaticOutlook15(
         : factors.minimum;
   const refused = !s.unrestrictedDiplomacy && factors.ambassador < 10;
   const belowMinimum = !s.unrestrictedDiplomacy && reaction < BigInt(minimum) * 120n;
-  const threshold = diplomacyRollThreshold(reaction / 600n, order.bid, court);
+  const threshold = diplomacyRollThreshold(reaction / 600n + factors.divination, order.bid, court);
   return { empty, refused, belowMinimum, reaction, minimum, threshold, assets, provinceId: factors.provinceId };
 }
 

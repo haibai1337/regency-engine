@@ -6,6 +6,7 @@ import { strategicMaterials } from './StrategicArt';
 type Preferences = { autoCheck: boolean; autoDownload: boolean; channel: 'stable' | 'preview' };
 type Status = Preferences & {
   version: string;
+  hdVersion?: string;
   phase: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'current' | 'error';
   next?: string;
   notes?: string;
@@ -110,7 +111,7 @@ export function UpdateStatus({ updates, onLater }: { updates: DesktopUpdates; on
   };
   return (
     <section className="update-status options-group" aria-label="Regency Engine updates">
-      <h3>Regency Engine {version}</h3>
+      <h3>Regency Engine {version}{status.hdVersion && <> · HD {status.hdVersion}</>}</h3>
       <p role="status">{pending === 'install' || pending === 'restore' ? 'Restarting Regency Engine…' :
         message || summary[phase]}</p>
       {offered && <>

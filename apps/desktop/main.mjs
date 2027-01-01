@@ -22,7 +22,7 @@ const campaigns = campaignStorage(root);
 const client = resolve(base, '../..');
 const engine = join(client, 'engine');
 const hdFile = join(portable, 'enhancements', 'HD.pack');
-const hdMessage = 'HD.pack is missing, damaged or incompatible. Close Regency Engine and restore the matching HD.pack in the enhancements folder. Your imported data and saves are safe.';
+const hdMessage = 'HD.pack is missing, damaged or incompatible. Close Regency Engine and restore the entire enhancements folder from the matching ZIP. Your imported data and saves are safe.';
 let presentation, packProblem = false, warned = false;
 let win, active, selected, running, message = '';
 let quitting = false;
@@ -143,7 +143,9 @@ function fullscreen() {
   win.setFullScreen(!win.isFullScreen());
 }
 function registerActions(version) {
-  ipcMain.handle('setup:status', event => trusted(event, setup) ? { message, installed: !!active, packProblem, version } : null);
+  ipcMain.handle('setup:status', event => trusted(event, setup) ? {
+    message, installed: !!active, packProblem, version, hdVersion: presentation?.hd.version,
+  } : null);
   ipcMain.handle('setup:inspect', (event, file) => {
     if (packProblem || !trusted(event, setup) || running || typeof file !== 'string') return;
     selected = undefined;
@@ -253,6 +255,7 @@ async function start(boot) {
   let restart;
   const updater = boot.store && createUpdater({
     ...boot,
+    hdVersion: presentation?.hd.version,
     notify: status => {
       if (!win.isDestroyed() && (win.webContents.getURL() === game ||
         (win.webContents.getURL() === setup && firstInstall())))
@@ -271,7 +274,8 @@ async function start(boot) {
     if (!trusted(event, game) && !(trusted(event, setup) && firstInstall() &&
         ['status','check','download','install'].includes(command))) return;
     if (!updater) return {
-      version:boot.release.version, autoCheck:false, autoDownload:false, channel:defaultUpdateChannel(boot.release.version),
+      version:boot.release.version, hdVersion:presentation?.hd.version,
+      autoCheck:false, autoDownload:false, channel:defaultUpdateChannel(boot.release.version),
       phase:'error', message:'Update storage is unavailable. You can play offline.',
     };
     return updater.request(command, value);

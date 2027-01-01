@@ -27,6 +27,10 @@ export async function loadBattlefieldCards(signal: AbortSignal) {
   if (!response.ok)
     throw Error('Original battlefield pack is unavailable. Auto-resolution remains available.');
   const pack = (await response.json()) as BattlefieldPack;
+  return readBattlefieldCards(pack, signal);
+}
+
+async function readBattlefieldCards(pack: BattlefieldPack, signal: AbortSignal) {
   const resource = pack.resources[pack.combat?.cards ?? ''];
   if (pack.version !== 1 || pack.sceneId !== 'BATLP0' || resource?.sha256 !== CARD_SHA256)
     throw Error('Unqualified combat cards.');
@@ -139,6 +143,7 @@ export async function loadBattlefieldArt(
   combat = false,
   mixed = false,
   selected: BattlefieldSceneId = 'BATLP0',
+  campaignField = false,
 ): Promise<BattlefieldArt> {
   const start = performance.now();
   const response = existing
@@ -161,7 +166,7 @@ export async function loadBattlefieldArt(
     environment &&
     new Set([
       ...environment.resources,
-      ...originalPack.actors.flatMap((actor) => Object.values(actor.views)),
+      ...(campaignField ? [] : originalPack.actors.flatMap((actor) => Object.values(actor.views))),
       ...(selected === 'BATLP0'
         ? [
             ...Object.values(originalPack.movement?.stand ?? {}),
@@ -220,11 +225,12 @@ export async function loadBattlefieldArt(
           !(r.id === pack.combat?.cards && existing.combatCards))
       : !extra.has(r.id) && !combatIds.has(r.id) && !mixedIds.has(r.id),
   );
-  const { buffers, sourceBytes } = await readOriginalSceneResources(
-    signal,
-    'battlefield',
-    resources,
-  );
+  // Campaign v8 has its own roster. Skip the inspection FLCs and read the pinned
+  // card table from the same unfiltered BATLP0 manifest, including regional fields.
+  const [{ buffers, sourceBytes }, cards] = await Promise.all([
+    readOriginalSceneResources(signal, 'battlefield', resources),
+    campaignField ? readBattlefieldCards(originalPack, signal) : undefined,
+  ]);
   const decoding = performance.now();
   const source = (id: string) => {
     const b = buffers.get(id);
@@ -264,13 +270,13 @@ export async function loadBattlefieldArt(
     images,
     sequences,
     cells,
-    combatCards:
+    combatCards: cards ?? (
       combat && buffers.has(pack.combat!.cards)
         ? Array.from(source(pack.combat!.cards))
-        : existing?.combatCards,
+        : existing?.combatCards),
     loadMs: (existing?.loadMs ?? 0) + performance.now() - start,
     decodeMs: (existing?.decodeMs ?? 0) + performance.now() - decoding,
-    sourceBytes: (existing?.sourceBytes ?? 0) + sourceBytes - (existing ? col.length : 0),
+    sourceBytes: (existing?.sourceBytes ?? 0) + sourceBytes + (cards?.length ?? 0) - (existing ? col.length : 0),
     decodedBytes: (existing?.decodedBytes ?? 0) + decodedBytes,
   };
 }
@@ -454,10 +460,21 @@ export async function loadAdventureArt(
   )
     throw Error('Invalid original Adventure palette');
   const level=levels[selected];
+  // Keep the score beside the decoded art, outside the joined world and its save fingerprint.
+  const musicCues: Record<string, number> = {};
+  function readMusic(map: ReturnType<typeof decodeBattlefieldScene>) {
+    const cue = map.sections.find(section => section.name === 'Music')?.lines[0];
+    if (cue && /^\d+$/.test(cue)) musicCues[map.wad.slice(0, -4).toUpperCase()] = Number(cue);
+  }
+  readMusic(scene);
+  const cave = selected === 'DOOM_MW'
+    ? decodeCaveSpace(source('WADS/DOOM2MW.WAD'), source('SCENES/DOOM2MW.SCN'))
+    : undefined;
+  if (cave) readMusic(cave.scene);
   let other;
   if(level && isExpedition(selected)) {
     const raw=source('WADS/'+level.second+'.WAD');
-    decodeExpeditionScene(source('SCENES/'+level.second+'.SCN'),selected,true);
+    readMusic(decodeExpeditionScene(source('SCENES/'+level.second+'.SCN'),selected,true));
     const wad=decodeBattlefieldWad(raw), bsp=decodeSceneBsp(wad,raw);
     other={wad,bsp,cells:sceneCells(wad,bsp)};
   }
@@ -470,7 +487,8 @@ export async function loadAdventureArt(
     scene,
     bsp,
     cells,
-    cave: selected === 'DOOM_MW' ? decodeCaveSpace(source('WADS/DOOM2MW.WAD'), source('SCENES/DOOM2MW.SCN')) : undefined,
+    cave,
+    musicCues,
     personal: encounter
       ? {
           character: decodeAdventureAvatar(source(pack.encounter!.avatar)),

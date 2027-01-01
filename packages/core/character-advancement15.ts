@@ -27,7 +27,7 @@ import {
 import { editorCombatPowerDelta, originalEditorValues } from './character-editor';
 import type { Birthright15Campaign as State, Scenario } from './schema';
 import type { CourtRequest15 } from './court-actions-state15';
-import { playableSpell15 } from './personal-magic15';
+import { playableSpell15, spellName15, wizardChoices15 } from './personal-magic15';
 import { playerControls } from './fealty';
 
 type Choice = Partial<
@@ -225,13 +225,16 @@ export function advancement15(s: State, b: CharacterOverlays35, id: string, choi
       !slot.total
         ? []
         : (
-            (classId === 'wizard' ? WIZARD_ACQUISITIONS35 : BARD_KNOWN35)[slot.spellLevel] ?? []
+            classId === 'wizard' ? wizardChoices15(slot.spellLevel,WIZARD_ACQUISITIONS35[slot.spellLevel]??[]) : BARD_KNOWN35[slot.spellLevel] ?? []
           ).flatMap((name) =>
-            spells.some((p) => p.id === name && p.classId === classId)
+            spells.some((p) => spellName15(p.id) === spellName15(name) && p.classId === classId)
               ? []
               : [{ classId, level: slot.spellLevel, id: name }],
           ),
     )
+    // Advancement chooses by name. Offer the lower eligible rank once when
+    // Sierra and 3.5 disagree, without rewriting previously learned ranks.
+    .filter((sp, i, rows) => !rows.slice(i + 1).some(other => spellName15(other.id) === spellName15(sp.id)))
     .sort((a, b) => Number(playableSpell15(b.id)) - Number(playableSpell15(a.id)));
   const count = Math.min(
     learnable.length,

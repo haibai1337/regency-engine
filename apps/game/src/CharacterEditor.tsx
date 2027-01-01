@@ -10,6 +10,7 @@ import {
   originalEditorValues,
   currentEditorValues,
   characterEditorWarnings,
+  projectBloodEdit15,
   characterEditValuesSchema,
   derivedSheet35,
   skillCheck35,
@@ -153,6 +154,8 @@ export function CharacterEditor({
   const [editing, setEditing] = useState(false),
     [draft, setDraft] = useState<Values | null>(null),
     [reset, setReset] = useState(false);
+  // Keep the trailing newline while the next identity is still being typed.
+  const [powerText, setPowerText] = useState('');
   const [error, setError] = useState(''),
     [notice, setNotice] = useState(''),
     [applying, setApplying] = useState(false);
@@ -182,10 +185,11 @@ export function CharacterEditor({
   const preview = useMemo(() => {
     const parsed = characterEditValuesSchema.safeParse(v);
     if (!parsed.success) return null;
+    projectBloodEdit15(state, original, parsed.data, overlays);
     return character35(overlays.characters!, id, {
       characterEditor: { version: 1, revisions: [{ characterId: id, values: parsed.data }] },
     });
-  }, [v, id, overlays]);
+  }, [v, id, overlays, state, original]);
   const derived = preview ? derivedSheet35(preview) : null;
   const warnings = characterEditorWarnings(v, original);
   const filtered = records.filter((c) =>
@@ -233,6 +237,7 @@ export function CharacterEditor({
   );
   function begin() {
     setDraft(structuredClone(live));
+    setPowerText(live.bloodline.abilities.join('\n'));
     setEditing(true);
     setReset(false);
     setError('');
@@ -542,21 +547,24 @@ export function CharacterEditor({
                   {editing ? (
                     <textarea
                       aria-label="Blood powers"
-                      value={v.bloodline.abilities.join('\n')}
-                      onChange={(e) =>
+                      value={powerText}
+                      onChange={(e) => {
+                        setPowerText(e.target.value);
                         set('bloodline', {
                           ...v.bloodline,
                           abilities: e.target.value.split('\n').filter(Boolean),
-                        })
-                      }
+                        });
+                      }}
                     />
                   ) : (
                     <p>{v.bloodline.abilities.join(', ') || 'None recorded'}</p>
                   )}
                 </label>
                 <p>
-                  Power identities are preserved. Custom blood abilities are saved; only implemented
-                  powers have active effects.
+                  Use original IDs such as blood-healing-major or blood-travel.
+                  Unrecognized IDs are retained without effects.
+                  {preview?.editorValues?.heightened && ' Heightened Ability includes +'+
+                    preview.editorValues.heightened.amount+' '+preview.editorValues.heightened.key+'.'}
                 </p>
               </>
             )}
@@ -789,6 +797,7 @@ export function CharacterEditor({
                   disabled={busy || applying}
                   onClick={() => {
                     setDraft(structuredClone(source));
+                    setPowerText(source.bloodline.abilities.join('\n'));
                     setReset(true);
                     setError('');
                   }}

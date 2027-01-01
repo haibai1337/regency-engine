@@ -2,6 +2,7 @@ import type { Camera } from 'three';
 import {
   COMBAT_PROFILES,
   combatFigureCount,
+  type CombatEncounter,
   type CombatState,
   type CombatUnit,
 } from '../core/tactical-combat';
@@ -13,6 +14,17 @@ import type { SceneFigure } from './scene-presentation';
 
 // Presentation only. Combat has already resolved the attack at the event tick.
 export const COMBAT_FLIGHT_TICKS = 6;
+
+/** Positions, reserves and prepared spells change during deployment. The mounted
+ * atlases depend on formation capacity, livery, and officer identity instead. */
+export function sameFieldRoster(a: CombatEncounter, b: CombatEncounter) {
+  if (a.version !== 8 || b.version !== 8 || a.scene !== b.scene) return false;
+  const identity = (e: typeof a) => JSON.stringify([
+    e.units.map(u => [u.id, u.profile, u.realmId, u.side]),
+    e.attachments?.map(o => [o.unit, o.character.id, o.character.avatarId]),
+  ]);
+  return identity(a) === identity(b);
+}
 
 type Reaction = { tick: number; impact: number; facing?: number; damage?: number };
 
@@ -69,6 +81,22 @@ export class CombatFormations {
   private eventsRead = 0;
   private reactions = new Map<string, Reaction[]>();
   readonly capacity: number;
+
+  // Sample the paused state through the same formation logic as the first draw.
+  // Include all angles for the camera, plus any transition within an action.
+  openingActions(state: CombatState, camera: Camera, owners: ReadonlyMap<string, number>) {
+    const actions = new Set<string>();
+    this.render(state, state, 0, 0, camera, {
+      showCombat(icon, _owner, _figure, _camera, action, _elapsed, _center, defense) {
+        actions.add(icon + action);
+        if (defense) actions.add(icon + 'D');
+        if (action === 'A') actions.add(icon + 'S');
+        if (action === 'X') actions.add(icon + 'Z');
+        return undefined;
+      },
+    }, owners);
+    return actions;
+  }
 
   constructor(
     state: CombatState,

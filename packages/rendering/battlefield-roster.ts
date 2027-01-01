@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { battleProbe } from './battlefield-profile';
+import type { BattleImageCache } from './battlefield-cache';
 import hashes from '../import-tools/battlefield-roster-hashes.json';
 import type {
   RosterManifest,
@@ -69,7 +71,7 @@ async function manifest(base: string, sha256: string, signal: AbortSignal) {
   return result;
 }
 
-export async function loadRosterLibrary(signal: AbortSignal) {
+export async function loadRosterLibrary(signal: AbortSignal, cache?: BattleImageCache) {
   const source: RosterManifest = await manifest(sources, hashes.original, signal);
   if (source.profiles.length !== 29 || new Set(source.profiles.map((p) => p.icon)).size !== 29)
     throw Error('Incomplete unit roster');
@@ -88,7 +90,7 @@ export async function loadRosterLibrary(signal: AbortSignal) {
     cloth: colors.get(r.index)!.cloth,
     trim: colors.get(r.index)!.trim,
   }));
-  return { source, colors, realms, palette: palette.slice(8) };
+  return { source, colors, realms, palette: palette.slice(8), cache };
 }
 
 // Two profiles can share a Sierra member, including all of its source frames.
@@ -140,8 +142,9 @@ export function checkRosterClip(
     throw Error('Roster atlas, sequence identity or registration mismatch: ' + original.id);
 }
 
-async function png(base: string, entry: FileRef, clip: RosterClip, signal: AbortSignal) {
-  const bytes = await verified(base, entry, signal);
+async function png(base: string, entry: FileRef, clip: RosterClip, signal: AbortSignal, cache?: BattleImageCache) {
+  signal.throwIfAborted();
+  const bytes = cache?.read(entry.sha256, entry.bytes) ?? await verified(base, entry, signal);
   const head = new DataView(bytes.buffer);
   if (
     bytes.length < 24 ||
@@ -150,6 +153,7 @@ async function png(base: string, entry: FileRef, clip: RosterClip, signal: Abort
     head.getUint32(20) !== clip.height
   )
     throw Error('Invalid roster PNG: ' + entry.file);
+  const start = performance.now();
   const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
@@ -165,9 +169,11 @@ async function png(base: string, entry: FileRef, clip: RosterClip, signal: Abort
     context.drawImage(bitmap, 0, 0);
     const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
     canvas.width = canvas.height = 0;
+    cache?.remember(entry.sha256, bytes);
     return new Uint8Array(data.buffer);
   } finally {
     bitmap.close();
+    battleProbe()?.span('png', start);
   }
 }
 
@@ -184,11 +190,9 @@ function split(clip: RosterClip, sheet: Uint8Array) {
     }
     const pivot = hd.pivots?.[i] ?? clip.pivot,
       baseline = hd.baselines?.[i] ?? clip.baseline;
-    if (
-      !Number.isFinite(pivot) ||
-      !Number.isFinite(baseline) ||
-      !rgba.some((v, j) => j % 4 === 3 && v >= 128)
-    )
+    let alpha = 3;
+    while (alpha < rgba.length && rgba[alpha]! < 128) alpha += 4;
+    if (!Number.isFinite(pivot) || !Number.isFinite(baseline) || alpha >= rgba.length)
       throw Error('Invalid or empty roster frame: ' + clip.id + ' #' + (i + 1));
     return { width: frameW, height: frameH, scale, pivot, baseline, rgba };
   });
@@ -434,25 +438,24 @@ export function fixtureRequests(figures: FixtureFigure[]): Request[] {
   return [...requests.values()];
 }
 
-async function nativeFrames(
-  clip: RosterClip,
-  lib: Library,
-  icon: number,
-  realm: number,
-  signal: AbortSignal,
-) {
+async function nativeFrames(clip: RosterClip, lib: Library, icon: number, signal: AbortSignal) {
   const [pixels, indices] = await Promise.all([
     png(sources, clip, clip, signal),
     verified(sources, clip.indices, signal),
   ]);
   if (indices.length !== clip.frameW * clip.frameH * clip.frames)
     throw Error('Invalid original frame indices');
-  const frames = split(clip, pixels),
-    colors = lib.colors.get(realm);
+  const start = performance.now();
   const mask = battlefieldMask(indices, icon);
   const size = clip.frameW * clip.frameH;
-  frames.forEach((f, i) => colors?.apply(f.rgba, mask.subarray(i * size, (i + 1) * size)));
-  return frames;
+  battleProbe()?.span('nativeColor', start);
+  return (realm: number) => {
+    const start = performance.now();
+    const frames = split(clip, pixels), colors = lib.colors.get(realm);
+    frames.forEach((f, i) => colors?.apply(f.rgba, mask.subarray(i * size, (i + 1) * size)));
+    battleProbe()?.span('nativeColor', start);
+    return frames;
+  };
 }
 
 /** Clean up isolated weak color detections and pale specks inside broad
@@ -510,28 +513,34 @@ async function candidateFrames(
   clip: Candidate,
   lib: Library,
   icon: number,
-  realm: number,
   signal: AbortSignal,
 ) {
   if (!['painted', 'restored'].includes(clip.method) || (battlefieldHasCloth(icon) && !clip.mask))
     throw Error('Candidate lacks qualified treatment or realm mask');
   const [pixels, mask] = await Promise.all([
-    png(base, clip, clip, signal),
-    clip.mask && png(base, clip.mask, clip, signal),
+    png(base, clip, clip, signal, lib.cache),
+    clip.mask && png(base, clip.mask, clip, signal, lib.cache),
   ]);
-  if (mask && battlefieldHasCloth(icon)) {
-    if (clip.method === 'painted') refinePaintedMask(mask, clip.width);
-    lib.colors.get(realm)?.applyCandidate(pixels, mask);
-  }
-  const frames = split(clip, pixels);
-  if (clip.method === 'painted')
-    for (const frame of frames) extendPaintedEdges(frame.rgba, frame.width);
-  return frames;
+  const start = performance.now();
+  if (mask && battlefieldHasCloth(icon) && clip.method === 'painted') refinePaintedMask(mask, clip.width);
+  battleProbe()?.span('hdColor', start);
+  return (realm: number, last: boolean) => {
+    const start = performance.now();
+    // The last owner may consume this disposable decode. Never tint a shared source.
+    const sheet = last ? pixels : pixels.slice();
+    if (mask && battlefieldHasCloth(icon)) lib.colors.get(realm)?.applyCandidate(sheet, mask);
+    const frames = split(clip, sheet);
+    if (clip.method === 'painted')
+      for (const frame of frames) extendPaintedEdges(frame.rgba, frame.width);
+    battleProbe()?.span('hdColor', start);
+    return frames;
+  };
 }
 
 // A complete set replaces the previous display atomically. In combat, only the
 // existing active encounter's icons are requested, with S/M/A/D/X/Z transitions.
 export class RosterSprites {
+  drawn = false;
   private officerArt = new Map<string, {
     family: CharacterPack['families'][string];
     batches: Map<string, Batch>;
@@ -624,10 +633,12 @@ export class RosterSprites {
     maxTexture: number,
     signal: AbortSignal,
     progress?: (complete: number, total: number) => void,
+    opening?: { actions: Set<string>; show: (sprites: RosterSprites) => Promise<void> },
   ) {
     const set = new RosterSprites(lib);
     const start = performance.now();
     let trial: ArtManifest | undefined;
+    let clipError = '';
     const repaint = material === 'cards';
     const base = repaint ? cards : candidates;
     if (repaint || (material === 'candidate' && candidates)) {
@@ -650,13 +661,12 @@ export class RosterSprites {
         trial = pack;
       } catch (error) {
         signal.throwIfAborted();
-        set.message = String(error);
+        clipError = String(error);
       }
     }
-    const jobs = new Map<
-      string,
-      { clip: RosterClip; icon: number; realm: number; capacity: number }
-    >();
+    // One fetch/decode per profile and view, with independent atlases per owner.
+    type Job = { clip: RosterClip; icon: number; owners: Map<number, number> };
+    const jobs = new Map<string, Job>();
     for (const { icon, realm, action, direction, capacity } of requests) {
       const profile = lib.source.profiles.find((p) => p.icon === icon)!;
       const views =
@@ -666,73 +676,102 @@ export class RosterSprites {
       for (const view of views) {
         const id = profile.clips[action + view];
         if (!id) continue;
-        const job = key(icon, realm, id);
+        const job = key(icon, 0, id);
         const clip = lib.source.clips[id]!;
         checkRosterClip(clip, clip, maxTexture);
-        jobs.set(job, { clip, icon, realm, capacity: capacity + (jobs.get(job)?.capacity ?? 0) });
+        const owners = jobs.get(job)?.owners ?? new Map<number, number>();
+        const owner = battlefieldHasCloth(icon) ? realm : 0;
+        owners.set(owner, capacity + (owners.get(owner) ?? 0));
+        jobs.set(job, { clip, icon, owners });
       }
     }
-    const build = async ([job, { icon, realm, capacity, clip }]: [
-      string,
-      { icon: number; realm: number; capacity: number; clip: RosterClip },
-    ]) => {
-      let animation: Animation | undefined;
-      const create = (frames: SceneImage[], method: Animation['method'], bytes: number) => {
+    const build = async ({ icon, owners, clip }: Job) => {
+      const create = (frames: SceneImage[], method: Animation['method'], capacity: number) => {
         signal.throwIfAborted();
         const multiplier = creatureScale(icon);
         for (const frame of frames) frame.scale /= multiplier;
         const batch = rosterBillboardBatch(frames, capacity, Math.min(maxTexture, atlasLimit));
+        if (battleProbe()) batch.mesh.onAfterRender = () => { set.drawn = true; };
         batch.mesh.name = clip.id;
         set.batches.push(batch);
         batch.mesh.visible = false;
         batch.mesh.count = 0;
         batch.mesh.material.alphaTest = 0.35;
         if (method !== 'original') batch.sheet.texture.magFilter = THREE.LinearFilter;
-        set.sourceBytes += bytes;
         set.decodedBytes += frames.reduce((n, f) => n + f.rgba.byteLength, 0);
         return { clip, batch, method };
       };
       const candidate = trial?.clips[icon + '-' + clip.action + clip.view];
+      let paint: Awaited<ReturnType<typeof candidateFrames>> | undefined;
       if (candidate) {
         try {
           const profile = repaint ? lib.source.profiles.find((p) => p.icon === icon)! : undefined;
           checkRosterClip(candidate, clip, maxTexture, profile);
-          const frames = await candidateFrames(base, candidate, lib, icon, realm, signal);
-          animation = create(
-            frames,
-            candidate.method,
-            candidate.bytes + (candidate.mask?.bytes ?? 0),
-          );
-          set.hasEnhanced = true;
+          paint = await candidateFrames(base, candidate, lib, icon, signal);
+          set.sourceBytes += candidate.bytes + (candidate.mask?.bytes ?? 0);
         } catch (error) {
           signal.throwIfAborted();
-          set.message ||= String(error);
+          clipError ||= String(error);
         }
-      } else if (trial) set.message ||= 'Missing view: ' + clip.id;
-      animation ??= create(
-        await nativeFrames(clip, lib, icon, realm, signal),
-        'original',
-        clip.bytes + clip.indices.bytes,
-      );
-      set.animations.set(job, animation);
+      } else if (trial) clipError ||= 'Missing view: ' + clip.id;
+      let original: Awaited<ReturnType<typeof nativeFrames>> | undefined;
+      let remaining = owners.size;
+      for (const [realm, capacity] of owners) {
+        const id = key(icon, realm, clip.id);
+        if (paint && candidate) {
+          try {
+            set.animations.set(id, create(paint(realm, --remaining === 0), candidate.method, capacity));
+            set.hasEnhanced = true;
+            continue;
+          } catch (error) {
+            signal.throwIfAborted();
+            clipError ||= String(error);
+          }
+        }
+        if (!original) {
+          original = await nativeFrames(clip, lib, icon, signal);
+          set.sourceBytes += clip.bytes + clip.indices.bytes;
+        }
+        set.animations.set(id, create(original(realm), 'original', capacity));
+      }
     };
     try {
-      const tasks = [...jobs];
-      for (let i = 0; i < tasks.length; i += 4) {
-        const results = await Promise.allSettled(tasks.slice(i, i + 4).map(build));
+      const tasks = [...jobs.values()];
+      let completed = 0;
+      const run = async (work: Job[]) => {
+        let next = 0;
+        const lane = async () => {
+          try {
+            while (next < work.length) {
+              signal.throwIfAborted();
+              await build(work[next++]!);
+              progress?.(++completed, jobs.size);
+            }
+          } catch (error) {
+            next = work.length;
+            throw error;
+          }
+        };
+        const results = await Promise.allSettled(Array.from({ length: 4 }, lane));
         for (const result of results) if (result.status === 'rejected') throw result.reason;
-        if (progress && !signal.aborted) progress(i + results.length, tasks.length);
-      }
+      };
+      if (opening) {
+        const visible = (job: Job) => opening.actions.has(job.icon + job.clip.action);
+        await run(tasks.filter(visible));
+        signal.throwIfAborted();
+        await opening.show(set);
+        await run(tasks.filter(job => !visible(job)));
+      } else await run(tasks);
       signal.throwIfAborted();
       set.loadMs = performance.now() - start;
       const label = rosterMaterialName[material];
-      if (material === 'original') set.message = 'Original poses · realm colors';
-      else if (set.message || !set.hasEnhanced) {
-        set.fallback = set.hasEnhanced
+      if (material !== 'original' && (clipError || !set.hasEnhanced)) {
+        const fallback = set.hasEnhanced
           ? 'Original fallback for some ' + label + ' views'
           : 'Original fallback · ' + label + ' unavailable';
-        set.message = set.fallback + (set.message ? '. ' + set.message : '');
-      } else set.message = label + ' · realm colors';
+        set.fallback = [fallback, set.fallback].filter(Boolean).join(' · ');
+        set.message = fallback + (clipError ? '. ' + clipError : '') + set.message;
+      } else set.message = (material === 'original' ? 'Original poses' : label) + ' · realm colors' + set.message;
       return set;
     } catch (error) {
       set.dispose();
@@ -741,7 +780,7 @@ export class RosterSprites {
   }
 
   mount(scene: THREE.Scene, markers: ReturnType<typeof rosterFixture>['markers'] = []) {
-    for (const b of this.batches) scene.add(b.mesh);
+    for (const b of this.batches) if (b.mesh.parent !== scene) scene.add(b.mesh);
     if (!markers.length) return;
     // Keep an owner ring separate from the gold selection feedback. Never paint fur or skin.
     const rings = (this.markers = new THREE.InstancedMesh(
@@ -761,6 +800,7 @@ export class RosterSprites {
     scene.add(rings);
   }
   begin() {
+    this.drawn = false;
     this.officers.length = 0;
     this.enhanced = this.original = 0;
     for (const b of this.batches) b.figures.length = 0;

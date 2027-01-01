@@ -99,7 +99,7 @@ export function peace15(
       const reaction = f.ambassador + f.ability;
       let gift = Math.max(0, Math.ceil((f.minimum - reaction) / 2));
       if (saved + gb(gift + 1) > funds) continue;
-      const threshold = () => diplomacyRollThreshold(BigInt(Math.floor((reaction + gift * 2) / 5)), 0n, court);
+      const threshold = () => diplomacyRollThreshold(BigInt(Math.floor((reaction + gift * 2) / 5)) + f.divination, 0n, court);
       const desired = BigInt(Math.max(0, threshold() - 2));
       const bid = envoy !== p.ruler.id ? 0n : desired < available ? desired : available - 1n;
       // An admitted deputy cannot bid RP. Spend surplus GB only for a better roll.
@@ -298,6 +298,31 @@ export function dividedAllies15(s: Pick<State, 'treaties'>, a: string, b: string
 
 /** Renunciation is a free Court action, but costs trust, passage and points.
  * Keep oaths, host courts, troop corridors and tribute. Never chain breaks. */
+function dependsOnTreaty15(s: State, actor: string, id: string) {
+  return s.tributes?.some(x => (x.payer === id && x.recipient === actor) ||
+      (x.payer === actor && x.recipient === id)) ||
+    s.courtActions15!.state.consents.some(c => c.allowed &&
+      ((c.hostRealmId === id && c.guestRealmId === actor) || (c.hostRealmId === actor && c.guestRealmId === id))) ||
+    s.armies.some(a => (a.realmId === actor || a.realmId === id) &&
+      findById(s.provinces, a.provinceId)?.owner === (a.realmId === actor ? id : actor));
+}
+
+/** Once, before the chosen regent finishes their first slot, reconsider one inherited guarantee. */
+export function inheritedAllianceToRenounce15(s: State, plan: Strategy15) {
+  const { p, memory: { realmId: actor }, wars } = plan;
+  const d = p.accession;
+  const court = s.courtActions15!;
+  if (!d?.landChoice?.allies.length || !court.state.politics || plan.goal === 'defend' ||
+      s.turn > d.season + 1 || court.state.campaigns?.some(m => m.realmId === actor && m.ruler === p.ruler.id) ||
+      court.events.some(e => e.seasonIndex >= d.season && e.request.kind === 'renounce-agreement' &&
+        e.request.authorization.realmId === actor && e.request.authorization.characterId === p.ruler.id)) return;
+  return d.landChoice.allies.find(id => {
+    const t = relation<Treaty>(s, actor, id);
+    return t?.kind === 'alliance' && !t.brokenBy && t.since <= d.season && p.affinity(id) < 0 &&
+      !wars.some(w => relation(s, id, w)?.kind === 'war') && !dependsOnTreaty15(s, actor, id);
+  });
+}
+
 export function renunciation15(s: State, plan: Strategy15) {
   const { p, memory: { realmId: actor }, forces, count, wars, neighbours } = plan;
   if (!s.courtActions15!.state.politics || p.loyalty > 5 || p.institution || p.displaced ||
@@ -307,12 +332,7 @@ export function renunciation15(s: State, plan: Strategy15) {
   const ties = relationsFor(s.treaties, actor);
   for (const [id, t] of ties) {
     if ((t.kind !== 'pact' && t.kind !== 'alliance') || t.since + 2 * p.horizon >= s.turn ||
-        t.brokenBy || s.tributes?.some(x => (x.payer === id && x.recipient === actor) ||
-          (x.payer === actor && x.recipient === id)) ||
-        s.courtActions15!.state.consents.some(c => c.allowed &&
-          ((c.hostRealmId === id && c.guestRealmId === actor) || (c.hostRealmId === actor && c.guestRealmId === id))) ||
-        s.armies.some(a => (a.realmId === actor || a.realmId === id) &&
-          findById(s.provinces, a.provinceId)?.owner === (a.realmId === actor ? id : actor))) continue;
+        t.brokenBy || dependsOnTreaty15(s, actor, id)) continue;
     if (t.kind === 'pact') {
       if (!wars.length && neighbours.has(id) && p.loyalty <= 3 && p.aggression >= 6 &&
           (t.a === actor ? t.grievanceA : t.grievanceB) && diplomaticReaction(s, actor, id) < 30 &&
@@ -369,7 +389,7 @@ export function alliances15(
       s.courtActions15!.state.campaigns?.find(c => c.realmId === id)?.neighbours.some(x => x.realmId === common))));
     const host = p.displaced && s.courtActions15!.state.consents.some(c =>
       c.allowed && c.hostRealmId === id && c.guestRealmId === actor);
-    const reaction = diplomaticReaction(s, actor, id);
+    const reaction = diplomaticReaction(s, actor, id) + p.affinity(id);
     const grievance = t && (t.a === actor ? t.grievanceA : t.grievanceB);
     const rival = plan.historicalRival(id);
     if ((!regional && !common && !host && !previous && !close) ||

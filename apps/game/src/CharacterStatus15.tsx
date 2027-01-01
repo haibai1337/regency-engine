@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { bloodDescription15, bloodIds15 } from '../../../packages/core/blood-abilities15';
+import { BLOOD_ABILITY_IDS } from '../../../packages/core/realm-spells';
 import { ABILITIES35, experienceThreshold35 } from '../../../packages/core';
 import { Modal } from './Modal';
 import { STATUS_FIELDS, type CharacterStatusModel } from './character-status-data';
@@ -197,7 +199,18 @@ function Heritage({ details }: { details: PersonalDetails }) {
         </div>
         <h4>Blood Abilities</h4>
         <div className="folio-scroll">
-          {bloodline.abilities.map(readable).join(' · ') || 'None recorded'}
+          {bloodIds15(bloodline).map(id=>{
+            const p=bloodDescription15(bloodline,id,details.values.heightened);
+            const hd = details.hdBlood?.ids.includes(id);
+            return <details key={id}><summary>{p.name} · {p.mode}{hd && ' · HD'}</summary>
+              {p.effect} {p.limit ? p.limit+' per expedition · 1s recovery.' : ''}
+              {hd && <p>{details.hdBlood?.note}</p>}
+            </details>;
+          })}
+          {[...new Set(bloodline.abilities)].filter(key=>!BLOOD_ABILITY_IDS.includes(key)).map(key=>
+            <div key={key}>{key} · Unrecognized · no effect</div>
+          )}
+          {!bloodline.abilities.length && 'None recorded'}
         </div>
       </section>
       <div className="folio-trappings">

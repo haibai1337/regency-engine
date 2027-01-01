@@ -16,6 +16,7 @@ import { rememberCampaign15, responsePolicy15 } from './npc-strategy15';
 import { executeMilitary15, warProblem15, executeController15, controllerSlot15 } from './warfare15';
 import { battleSides15, encounterEntries15, militaryRulesActive15, resolveEngagements15 } from './military-ordering15';
 import { commitAutoOfficers15, commitTacticalOfficers15 } from './tactical-officers15';
+import { autoBattle15 } from './auto-officers15';
 import { autoFieldResolver15, fieldResolver15, checkTacticalCards, checkedCampaignReplay15, campaignBattleProjection15 } from './tactical-campaign15';
 import { exportCombat } from './tactical-combat';
 import { autoResolve } from './combat';
@@ -97,7 +98,8 @@ import { adventureGear } from './adventure-gear';
 import { personalPreparation15 } from './personal-magic15';
 import { awardResolvedExperience15, orderProgress15 } from './character-experience15';
 import { characterDeceased15 } from './character-lifecycle15';
-import { rulingRegent } from './regents';
+import { campaignCharacter, rulingRegent } from './regents';
+import { bloodSense15 } from './blood-abilities15';
 import { sourcePotential } from './selectors';
 import { holdingCapacityLimit } from './domains';
 import {
@@ -481,6 +483,7 @@ function baseQuote(
   )
     throw new Error('Actual standard, Court or global character opportunity unavailable');
   if (order.kind === 'adventure-entrance') {
+    if (projection(s).adventuresDisabled) throw Error('Adventures are off in Options.');
     // Ruidewash is an explicitly selected tutorial, never a fabricated discovery.
     const problem = order.version === 4 ? undefined : adventureSiteProblem15(s, order.siteId, order.scene);
     if (problem) throw Error(problem);
@@ -748,6 +751,10 @@ function internalQuote(s: State, sc: Scenario, b: CharacterOverlays35, a: Regenc
   order: DevelopmentOrder15, skip = false, itemRules = !!s.courtActions15?.state.strategicItems) {
   const source = itemRules ? s : { ...s, courtActions15: { ...s.courtActions15!, state: { ...projection(s), strategicItems: undefined } } };
   const q = baseQuote(source,sc,b,a,order,skip);
+  const line = campaignCharacter(sc,a.characterId,source)?.bloodline;
+  // Diplomacy quotes include divination before the bounded conversion.
+  if (order.kind!=='diplomacy' && line && bloodSense15(line) === 'Vorynn')
+    for (const t of q.targets) if (t.dc > 0) t.personalBonus++;
   if (dmControls(s, a.realmId, a)) q.dmControl = true;
   if (!itemRules) return q;
   const nativeFree = isStrategicOrder15(order) && freeStrategicOrder15(source,sc,a,order);
@@ -932,8 +939,8 @@ function advanceCourtSlot15(
       if (
         militaryRulesActive15(s) &&
         resolveEngagements15(s, scenario, `round-${s.turn}-${ph.round}`, b, militaryVersion,
-          (e, destinations, fallen) => checkBattleDefeat15(s, scenario, eventId,
-            commitAutoOfficers15(s, scenario, b, e.id, destinations, e.provinceId, fallen)))
+          (e, destinations, auto) => checkBattleDefeat15(s, scenario, eventId,
+            commitAutoOfficers15(s, scenario, b, e.id, destinations, e.provinceId, auto)))
       ) {
         ph.cursor = ph.order.length - 1; // Valid existing scheduler shape; roundEnd marks suspension.
         return;
@@ -997,6 +1004,15 @@ function reduceCore(
     reduceCampaignOutcome15(s, scenario, eventId, r.kind);
     if (r.kind === 'campaign-outcome' && s.outcome === 'ongoing' &&
       realm(s, ph.order[ph.cursor]!).eliminated) advanceCourtSlot15(s, scenario, b, militaryVersion, eventId);
+    return;
+  }
+  if (r.kind === 'adventure-policy') {
+    if (r.authorization.realmId !== s.playerRealm || !playerControls(s, scenario, s.playerRealm))
+      throw Error('Only the campaign player may change Adventures.');
+    if (r.enabled) {
+      if (!p.adventures) throw Error('The original Adventure catalogue is required.');
+      delete p.adventuresDisabled;
+    } else p.adventuresDisabled = true;
     return;
   }
   if (r.kind === 'adventure-enable' || r.kind === 'adventure-checkpoint') {
@@ -1188,11 +1204,11 @@ function reduceCore(
     const battle = militaryVersion >= 2
       ? battleSides15(s, scenario, e, projection ? 'tactical' : 'auto', !!field)
       : undefined;
-    const autoDeaths = !projection && militaryVersion >= 5 ? new Set<string>() : undefined;
+    const auto = projection ? undefined : autoBattle15(militaryVersion, b);
     if (field) {
       const escapes = resolveMarch(s, scenario, e.realmId, army, province,
         projection ? fieldResolver15(field, projection) : autoFieldResolver15(field),
-        { from: e.from, tactical: e, militaryVersion, autoDeaths,
+        { from: e.from, tactical: e, militaryVersion, auto,
           fallenDeployments: new Set(projection?.result.characters?.filter(c => c.dead).map(c => c.deploymentId)) });
       if (projection) {
         const { rulerDeaths } = commitTacticalOfficers15(s, scenario, b, offer.engagementId,
@@ -1200,15 +1216,15 @@ function reduceCore(
         if (militaryVersion < 4 && rulerDeaths.length) f(`inc5-${eventId}-succession`, {kind:'sync-rulers'});
         checkBattleDefeat15(s, scenario, eventId, { rulerDeaths });
       } else if (militaryVersion >= 4)
-        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, autoDeaths));
+        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, auto));
       // One combined engagement may settle several recorded arrivals here.
       for (const other of m.engagements!)
         if (other.status==='pending' && other.provinceId===e.provinceId &&
           field.units.some(u=>u.armyId===other.armyId)) other.status='resolved';
     } else {
-      const escapes = resolveMarch(s, scenario, e.realmId, army, province, resolver, { ...e, militaryVersion, autoDeaths });
+      const escapes = resolveMarch(s, scenario, e.realmId, army, province, resolver, { ...e, militaryVersion, auto });
       if (escapes && militaryVersion >= 4)
-        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, autoDeaths));
+        checkBattleDefeat15(s, scenario, eventId, commitAutoOfficers15(s, scenario, b, e.id, escapes, e.provinceId, auto));
     }
     e.status = 'resolved';
     if (p.politics) {
@@ -3288,7 +3304,7 @@ function reduceCourtAction15(
 ): State {
   const d = data(n);
   const openings = courtOpenings15(n, d.events.length);
-  const militaryVersion = 5 as const;
+  const militaryVersion = 6 as const;
   if (opensOutcome15(request, militaryVersion) && !d.outcomeOpening)
     d.outcomeOpening = openings.outcomeOpening();
   if (['campaign-events', 'campaign-options', 'campaign-scene', 'adventure-enable'].includes(request.kind) && !d.campaignOpening)
@@ -3331,7 +3347,7 @@ function reduceCourtAction15(
     ...(s.characterEditor ? {characterRevision:s.characterEditor.revisions.length} : {}),
     lifecycleVersion: 1 as const,
     strategicItemsVersion: 1 as const,
-    // V4 includes isolated officers and resolves their escape or death.
+    // V6 settles Auto officer survival after the field result and route checks.
     militaryVersion,
     payrollVersion: 1 as const,
     id,

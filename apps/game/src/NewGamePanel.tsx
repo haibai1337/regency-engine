@@ -289,7 +289,7 @@ export function NewGamePanel({
               </select>
             </label>
             <p className="campaign-goal">
-              {domain15 ? 'For tactical battles, open Armies on the map. Choose Adventure to enable discoveries or play the tutorial.'
+              {domain15 ? 'Manage Adventures and Tactical Battles in Options.'
                 : !available15 && unavailable15 ? 'Birthright 1.5 unavailable. ' + unavailable15 : scenario.victory.metric === 'empire-points'
                   ? 'Win ' + victoryTarget + ' Empire points through sovereignty, fealty and alliances.'
                   : 'Lead your domain to victory through expansion and alliances.'}

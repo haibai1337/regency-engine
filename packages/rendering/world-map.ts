@@ -18,6 +18,19 @@ import { sourcePotential } from '../core/selectors';
 import type { MapCallbacks, MapView } from './types';
 import type { AnuireResearch } from '../world-data/anuire-research';
 import { MapBorders } from './map-borders';
+import {
+  loadMapSymbols,
+  mapSymbol,
+  occupationPennant,
+  placeMapSign,
+  type MapSign,
+} from './map-sign-art';
+import {
+  realmFontSize,
+  realmLabelLayout,
+  realmLabelPosition,
+  type RealmLabelLayout,
+} from './realm-labels';
 import { MaritimeRoutes } from './maritime-routes';
 import { charterBetween } from '../core/maritime';
 import { holdingMarkers, type HoldingMarker } from './holding-markers';
@@ -85,6 +98,9 @@ export class WorldMap {
   private app: Application | null = null;
   private world = new Container();
   private markers = new Container();
+  private signs = new Container({ eventMode: 'none' });
+  private signTextures = new Map<string, Texture>();
+  private signMarkers = new Map<Sprite, MapSign>();
   private borders = new Container();
   private frontiers = new MapBorders();
   private names = new Container();
@@ -149,7 +165,7 @@ export class WorldMap {
       center: [number, number];
     }
   >();
-  private realmLabels: { text: Text; anchors: [number, number][] }[] = [];
+  private realmLabels: { text: Text; layout?: RealmLabelLayout }[] = [];
   private visibleForces = new Set<string>();
   private owners = new Map<string, string>();
   private controls: { x: number; y: number; w: number; h: number }[] = [];
@@ -269,8 +285,18 @@ export class WorldMap {
     const creatures = Assets.load<Texture>('/original/enhanced/strategic-figures/' + monsterFigures.file)
       .catch(() => undefined);
     const palace = Assets.load<Texture>(palaceIcon).catch(() => undefined);
-    const [, , corrected, building] = await Promise.all([icons, atlases, creatures, palace]);
+    const sheet = loadMapSymbols().catch(() => undefined);
+    const [, , corrected, building, symbols] = await Promise.all([
+      icons, atlases, creatures, palace, sheet,
+    ]);
     if (this.stopped) return;
+    this.host.dataset.mapSymbols = symbols ? 'MAGIC40' : 'unavailable';
+    if (symbols) {
+      for (const kind of ['war', 'rebellion'] as const) {
+        this.signTextures.set(kind, mapSymbol(symbols, kind, false));
+        this.signTextures.set(kind + '-relief', mapSymbol(symbols, kind, true));
+      }
+    }
     if (building) {
       building.source.autoGenerateMipmaps = true;
       this.textures.set('palace', building);
@@ -333,6 +359,8 @@ export class WorldMap {
           )
           .fill('#304d53'),
       );
+      // The Original fallback also needs the rings to draw the eastern provinces.
+      this.frontiers.init(this.scenario.provinces);
       if (this.originalArt?.map) {
         const texture = await Assets.load<Texture>(this.originalArt.map);
         if (this.stopped) {
@@ -404,12 +432,12 @@ export class WorldMap {
         this.borders,
         this.frontiers.graphics,
         this.sites,
+        this.signs,
         this.markers,
         this.names,
         this.highlights,
         this.roadPreview,
       );
-      this.frontiers.init(this.scenario.provinces);
       this.sites.sortableChildren = true;
       for (const p of this.scenario.provinces) {
         const graphics = new Graphics(),
@@ -441,7 +469,7 @@ export class WorldMap {
       for (const r of this.scenario.realms) {
         const text = this.text(r.name.toUpperCase(), 0, 0, 19);
         text.label = r.id;
-        this.realmLabels.push({ text, anchors: [] });
+        this.realmLabels.push({ text });
         this.names.addChild(text);
       }
       this.host.dataset.sceneBuilds = '1';
@@ -890,20 +918,35 @@ export class WorldMap {
       cover(this.host.parentElement?.querySelector('.map-presentation'));
       cover(this.host.ownerDocument.querySelector('.autoplay-controls'));
     }
-    const occupied: Box[] = this.controls.slice(),
-      icons: Box[] = [];
-    const overlaps = (box: Box, boxes = occupied, pad = 3) =>
-      boxes.some(
-        (other) =>
+    const occupied: Box[] = this.controls.slice();
+    const overlaps = (box: Box, boxes = occupied, pad = 3) => {
+      for (const other of boxes)
+        if (
           Math.abs(other.x - box.x) < (other.w + box.w) / 2 + pad &&
-          Math.abs(other.y - box.y) < (other.h + box.h) / 2 + pad,
-      );
+          Math.abs(other.y - box.y) < (other.h + box.h) / 2 + pad
+        ) return true;
+      return false;
+    };
     const outside = (x: number, y: number, margin: number) =>
       x < -margin || x > width + margin || y < -margin || y > height + margin;
+    // A dense holdings view can contain hundreds of symbols. Only test
+    // those in the screen rows crossed by the candidate text.
+    const icons: Box[][] = [];
+    const row = (y: number) => Math.max(0, Math.floor(y / 48));
     const icon = (s: Sprite) => {
       const w = s.width * z,
         h = s.height * z;
-      icons.push({ x: sx(s.x), y: sy(s.y) + (0.5 - s.anchor.y) * h, w, h });
+      const box = { x: sx(s.x), y: sy(s.y) + (0.5 - s.anchor.y) * h, w, h };
+      for (let i = row(box.y - h / 2); i <= row(box.y + h / 2); i++)
+        (icons[i] ??= []).push(box);
+    };
+    const overlapsIcon = (box: Box) => {
+      const half = box.h / 2 + 1;
+      for (let i = row(box.y - half); i <= row(box.y + half); i++) {
+        const group = icons[i];
+        if (group && overlaps(box, group, 1)) return true;
+      }
+      return false;
     };
     for (const site of this.architecturalSprites.values()) {
       const meta = this.sceneMarkers.get(site)!;
@@ -968,17 +1011,28 @@ export class WorldMap {
       }
       icon(child);
     }
-    const place = (
-      text: Text,
-      pixels: number,
-      anchors: [number, number][],
-      realm = false,
-      force = false,
-      provinceId?: string,
-    ) => {
-      text.visible = false;
-      if (!this.view.labels && !force) return;
-      if (!anchors.some(([x, y]) => !outside(sx(x), sy(y), 56))) return;
+    // Signs are passive overlays. Reserve their visible bounds before names
+    // and counters, and try a smaller clear spot before sharing space with art.
+    const signCost = (wx: number, wy: number, size: number) => {
+      const x = sx(wx), y = sy(wy);
+      if (x < size / 2 || x > width - size / 2 || y < size / 2 || y > height - size / 2)
+        return Infinity;
+      const box = { x, y, w: size, h: size };
+      if (overlaps(box)) return Infinity;
+      return overlapsIcon(box) ? 1 : 0;
+    };
+    const signedProvinces = new Set<string>();
+    for (const [sprite, sign] of this.signMarkers) {
+      const point = placeMapSign(sign, z, signCost);
+      sprite.visible = !!point;
+      if (!point) continue;
+      const { x, y, size } = point;
+      if (sign.province) signedProvinces.add(sign.province.id);
+      sprite.position.set(x, y);
+      sprite.scale.set(size / (z * sprite.texture.width));
+      occupied.push({ x: sx(x), y: sy(y), w: size, h: size });
+    }
+    const measure = (text: Text, pixels: number, realm: boolean) => {
       text.scale.set(1 / z);
       const styleKey = `${pixels}:${this.illustrated}`;
       if (this.textStyles.get(text) !== styleKey) {
@@ -996,12 +1050,30 @@ export class WorldMap {
             : '#f2e9cf';
         this.textStyles.set(text, styleKey);
       }
-      const w = text.width * z,
-        h = text.height * z;
-      const offsets = realm ? [0, -h, h, -1.7 * h, 1.7 * h] : [0, -0.65 * h, h, -1.6 * h];
-      // Reserve titles before counters. Prefer clear ground, with a second
-      // pass for crowded overview lettering over small map symbols.
-      for (let pass = 0; pass <= Number(force || (realm && z < 0.7)); pass++) {
+      return { w: text.width * z, h: text.height * z };
+    };
+    const province = (id: string, force = false) => {
+      const item = this.shapes.get(id);
+      if (!item || (!this.view.labels && !force)) return;
+      const [cx, cy] = item.center;
+      const bottom = this.architecturalBottom.get(id) ?? -Infinity;
+      // The coastal port and keep flank the capital. Leave the space
+      // between them for its two-line name and province levels.
+      const anchors: [number, number][] = [
+        [cx, id === 'mieres-seaward' ? cy + 31 / z : Math.max(cy + 24 / z, bottom + 20 / z)],
+        item.center,
+      ];
+      if (!anchors.some(([x, y]) => !outside(sx(x), sy(y), 56))) return;
+      const text = item.label;
+      const pixels = id === this.view.selected ? (compact ? 17 : 19) : compact ? 14 : 16;
+      const { w, h } = measure(text, pixels, false);
+      // Allow the two-line name to sit on either side of central warning art.
+      if (signedProvinces.has(id)) {
+        const shift = (w / 2 + 29) / z;
+        anchors.push([cx + shift, cy], [cx - shift, cy]);
+      }
+      const offsets = [0, -0.65 * h, h, -1.6 * h];
+      for (let pass = 0; pass <= Number(force); pass++) {
         for (const [wx, wy] of anchors) {
           const x = sx(wx);
           if (x - w / 2 < 4 || x + w / 2 > width - 4) continue;
@@ -1009,11 +1081,7 @@ export class WorldMap {
             const y = sy(wy) + dy;
             if (y - h / 2 < 4 || y + h / 2 > height - 4) continue;
             const box = { x, y, w, h };
-            if (overlaps(box) || (!pass && (!realm || z >= 0.36) && overlaps(box, icons, 1)))
-              continue;
-            // Keep displaced titles on the right side of the frontier.
-            if (provinceId && this.hit(x, y) !== provinceId) continue;
-            if (realm && dy && this.owners.get(this.hit(x, y) ?? '') !== text.label) continue;
+            if (overlaps(box) || (!pass && overlapsIcon(box)) || this.hit(x, y) !== id) continue;
             text.position.set(wx, wy + dy / z);
             text.visible = true;
             occupied.push(box);
@@ -1022,29 +1090,35 @@ export class WorldMap {
         }
       }
     };
-    const province = (id: string, force = false) => {
-      const item = this.shapes.get(id);
-      if (!item) return;
-      const [x, y] = item.center;
-      const bottom = this.architecturalBottom.get(id) ?? -Infinity;
-      place(
-        item.label,
-        id === this.view.selected ? (compact ? 17 : 19) : compact ? 14 : 16,
-        // The coastal port and keep flank the capital. Leave the space
-        // between them for its two-line name and province levels.
-        [[x, id === 'mieres-seaward' ? y + 31 / z : Math.max(y + 24 / z, bottom + 20 / z)], [x, y]],
-        false,
-        force,
-        id,
-      );
-    };
     for (const item of this.shapes.values()) item.label.visible = false;
     // At inspection zoom a realm title can otherwise take the only gap below the palace.
     const selectedFirst = selectedPalace || this.view.selected.startsWith('mieres-') ||
       this.view.selected.startsWith('kiergard-');
     if (selectedFirst) province(this.view.selected, true);
-    for (const realm of this.realmLabels) {
-      place(realm.text, compact ? (z < 0.36 ? 13 : z < 0.65 ? 15 : 18) : 20, realm.anchors, true);
+    const base = compact ? (z < 0.36 ? 13 : z < 0.65 ? 15 : 18) : 20;
+    const titleCost = (wx: number, wy: number, w: number, h: number) => {
+      const x = sx(wx), y = sy(wy);
+      if (x - w / 2 < 4 || x + w / 2 > width - 4 || y - h / 2 < 4 || y + h / 2 > height - 4)
+        return Infinity;
+      const box = { x, y, w, h };
+      if (overlaps(box)) return Infinity;
+      // At overview, prefer a nearby gap over covering a small symbol.
+      if (z >= 0.36 && overlapsIcon(box)) return z < 0.7 ? 32 : Infinity;
+      return 0;
+    };
+    for (const { text, layout } of this.realmLabels) {
+      text.visible = false;
+      if (!this.view.labels || !layout) continue;
+      if (!layout.parts.some(({ anchors }) => anchors.some(({ x, y }) => !outside(sx(x), sy(y), 0))))
+        continue;
+      const pixels = realmFontSize(base, layout.area);
+      const { w, h } = measure(text, pixels, true);
+      const point = realmLabelPosition(layout, z, base, pixels, w, h, titleCost);
+      if (!point) continue;
+      text.position.set(point.x, point.y);
+      text.scale.set(point.scale / z);
+      text.visible = true;
+      occupied.push({ x: sx(point.x), y: sy(point.y), w: w * point.scale, h: h * point.scale });
     }
     if (!selectedFirst) province(this.view.selected, true);
     if (this.hovered && this.hovered !== this.view.selected) province(this.hovered, true);
@@ -1457,6 +1531,8 @@ export class WorldMap {
     const changed =
       !this.lastState ||
       state.provinces !== this.lastState.provinces ||
+      state.treaties !== this.lastState.treaties ||
+      state.warDeclarations !== this.lastState.warDeclarations ||
       state.armies !== this.lastState.armies ||
       state.characters !== this.lastState.characters ||
       state.holdings !== this.lastState.holdings ||
@@ -1472,25 +1548,27 @@ export class WorldMap {
       const provinces = new Map(state.provinces.map((p) => [p.id, p])),
         realms = new Map(this.scenario.realms.map((r) => [r.id, r]));
       this.frontiers.update(provinces, state.playerRealm);
-      this.owners = new Map(state.provinces.map((p) => [p.id, p.owner]));
-      // A realm can gain or lose its first/last province during a campaign.
-      // Keep native title coordinates only while that land still belongs to it.
-      for (const { text, anchors } of this.realmLabels) {
-        const owned = this.scenario.provinces.filter(
-          (p) => provinces.get(p.id)?.owner === text.label,
+      // Armies, occupations and view changes only affect collisions. Rebuild
+      // the territory of both parties when sovereignty actually changes.
+      const transferred = new Set<string>();
+      for (const { id, owner } of state.provinces) {
+        const previous = this.owners.get(id);
+        if (previous === owner) continue;
+        if (previous) transferred.add(previous);
+        transferred.add(owner);
+        this.owners.set(id, owner);
+      }
+      for (const realm of this.realmLabels) {
+        if (!transferred.has(realm.text.label)) continue;
+        realm.layout = realmLabelLayout(
+          this.scenario.provinces.filter((p) => this.owners.get(p.id) === realm.text.label),
         );
-        const point = realms.get(text.label)?.original?.labelPosition;
-        anchors.length = 0;
-        if (Array.isArray(point) && owned.some((p) => insideProvince(+point[0], +point[1], p)))
-          anchors.push([+point[0], +point[1]]);
-        if (owned.some(p=>p.id==='mieres-mielen')) anchors.push([475,1992]);
-        if (owned.some(p=>p.id==='kiergard-kierholme')) anchors.push([1711,688]);
-        for (const p of owned) anchors.push(p.center);
       }
       this.realmLabels.sort(
         (a, b) =>
           Number(b.text.label === state.playerRealm) - Number(a.text.label === state.playerRealm) ||
-          b.anchors.length - a.anchors.length,
+          (b.layout?.area ?? 0) - (a.layout?.area ?? 0) ||
+          a.text.label.localeCompare(b.text.label),
       );
       this.visibleForces = new Set([
         state.playerRealm,
@@ -1538,6 +1616,27 @@ export class WorldMap {
       ));
       const seenMarches = new Set<string>();
       for (const child of this.markers.removeChildren()) child.destroy({ children: true });
+      for (const child of this.signs.removeChildren()) child.destroy();
+      this.signMarkers.clear();
+      const addSign = (
+        kind: MapSign['kind'],
+        id: string,
+        anchors: [number, number][],
+        province?: Scenario['provinces'][number],
+        color?: string,
+      ) => {
+        const key = color ? 'flag:' + color : kind + (this.illustrated ? '-relief' : '');
+        if (color && !this.signTextures.has(key)) this.signTextures.set(key, occupationPennant(color));
+        const texture = this.signTextures.get(key);
+        if (!texture) return;
+        const sprite = new Sprite(texture);
+        sprite.label = kind + ':' + id;
+        sprite.anchor.set(0.5);
+        this.signs.addChild(sprite);
+        this.signMarkers.set(sprite, { kind, anchors, province });
+      };
+      for (const front of this.frontiers.warFrontiers(state))
+        addSign('war', front.pair, front.anchors);
       this.sceneMarkers.clear();
       this.figureGrounding.clear();
       this.activeLiveries.clear();
@@ -1642,24 +1741,17 @@ export class WorldMap {
               ? []
               : (state.characters?.filter((c) => c.provinceId === p.id) ?? []),
           characters = people.length;
-        if (!this.illustrated || p.occupiedBy || p.contested) {
+        const rebellion = p.loyalty === 0 && this.signTextures.has('rebellion');
+        if (rebellion) addSign('rebellion', p.id, [def.center], def);
+        if (p.occupiedBy)
+          addSign('occupation', p.id, [def.center], def, realms.get(p.occupiedBy)?.color ?? '#dc9d52');
+        // The old centre dot and fort stub would paint through the fist.
+        // The actual castle sprite remains a separate site.
+        if (!rebellion && (!this.illustrated || p.contested)) {
           const g = new Graphics();
           if (!this.illustrated) g.circle(...def.center, 2).fill('#fff2c8');
           if (!this.illustrated && p.fort > 0)
             g.rect(def.center[0] - 6, def.center[1] - 8, 12, 8).fill('#e6d5a5');
-          if (p.occupiedBy)
-            g.moveTo(def.center[0] + 14, def.center[1] - 19)
-              .lineTo(def.center[0] + 14, def.center[1] + 1)
-              .stroke({ color: '#f5d999', width: 2 })
-              .poly([
-                def.center[0] + 14,
-                def.center[1] - 19,
-                def.center[0] + 29,
-                def.center[1] - 14,
-                def.center[0] + 14,
-                def.center[1] - 9,
-              ])
-              .fill(realms.get(p.occupiedBy)?.color ?? '#dc9d52');
           if (p.contested)
             g.moveTo(def.center[0] - 8, def.center[1] - 8)
               .lineTo(def.center[0] + 8, def.center[1] + 8)
@@ -2059,6 +2151,9 @@ export class WorldMap {
     this.bayMargin = null;
     this.app?.destroy(true, { children: true });
     this.terrain.destroy();
+    for (const texture of this.signTextures.values()) texture.destroy(true);
+    this.signTextures.clear();
+    this.signMarkers.clear();
     for (const texture of this.holdingTextures.values()) texture.destroy(true);
     this.holdingTextures.clear();
     for (const texture of this.hdFigures.values()) texture.destroy(false);

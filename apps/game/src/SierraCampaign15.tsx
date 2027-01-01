@@ -212,6 +212,7 @@ export function SierraCampaign15(props: SierraProps15) {
   const definition = sc.realms.find((r) => r.id === actingRealm)!;
   const m = maintenanceBoundary15(s),
     p = s.courtActions15?.state;
+  const adventures = !!p?.adventures && !p.adventuresDisabled;
   const maintenanceMode = s.seasonFlow?.phase === 'maintenance';
   const pending = p?.orders.find((o) => o.status === 'reserved' || o.status === 'committed');
   const declaredWar = p?.orders.filter((o) => o.status === 'completed' && o.order.kind === 'declare-war' && playerControls(s, sc, o.authorization.realmId)).at(-1);
@@ -342,7 +343,7 @@ export function SierraCampaign15(props: SierraProps15) {
     setError('');
     setDelegating(false);
     if (a.id === 'adventure') {
-      if (!busy && !props.autoplayActive && !p?.military?.tactical?.pending) {
+      if (adventures && !busy && !props.autoplayActive && !p?.military?.tactical?.pending) {
         setCandidate(delegate);
         setAdventureSites(true);
       }
@@ -658,9 +659,9 @@ export function SierraCampaign15(props: SierraProps15) {
                 <button
                   key={a.id}
                   aria-pressed={a.id === 'muster' ? panel === 'muster' : a.id === 'adventure' ? adventureSites : a.id === 'lieutenant-action' ? delegating : panel === 'action' && actionForOrder15(kind)?.id === a.id}
-                  disabled={busy || !p || !ownSlot || !!pending}
+                  disabled={busy || !p || !ownSlot || !!pending || (a.id === 'adventure' && !adventures)}
                   onClick={() => chooseAction(a)}
-                  title={pending ? 'Finish the pending order first.' : !ownSlot ? 'Wait for your action round.' : 'reason' in a ? a.reason : a.label}
+                  title={a.id === 'adventure' && !adventures ? 'Turn on Adventures in Options.' : pending ? 'Finish the pending order first.' : !ownSlot ? 'Wait for your action round.' : 'reason' in a ? a.reason : a.label}
                 >
                   <SierraActionIcon pack={pack} index={a.icon} />
                   <span>{a.label}</span>
@@ -692,7 +693,7 @@ export function SierraCampaign15(props: SierraProps15) {
             </span>
           </button>
           {!maintenanceMode && (<nav className="sierra-management" aria-label="Realm management">
-              <button onClick={() => manage('military')} aria-label="Armies" title="Move troops and set tactical battles">Armies<small>{p?.military?.tactical?.enabled ? "Tactical" : "Auto"}</small></button>
+              <button onClick={() => manage('military')} aria-label="Armies" title="Move troops and manage armies">Armies<small>{p?.military?.tactical?.enabled ? "Tactical" : "Auto"}</small></button>
               <button onClick={() => manage('taxation')}>Tax Levels</button>
               <button onClick={() => manage('occupation')}>Occupation</button>
               <button
@@ -1295,14 +1296,14 @@ export function SierraCampaign15(props: SierraProps15) {
             }))} onChange={setCandidate} /> : <p>No serving lieutenant is available. Appoint one at Court or use Lieutenant to recruit.</p>}
           <div><h4>Choose an order</h4>
             <div className="sierra-actions">{delegatedActions15.map(a =>
-              <button key={a.id} disabled={busy || !delegates.some(d=>d.c.id===candidate)}
+              <button key={a.id} disabled={busy || (a.id === 'adventure' && !adventures) || !delegates.some(d=>d.c.id===candidate)}
                 onClick={()=>chooseAction(a,candidate)}><SierraActionIcon pack={pack} index={a.icon}/>{a.label}</button>)}</div>
             <p>The selected officer’s abilities and remaining actions apply. Only the regent can authorize Investiture or recruit a lieutenant.</p>
           </div>
         </div>
         <button onClick={()=>setDelegating(false)}>Cancel</button>
       </Modal>}
-      {adventureSites && !props.autoplayActive && !p?.military?.tactical?.pending && <Modal title="Campaign Adventure sites" wide className="adventure-sites-modal"
+      {adventureSites && adventures && !props.autoplayActive && !p?.military?.tactical?.pending && <Modal title="Campaign Adventure sites" wide className="adventure-sites-modal"
         style={strategicMaterials(pack)} onClose={() => setAdventureSites(false)}>
         <AdventureSites15 leaderId={candidate} state={s} scenario={sc} overlays={b} busy={busy} issue={props.issue} onOpen={props.onAdventureVisit ? () => { setAdventureSites(false); props.onAdventureVisit!(); } : undefined} />
         <button onClick={() => setAdventureSites(false)}>Return to Map</button>

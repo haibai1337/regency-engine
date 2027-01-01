@@ -16,6 +16,11 @@ const order = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('attack'), target: thing }),
 ]);
 export const partyCommands = [
+  z.strictObject({
+    kind: z.literal('blood'),
+    id: z.union([z.literal(217), z.literal(218), z.literal(219), z.literal(220), z.literal(221)]),
+  }),
+  z.strictObject({ kind: z.literal('travel'), to: point }),
   z.strictObject({ kind: z.literal('control'), slot }),
   z.strictObject({
     kind: z.literal('order'),
@@ -30,11 +35,22 @@ export const partyCommands = [
   z.strictObject({
     kind: z.literal('cast'),
     caster: slot.optional(),
+    to: point.optional(),
     spell: z.number().int().nonnegative(),
     target: thing,
   }),
-  z.strictObject({ kind: z.literal('activate'), thing:z.number().int().min(0).max(8095), target: thing }),
-  z.strictObject({kind:z.literal('pack'),copy:z.number().int().min(0).max(3999),operation:z.enum(['give','drop','wear']),slot:slot.optional()}),
+  z.strictObject({
+    kind: z.literal('activate'),
+    to: point.optional(),
+    thing: z.number().int().min(0).max(8095),
+    target: thing,
+  }),
+  z.strictObject({
+    kind: z.literal('pack'),
+    copy: z.number().int().min(0).max(3999),
+    operation: z.enum(['give', 'drop', 'wear']),
+    slot: slot.optional(),
+  }),
 ] as const;
 export type PartyCommand = z.infer<(typeof partyCommands)[number]>;
 export type PartyOrder = z.infer<typeof order>;

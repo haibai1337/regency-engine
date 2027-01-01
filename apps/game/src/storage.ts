@@ -31,6 +31,8 @@ const storage = () => adventureTest ? sessionStorage :
   (import.meta.env.MODE === 'engine' && window.regency ? window.regency.storage : localStorage);
 export interface Settings {
   labels: boolean;
+  adventures?: boolean;
+  tacticalBattles?: boolean;
   percentageOdds?: boolean;
   fullHD?: boolean;
   autosave: boolean;
@@ -43,6 +45,8 @@ export interface Settings {
 }
 export const defaultSettings: Settings = {
   labels: true,
+  adventures: true,
+  tacticalBattles: true,
   percentageOdds: false,
   fullHD: false,
   autosave: true,
@@ -73,6 +77,8 @@ export function loadSettings(): Settings {
   };
   return {
     labels: v.labels,
+    adventures: v.adventures !== false,
+    tacticalBattles: v.tacticalBattles !== false,
     percentageOdds: v.percentageOdds === true,
     fullHD: v.fullHD === true,
     autosave: v.autosave,

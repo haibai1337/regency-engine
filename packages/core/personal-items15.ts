@@ -146,6 +146,14 @@ const catalog: [number, number, string][] = [
   [237, 582, 'The Ioun Fist'],
   [238, 172, 'Tome of the Prince'],
 ];
+// The last 23 records are real WAD identities, not additional kinds of wand.
+const variants = new Map<number, { base: number; charges: number }>();
+for (let id = 239; id <= 261; id++) {
+  const base = id < 246 ? 50 : 90 + Math.floor((id - 246) / 2);
+  variants.set(id, { base, charges: id < 246 ? 246 - id : 2 - (id % 2) });
+  catalog.push([id, id + 429, catalog.find(([key]) => key === base)![2]]);
+}
+export const itemPower15 = (id: number) => variants.get(id)?.base ?? id;
 export const personalItems15 = Object.fromEntries(
   catalog.map(([id, type, name]) => [id, { type, name }]),
 );
@@ -156,48 +164,53 @@ export const packName15 = (i: CharacterEditValues['inventory'][number]) =>
 export const courtRing15 = (id: number) => [104, 105, 117].includes(id);
 export const nativeItem15 = Object.fromEntries(catalog.map(([id, type]) => [type, id]));
 export const isPhysical15 = (id: number) =>
-  !!personalItems15[id] && (id < 133 || [233, 236, 237, 238].includes(id));
+  !!personalItems15[id] && (id < 133 || [233, 236, 237, 238].includes(id) || variants.has(id));
 export function itemSlot15(id: number) {
   if ([7, 9, 10, 116, 122].includes(id)) return 'weapon';
   if ([30, 31, 32].includes(id)) return 'cloak';
   if ([33, 34].includes(id)) return 'hands';
-  if (id >= 39 && id <= 46) return 'ioun-' + id;
+  if ([236, 237].includes(id) || (id >= 39 && id <= 46)) return 'ioun-' + id;
   if ((id >= 70 && id <= 81) || [104, 105, 117].includes(id)) return 'ring';
   if ([21, 22, 23, 24, 25, 107].includes(id)) return 'amulet';
 }
-export const itemCapacity15 = (id: number) =>
-  (
-    ({
-      22: 1,
-      23: 1,
-      26: 1,
-      50: 8,
-      64: 1,
-      65: 1,
-      66: 1,
-      67: 1,
-      68: 1,
-      69: 1,
-      72: 1,
-      82: 2,
-      88: 3,
-      89: 1,
-      90: 3,
-      91: 3,
-      92: 3,
-      93: 3,
-      94: 3,
-      95: 3,
-      97: 3,
-      123: 1,
-      124: 10,
-    }) as Record<number, number>
-  )[id] ?? ((id >= 51 && id <= 62) || (id >= 83 && id <= 87) ? 1 : null);
-export const offensiveItem15 = (id: number) => [50, 89, 91, 92, 94, 123].includes(id);
+export const carriedBook15 = (id: number) => [27, 28, 47, 48, 49].includes(id);
+export const personalTome15 = (id: number) => id >= 129 && id <= 131;
+export const itemCapacity15 = (id: number): number | null => {
+  const variant = variants.get(id);
+  if (variant) return variant.charges;
+  if (id === 50) return 8;
+  if (id === 82) return 2;
+  if (id === 88 || (id >= 90 && id <= 97)) return 3;
+  if (id === 124) return 10;
+  return (id >= 21 && id <= 26) ||
+    id === 38 ||
+    (id >= 51 && id <= 70) ||
+    id === 72 ||
+    (id >= 83 && id <= 87) ||
+    [89, 98, 123].includes(id) ||
+    personalTome15(id)
+    ? 1
+    : null;
+};
+// Only for verified starting inventories. WINBR's charge sequences start at
+// 50 and 90–97. For the Staff of Curing (88), HD follows the CD manual (§037).
+export function initialCharges15(id: number): number | null {
+  const uses = itemCapacity15(id);
+  if (id === 50 || id === 88 || (id >= 90 && id <= 97) || variants.has(id)) return uses;
+  return uses === 1 && id !== 123 ? 1 : null;
+}
+export const offensiveItem15 = (id: number) =>
+  [24, 50, 89, 91, 92, 94, 96, 123].includes(itemPower15(id));
 export const itemUse15 = (id: number) => id !== 124 && itemCapacity15(id) !== null;
+export const isWarrior15 = (classes: string[]) =>
+  classes.some((c) => ['fighter', 'paladin', 'ranger'].includes(c));
 export function gearAllowed15(id: number, classes: string[], race: string) {
-  if (id === 82) return classes.includes('cleric');
-  if (id === 117) return classes.includes('wizard');
+  id = itemPower15(id);
+  if ([82, 88, 98].includes(id)) return classes.includes('cleric');
+  if (id === 117 || personalTome15(id)) return classes.includes('wizard');
+  if ([91, 92, 94, 96].includes(id)) return classes.some((c) => c === 'wizard' || c === 'bard');
+  if ((id >= 56 && id <= 62) || id === 64) return isWarrior15(classes);
+  if (id === 34) return classes.some((c) => c !== 'wizard' && !c.startsWith('scion:'));
   if ([10, 122].includes(id))
     return (
       race === 'cerilian-elf' ||
@@ -205,6 +218,46 @@ export function gearAllowed15(id: number, classes: string[], race: string) {
     );
   if (id === 9 || id === 116) return classes.some((c) => c !== 'wizard');
   return !!itemSlot15(id) || itemUse15(id);
+}
+/** Expedition modifiers only. Keep the approved sheet and XP thresholds intact. */
+export function personalBonuses15(v: CharacterEditValues) {
+  const held = (id: number) => v.inventory.some((i) => i.originalItemId === id);
+  const worn = (id: number) => v.inventory.some((i) => i.slot && i.originalItemId === id);
+  const alignment = v.alignment.toUpperCase().slice(-1);
+  const priest = Number(
+    v.classes.some((c) => c.classId === 'cleric') &&
+      ((alignment === 'G' && held(27)) || (alignment === 'E' && held(28))),
+  );
+  const mage = Number(
+    v.classes.some((c) => c.classId === 'wizard') &&
+      ((alignment === 'G' && held(49)) ||
+        (alignment === 'E' && held(48)) ||
+        (alignment === 'N' && held(47))),
+  );
+  const heart = Number(worn(236));
+  const levels = heart + 2 * Number(worn(237));
+  const a = { ...v.abilities };
+  if (worn(33)) a.dexterity = Math.max(15, a.dexterity + 1);
+  if (
+    worn(34) &&
+    gearAllowed15(
+      34,
+      v.classes.map((c) => c.classId),
+      v.race,
+    )
+  )
+    a.strength = Math.max(a.strength, 18);
+  if (held(127)) a.charisma = Math.max(18, a.charisma);
+  a.strength += heart + Number(worn(39));
+  a.intelligence += heart + Number(worn(40));
+  a.wisdom += heart + Number(worn(41)) + priest;
+  a.dexterity += heart + Number(worn(42));
+  a.constitution += heart + Number(worn(43));
+  a.charisma += heart + Number(worn(44));
+  return {
+    abilities: a,
+    level: (cls: string) => levels + (cls === 'wizard' ? mage : cls === 'cleric' ? priest : 0),
+  };
 }
 export function normalizeEquipment15(v: CharacterEditValues) {
   // Protection effects share a bonus type. Neither a second ring nor a cloak

@@ -8,6 +8,7 @@ import type { MilitaryVersion15 } from './court-actions-state15';
 import type { Engagement15 } from './warfare-state15';
 import { allied, fieldOpponents15, fieldStack15, mayEnter, marchDefenders, resolveMarch, refreshOccupations, tacticalParticipants15 } from './warfare';
 import { autoResolve } from './combat';
+import { autoBattle15, type AutoBattle15 } from './auto-officers15';
 import { stackSize, STACK_CAPACITY, strategicStacks, syncStackCharacters } from './army-stacks';
 import { provinceController } from './domains';
 import { compareIds } from './order';
@@ -145,7 +146,7 @@ function* roundEngagements15(s: State, reference: string, version: MilitaryVersi
  * resolved once. A stack that left, merged away or was destroyed voids its own record. */
 export function resolveEngagements15(
   s: State, sc: Scenario, reference: string, overlays?: CharacterOverlays35, militaryVersion: MilitaryVersion15 = 3,
-  onAuto?: (e: Engagement15, destinations: ReadonlyMap<string, string | null>, fallen?: ReadonlySet<string>) => void,
+  onAuto?: (e: Engagement15, destinations: ReadonlyMap<string, string | null>, auto?: AutoBattle15) => void,
 ) {
   const politics = s.courtActions15!.state.politics;
   const officers = militaryVersion >= 4;
@@ -194,10 +195,10 @@ export function resolveEngagements15(
       });
     }
     const battle = militaryVersion >= 2 ? battleSides15(s, sc, e, 'auto', false, officers) : undefined;
-    const autoDeaths = militaryVersion >= 5 ? new Set<string>() : undefined;
-    const destinations = resolveMarch(s, sc, e.realmId, army, p, autoResolve, { ...e, militaryVersion, autoDeaths });
+    const auto = autoBattle15(militaryVersion, overlays);
+    const destinations = resolveMarch(s, sc, e.realmId, army, p, autoResolve, { ...e, militaryVersion, auto });
     e.status = 'resolved';
-    if (destinations) onAuto?.(e, destinations, autoDeaths);
+    if (destinations) onAuto?.(e, destinations, auto);
     const entries = encounterEntries15(s, at, militaryVersion);
     if (entries.some((l) => l.code.startsWith('battle.')) && politics) {
       for (const prep of politics.preparations)

@@ -14,7 +14,9 @@ import { militaryActionQuote15 } from './warfare15';
 import { militaryDue15 } from './military-payment15';
 import { charterBetween, militaryDestinations15 } from './maritime';
 import { recruitmentProblem, movementCost } from './military';
-import { allied, defendsAlly15, fieldOpponents15, mayEnter, mayInvade, investitureGarrison, hostileFortLevel } from './warfare';
+import { allied, defendsAlly15, fieldOpponents15, fieldStack15, hasAutoRetreat15, mayEnter, mayInvade, investitureGarrison, hostileFortLevel } from './warfare';
+import { autoPower15 } from './auto-duels15';
+import { officerHealth15 } from './auto-officers15';
 import { provinceController } from './domains';
 import { armyPower, relation } from './selectors';
 import { autoResolve } from './combat';
@@ -200,7 +202,7 @@ function realmProbe15<T extends boolean | number>(probe: (id: string) => T) {
   };
 }
 
-function militaryContext15(s: State, sc: Scenario, actor: string, strategy?: Strategy15) {
+function militaryContext15(s: State, sc: Scenario, b: CharacterOverlays35, actor: string, strategy?: Strategy15) {
   const cp = s.courtActions15!.state;
   const { free, allowFree } = freeOrders15(s, actor);
   const provinces = new Map(s.provinces.map((p) => [p.id, p]));
@@ -211,6 +213,7 @@ function militaryContext15(s: State, sc: Scenario, actor: string, strategy?: Str
     if (list) list.push(army);
     else at.set(army.provinceId, [army]);
   }
+  // Independent officers can join a guard below. Never dispatch them as a lone assault column.
   const armies = s.armies.filter((a) => a.units.length && a.realmId === actor).sort((a, b) => compareIds(a.id, b.id));
   const own = s.provinces.filter((p) => p.owner === actor).sort((a, b) => compareIds(a.id, b.id));
   const occupied = s.provinces
@@ -279,14 +282,34 @@ function militaryContext15(s: State, sc: Scenario, actor: string, strategy?: Str
   };
   const oppositionAt = (id: string) => (at.get(id) ?? []).filter(e =>
     !isAlly(e.realmId) || defendsAlly15(s, provinces.get(id)!, actor, e.realmId));
+  const ruler = strategy && s.characters?.find(d => d.realmId === actor && d.regentId === strategy.p.ruler.id);
+  let vulnerability: number | undefined;
   const safeAttack = armyProbe15((a: Army, id: string) => {
     const defenders = oppositionAt(id);
+    let rulerMargin = 0;
+    if (strategy && ruler && a.characterIds?.includes(ruler.id)) {
+      // Troop-only estimates miss independent defenders and unusually powerful officers.
+      if (s.characters?.some(d => d.provinceId === id && d.realmId !== actor))
+        defenders.push(...strategicStacks(s).filter(d => !d.units.length && d.provinceId === id &&
+          fieldStack15(s, d, true) && fieldOpponents15(s, provinces.get(id)!, actor, d.realmId)));
+      if (defenders.length) {
+        if (autoPower15(s, sc, defenders) > 1.5 * autoPower15(s, sc, [a])) return false;
+        if (vulnerability === undefined) {
+          const { current, maximum } = officerHealth15(s, b, strategy.p.ruler.id);
+          const wounds = current * 4 < maximum ? 0.25 : current * 2 < maximum ? 0.12 : 0;
+          vulnerability = wounds + (survivingLieutenant15(s, sc, actor, strategy.p.ruler.id, 2, b) ? 0 : 0.1);
+        }
+        const trapped = hasAutoRetreat15(s, sc, a, id) ? 0 : 0.3;
+        rulerMargin = (vulnerability + trapped) * (1.25 - 0.08 * strategy.p.risk);
+      }
+    }
     const result = autoResolve.resolve({
       attacker: a,
       defenders,
       provinceId: id,
       state: s,
       scenario: sc,
+      officers: !!ruler && a.characterIds?.includes(ruler.id),
     });
     if (!strategy) return result.attackPower > result.defensePower * NPC_POLICY15.attackMargin;
     const dest = provinces.get(id)!;
@@ -307,7 +330,7 @@ function militaryContext15(s: State, sc: Scenario, actor: string, strategy?: Str
     const exposed = defenders.length > 1 || !!charterBetween(sc, a.provinceId, id);
     // Extra uncertainty for divided fronts and landings. Never count a later
     // arrival as part of this Auto battle or sacrifice an inferior first wave.
-    const margin = Math.max(1.25, strategy.p.margin - leader) + (exposed ? 0.06 : 0);
+    const margin = Math.max(1.25, strategy.p.margin - leader) + (exposed ? 0.06 : 0) + rulerMargin;
     return result.attackPower > result.defensePower * margin &&
       result.attackPower + powerAt(id, true) > result.defensePower +
       support * response * (fresh ? 0.8 : 1);
@@ -390,7 +413,7 @@ export function strategicDecision15(s: State, sc: Scenario, b: CharacterOverlays
   return {
     strategy,
     budget: npcDecisionForecast15(s, sc, b),
-    military: () => (world ??= militaryContext15(s, sc, actor, strategy)),
+    military: () => (world ??= militaryContext15(s, sc, b, actor, strategy)),
   };
 }
 
@@ -492,7 +515,7 @@ export function planStrategicNPC15(
     allowFree, provinces, at, armies, own, occupied, funds, isAlly, canInvade, reaction, hostile,
     adjacent, powerAt, pressure,
     musterCount, disbanded, moved, visited, native, due, safeAttack, route, oppositionAt,
-  } = decision ? decision.military() : militaryContext15(s, sc, actor);
+  } = decision ? decision.military() : militaryContext15(s, sc, b, actor);
   let economic: EconomicForecast15 | undefined;
   const economy = () =>
     (economic ??= decision ? decision.budget(actor)

@@ -9,6 +9,7 @@ import {
   relation,
   rulingRegent,
   RULESETS,
+  warTargetAvailable15,
 } from '../../../packages/core';
 import { SierraActionFrame } from './SierraActionFrame';
 import { SierraChoiceList15 } from './SierraChoiceList15';
@@ -35,14 +36,14 @@ export function DeclareWar15Panel(props: ActionProps15) {
   const choices = useMemo(
     () =>
       s.realms
-        .filter((r) => r.id !== realm && !r.eliminated && r.controller !== 'passive')
+        .filter((r) => r.id !== realm && warTargetAvailable15(s, r))
         .map((r) => ({
           id: r.id,
           label: realmName15(sc, r.id),
           className: `sierra-relation-${diplomacyRelationClass15(s, realm, r.id)}`,
           detail: mayInvade(s, realm, r.id)
             ? 'War declared · invasion authorized'
-            : (relation(s, realm, r.id)?.kind ?? 'No agreement'),
+            : r.controller === 'passive' ? 'Interregnum' : (relation(s, realm, r.id)?.kind ?? 'No agreement'),
           reason: specialActionReview15(s, sc, props.overlays, flow.authorization, {
             kind: 'declare-war',
             targetRealmId: r.id,
@@ -63,6 +64,10 @@ export function DeclareWar15Panel(props: ActionProps15) {
   const selected = choices.find((c) => c.id === target);
   const record = flow.pending ?? flow.result;
   const activeTarget = record?.order.kind === 'declare-war' ? record.order.targetRealmId : target;
+  const interregnum = s.realms.find(r => r.id === activeTarget)?.controller === 'passive';
+  const ruler = activeTarget && !interregnum ? rulingRegent(sc, activeTarget, s) : undefined;
+  const chosen = ruler && s.courtActions15?.state.intelligence?.deaths.some(d =>
+    d.realmId === activeTarget && d.successorId === ruler.id && d.landChoice);
   const q = flow.quoted?.value ?? record?.quote;
   const phase = flow.pending
     ? 'pending'
@@ -137,10 +142,10 @@ export function DeclareWar15Panel(props: ActionProps15) {
                 />{' '}
                 {realmName15(sc, activeTarget)}
               </h3>
-              <p>{rulingRegent(sc, activeTarget, s)?.name ?? 'Unidentified ruler'}</p>
-              <button onClick={() => setInspection(rulingRegent(sc, activeTarget, s)?.id)}>
+              <p>{chosen && "Land's Choice · "}{interregnum ? 'Interregnum' : ruler?.name ?? 'Unidentified ruler'}</p>
+              {ruler && <button onClick={() => setInspection(ruler.id)}>
                 Ruler Status
-              </button>
+              </button>}
               <p>
                 Agreement: {relation(s, realm, activeTarget)?.kind ?? 'none'}. Your invasion
                 authority: {mayInvade(s, realm, activeTarget) ? 'declared' : 'not declared'}.

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9-b3.2 · Beta 3 Patch 2
+
+- **Opening Council.** As Kiergard or Mieres, you can now choose **Done** to reach the strategic map with Adventures enabled.
+- **Blood abilities.** Battlewise helps the army a commander leads. Bloodmark gives an envoy a better reception. Detect Illusion reveals hidden edges of explored rooms. The nine characters from Mieres and Kiergard now have individual starting powers.
+- **Adventure magic and equipment.** The game now handles all 59 original Adventure spell records and accounts for 132 magic item records across adventures, battles and the campaign. Find the objective with Locate Object, manage wand charges and study eligible tomes. With a hero who has Travel, press **M** twice and choose **Travel** to move the party to a safe spot you have visited on that floor.
+- **Adventure music.** Locations now use the music selected by the original game data. Combat temporarily switches to battle music. After a fight the current map’s music starts again, and leaving the adventure resumes the campaign track where it paused. Spider’s Lair stays quiet outside combat.
+- **Officer survival.** Losing an Auto duel can leave an officer wounded or allow an escape. Level, health, troop support and control of the field affect the outcome. Wounds carry back to the campaign. A blocked retreat can still be fatal. Reports distinguish deaths in a duel from deaths during retreat.
+- **Succession and AI.** When an independent AI realm loses its ruler and has no eligible lieutenant, the land can choose a blooded successor. Without one, the court falls into interregnum. New rulers reassess alliances and military plans. The AI weighs the risks of sending a wounded or unsupported ruler into battle.
+- **Strategic map.** Realm names and frontiers stay easier to read as you zoom. Crossed swords mark wars between neighbors, a raised fist marks rebellion and a pennant shows the occupying realm.
+- **Tactical battles and options.** Campaign battles default to HD figures. Deployment loads visible poses first and reuses artwork when you resume. Officers can return to the campaign with the correct item charges even if you never opened their inventory. You can switch **Adventures** and **Tactical Battles** independently under **Game & Audio**. Both start enabled in Birthright 1.5.
+- **Upgrades.** Patch 1 can update through Preview. The Windows ZIP and manual patch include both patches. The launcher shows engine 0.9-b3.2 and HD 0.9-b3.1 separately. Start a new Birthright 1.5 campaign after backing up saves.
+
 ## 0.9-b3.1 · Beta 3 Patch 1
 
 - Kiergard joins both Birthright 1.5 faction lists. Its ten provinces bring the campaign to 224 provinces. Kiergard begins as a vassal of the Gorgon. Start a new campaign to play on this map.

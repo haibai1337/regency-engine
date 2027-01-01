@@ -17,6 +17,7 @@ import {
 } from './character-editor-state';
 import type { Scenario, StoredCampaign } from './schema';
 import { isBirthright15Campaign } from './player-flow15';
+import { editHeightened15, hasBlood15 } from './blood-abilities15';
 import { regencyPoints } from './quantities';
 import { applyRegencyBatch15 } from './regency15';
 import {
@@ -221,6 +222,24 @@ export function validateCharacterEditorState(
       throw Error('Edited character combat projection mismatch');
   }
 }
+/** Mutate only a parsed draft. The editor preview and command use the same deltas. */
+export function projectBloodEdit15(state:StoredCampaign, original:CharacterSheet35, values:CharacterEditValues, b:CharacterOverlays35) {
+  if (!isBirthright15Campaign(state)) return;
+  const before = characterEdit(state,original.id) ?? originalEditorValues(original);
+  editHeightened15(state.seed,original.id,original.bloodline,before,values);
+  const delta = 2 * (Number(hasBlood15(values.bloodline,222)) - Number(hasBlood15(before.bloodline,222)));
+  // An explicitly entered maximum is a final total. Keep an existing deficit.
+  if (delta && values.maximumHP !== null && values.maximumHP === before.maximumHP)
+    values.maximumHP = Math.max(1,values.maximumHP + delta);
+  if (values.currentHP !== null && values.currentHP > 0 && values.currentHP === before.currentHP &&
+      (delta || hasBlood15(before.bloodline,213) !== hasBlood15(values.bloodline,213) ||
+       before.bloodline.derivation !== values.bloodline.derivation)) {
+    const stats = derivedSheet35(character35(b.characters!,original.id,
+      {characterEditor:{version:1,revisions:[{characterId:original.id,values}]}}));
+    if (stats) values.currentHP = Math.min(stats.hp,Math.max(1,values.currentHP + delta));
+  }
+}
+
 export function applyCharacterEditorCommand<T extends StoredCampaign>(
   state: T,
   scenario: Scenario,
@@ -244,6 +263,7 @@ export function applyCharacterEditorCommand<T extends StoredCampaign>(
   const values =
     cmd.type === 'ApplyCharacterEdit' ? characterEditValuesSchema.parse(cmd.values) : null;
   if (values) {
+    projectBloodEdit15(state,original,values,b);
     const warnings = characterEditorWarnings(values, original);
     if (warnings.length && !values.allowOverrides)
       throw Error(warnings.join(' ') + ' Enable intentional overrides to apply.');

@@ -1,5 +1,6 @@
 import { STRATEGIC_ITEMS15 } from '../../../packages/core/strategic-items15';
 import { AdventureMap } from './AdventureMap';
+import { bloodIds15, bloodDescription15 } from '../../../packages/core/blood-abilities15';
 import { SeawardOverlay,SeaJournal } from './SeawardOverlay';
 import { harbourLocation } from '../../../packages/core/seaward-world';
 import { armNames,harbourGuide } from '../../../packages/core/seaward';
@@ -10,6 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AdventureView } from '../../../packages/rendering/adventure-view';
 import { adventureKeys as keys } from '../../../packages/rendering/adventure-keys';
 import { adventureTest } from './storage';
+import { originalAudio } from './audio';
 import type { AdventureParticipant } from '../../../packages/core/adventure-participant';
 import type { AdventureHealthSession15 } from '../../../packages/core/adventure-health-state15';
 import { PALACE_QUEST, CAVE, MALENTOR_DOWN, MALENTOR_UP } from '../../../packages/import-tools/adventure';
@@ -210,6 +212,16 @@ export default function AdventureReview({
   const level=levels[scene];
   const rescue=site && 'rescue' in site;
   const activeScene = level && state && state.position.sector>=level.sector ? level.second : malentor && quest && state && state.position.sector >= CAVE.sector ? 'DOOM2MW' : scene;
+  // Wait for the admitted checkpoint. Seaward borrows artwork but has no original SCN.
+  const scoreActive = entered && visitReady && scene !== 'SEAWARD';
+  const cue = metrics?.musicCues?.[activeScene] ?? 100;
+  const fighting = !!metrics?.personalCombat;
+  useLayoutEffect(() => {
+    if (scoreActive) return originalAudio.enterAdventure();
+  }, [scoreActive]);
+  useLayoutEffect(() => {
+    if (scoreActive) originalAudio.adventureScore(cue, fighting);
+  }, [scoreActive, cue, fighting]);
   const recovered = entered && visitReady && state?.phase === 'exploring' && (
     tutorial ? dungeon?.objective && dungeon.hp > 0 && dungeon.phase === 'exploring'
       : harbour ? !!harbour.result && !!quest?.hp : quest && quest.hp > 0 && quest.taken.includes(site ? site.quest.thing : palace ? PALACE_QUEST.thing : 44)
@@ -294,6 +306,10 @@ export default function AdventureReview({
   const canAct = entered && !visitBusy && !metrics?.paused && state?.phase === 'exploring';
   const party=metrics?.party,hero=party?.members[party.active]?.sheet??admitted;
   const actor=party?.members[party.active];
+  const powers=actor && bloodIds15(actor.sheet.values.bloodline).map(id=>({
+    id,...bloodDescription15(actor.sheet.values.bloodline,id,actor.sheet.values.heightened),
+  }));
+  const recovery=actor && state ? Math.ceil(Math.max(0,actor.next-state.tick)/20) : 0;
   const inventorySize=(actor?.pack.length??0)+(quest ? metrics?.towerItems?.inventory.reduce((n,i)=>n+i.quantity,0)??0 : dungeon?.inventory.length ?? 0);
   const defending = quest?.defending || dungeon?.defending;
   return (
@@ -539,6 +555,24 @@ export default function AdventureReview({
           </div>
         </section>
         <aside className="bf-sidebar" ref={sidebar}>
+          {actor && !!powers?.length && <section className="adv-personal" aria-label="Blood Abilities">
+            <details open={powers.some(p=>p.limit>0) || inventoryOpen}>
+              <summary>Blood Abilities{recovery ? ' · '+recovery+'s recovery' : ''}</summary>
+              {powers.map(p=>{
+                const left=p.limit-(actor.bloodSpent?.[p.id]??0);
+                const sensing=p.id===217 && actor.effects.find(e=>e.name==='sense evil');
+                return <div key={p.id}>
+                  {p.limit && p.id!==226 ? <button
+                    disabled={!canAct || !left || !actor.hp || !!recovery || !!sensing ||
+                      (p.id>=219 && actor.hp>=actor.sheet.maximumHP)}
+                    onClick={()=>action({kind:'blood',id:p.id})}>
+                    {p.name} · {left}/{p.limit}{sensing && ' · '+Math.ceil((sensing.until-(state?.tick??0))/20)+'s'}
+                  </button> : <strong>{p.name}{p.id===226 && ' · '+left+'/1 · Map (M twice)'}</strong>}
+                  <details><summary>{p.mode} · Details</summary><p>{p.effect}</p></details>
+                </div>;
+              })}
+            </details>
+          </section>}
           {inventoryOpen&&party&&metrics&&view.current&&<PartyPack metrics={metrics} party={party} view={view.current} disabled={!canAct}/>}
           {!inventoryOpen&&metrics?.melee&&<strong className="adv-enemy">{metrics.melee.name} · {metrics.melee.hp}/{metrics.melee.max} HP</strong>}
           {tutorial && <nav className="adv-sidebar-tabs" aria-label="Ruidewash panels">
@@ -592,12 +626,13 @@ export default function AdventureReview({
             <h2>{hero.name}</h2>
             <p>{career(hero)} · HP <b>{dungeon?.hp ?? quest?.hp ?? hero.maximumHP}/{hero.maximumHP}</b></p>
             <p>{equipmentName(hero,actor?.pack)} · AC {metrics?.armor??hero.armorClass}{defending && <b> +4 defending</b>}</p>
+            {!!metrics?.foeEffects.length&&<p>{metrics.melee?.name} · {metrics.foeEffects.join(' · ')}</p>}
             {!!actor?.effects.length&&<p>{actor.effects.map(e=>e.name+' · '+Math.ceil((e.until-(state?.tick??0))/20)+'s').join(' / ')}</p>}
             <details><summary>Commands &amp; abilities</summary>
               <p>Click a portrait or press 1–4 to lead. The leader’s icons command only companions on Follow. Other icons command that hero. Open a spellbook to cast without switching.</p>
               <p>Tick companions for the group panel. With none checked, that panel commands all companions. G regroups all.</p>
               <p>Q fights, collects or interacts. E defends. Shift runs, C crouches, Space jumps. R ends the expedition without success.</p>
-              <p>{hero.values.bloodline?.abilities.join(' · ')} · {hero.values.preparedSpells.length} prepared spells</p>
+              <p>{hero.values.preparedSpells.length} prepared spells</p>
             </details>
           </section>}
           {tutorial && <section className="adv-personal" aria-label="Ruidewash expedition status">

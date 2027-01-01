@@ -62,7 +62,12 @@ const singleParticipant = participantData
     id: participantId,
     avatar:z.string().regex(/^SCENES\/ID\d+\.AVA$/), avatarHash:hash,
     origin: z.enum(['original-reference', 'live-campaign']),
-    campaign: z.strictObject({ hash, turn: integer.nonnegative(), editorRevision: integer.nonnegative() }).nullable(),
+    campaign: z.strictObject({ hash, turn: integer.nonnegative(), editorRevision: integer.nonnegative(),
+      opposition: z.array(z.strictObject({
+        type: z.literal([130,134,137,571]), level: integer.positive(),
+        abilities: z.array(integer.min(210).max(226)).max(17),
+      })).max(4).optional(),
+    }).nullable(),
     hpAuthority: z.enum(['original-reference', 'unrecorded', 'character-editor']),
     equipment: equipmentProjection,
   });

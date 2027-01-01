@@ -49,6 +49,8 @@ export function OptionsPanel({
   eventOptions,
   difficulty,
   activeCampaign,
+  campaignModes,
+  onModeChange,
   onCampaignChange,
   campaignBusy = false,
   selectionMode,
@@ -70,6 +72,8 @@ export function OptionsPanel({
   eventOptions: CampaignEventOptions;
   difficulty: CampaignDifficulty;
   activeCampaign: boolean;
+  campaignModes?: { adventures: boolean; tacticalBattles: boolean };
+  onModeChange: (mode: 'adventures' | 'tacticalBattles', enabled: boolean) => void;
   onCampaignChange: (events: CampaignEventOptions, difficulty: CampaignDifficulty) => void;
   campaignBusy?: boolean;
   selectionMode: SelectionMode;
@@ -93,22 +97,22 @@ export function OptionsPanel({
     {
       key: 'autosave',
       label: 'Automatic saves',
-      description: 'Keep your campaign after each order.',
+      description: 'Save each round and at key events.',
     },
     {
       key: 'largeText',
       label: 'Larger interface text',
-      description: 'A more comfortable view of your councils.',
+      description: 'Make council text easier to read.',
     },
     {
       key: 'labels',
       label: 'Province labels',
-      description: 'Show names, province and source levels.',
+      description: 'Show names and levels on the map.',
     },
     {
       key: 'percentageOdds',
       label: 'Show chances as percentages',
-      description: 'Off uses AD&D rolls. A 14+ on d20 equals 35%.',
+      description: 'Off shows the required d20 roll.',
     },
   ] as const;
   const status = settings.muted
@@ -124,7 +128,7 @@ export function OptionsPanel({
     <div className="options-panel">
       {tab === 'general' && (
         <p className="options-intro">
-          Make yourself at home in Anuire. Changes are saved automatically.
+          {activeCampaign && campaignModes ? 'Adventures and Tactical Battles apply to this campaign.' : 'Game preferences are saved on this device.'}
         </p>
       )}
       <nav className="options-tabs" aria-label="Options sections">
@@ -317,6 +321,19 @@ export function OptionsPanel({
             <h3 id="options-game-heading">
               <span aria-hidden="true">I</span> Game
             </h3>
+            {campaignModes && ([
+              ['adventures', 'Adventures', 'Discover sites and lead a party.'],
+              ['tacticalBattles', 'Tactical Battles', 'Choose Manual or Auto each time.'],
+            ] as const).map(([key, label, description]) => (
+              <div className="options-setting" key={key}>
+                <div>
+                  <strong>{label}</strong>
+                  <p>{description}</p>
+                </div>
+                <Toggle label={label} checked={campaignModes[key]} disabled={campaignBusy}
+                  onChange={enabled => onModeChange(key, enabled)} />
+              </div>
+            ))}
             {game.map(({ key, label, description }) => (
               <div className="options-setting" key={key}>
                 <div>
@@ -330,9 +347,6 @@ export function OptionsPanel({
                 />
               </div>
             ))}
-            <div className="options-save-note">
-              <span aria-hidden="true">✦</span> Preferences stay on this device.
-            </div>
           </section>
           <section className="options-group options-audio" aria-labelledby="options-audio-heading">
             <h3 id="options-audio-heading">

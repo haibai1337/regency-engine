@@ -12,11 +12,14 @@ export const sayer = 'kiergard-sayer';
 type Regent = Scenario['realms'][number]['regent'];
 // TSR 3129 pp.24–25, 30, 34, 47. The numbers after the AD&D classes are
 // independent of scion levels and the 3.5 advancement ledger below.
+// The individual powers interpret these roles for HD.
 const cast = [
   {
     id: markgraf,
     name: 'Kiergard',
     ruler: 'Onwen Späkhaert',
+    bloodAbilities: ['blood-divine-wrath', 'blood-enhanced-sense'],
+    bloodReason: 'The Markgraf hunts for rebels and strikes hard in person.',
     color: '#963c51',
     race: 'human-anuirean',
     culture: 'Anuirean',
@@ -32,6 +35,8 @@ const cast = [
     id: resistance,
     name: 'Kiergiyarden',
     ruler: 'Brand Mournsinger',
+    bloodAbilities: ['blood-battlewise', 'blood-courage'],
+    bloodReason: 'Brand leads the forest resistance and rallies his fighters against the Gorgon.',
     color: '#207855',
     race: 'human-brecht',
     culture: 'Brecht',
@@ -47,6 +52,8 @@ const cast = [
     id: drivers,
     name: 'Slave Drivers',
     ruler: 'Skaviks Redfurrow',
+    bloodAbilities: ['blood-enhanced-sense'],
+    bloodReason: 'Vorynn’s foresight helps the guildmaster direct his network across Kiergard.',
     color: '#855333',
     race: 'orog',
     culture: null,
@@ -65,6 +72,8 @@ const cast = [
     id: sayer,
     name: 'Sayer of Coullabhie',
     ruler: 'Camyrynnyd Bullahrie',
+    bloodAbilities: ['blood-detect-illusion', 'blood-resistance'],
+    bloodReason: 'The Sayer sees through magical veils and endures the hazards of unstable sources.',
     color: '#486aab',
     race: 'cerilian-elf',
     culture: null,
@@ -212,7 +221,7 @@ function allocate(person: (typeof cast)[number]) {
     inventoryVerified: false,
     inventory: itemIds.map((i) => 'original-item-' + i),
     original,
-    bloodline: { derivation, strength: score, grade: major ? 2 : 1, abilities: [] },
+    bloodline: { derivation, strength: score, grade: major ? 2 : 1, abilities: [...person.bloodAbilities] },
     attributes: { command: 0, diplomacy: 0 },
   };
   const sheet: CharacterSheet35 = {
@@ -222,17 +231,24 @@ function allocate(person: (typeof cast)[number]) {
     review: 'authored-checked',
     original,
     inventory: { avatarId, verified: false, itemIds, avaClasses: [] },
-    bloodline: { derivation, score, grade: major ? 'major' : 'minor', abilities: [] },
+    bloodline: { derivation, score, grade: major ? 'major' : 'minor', abilities: [...regent.bloodline.abilities] },
     knownRealmSpells,
     reconstruction,
     issues: [],
     provenance: [
       {
-        paths: ['name', 'bloodline'],
+        paths: ['name', 'bloodline.derivation', 'bloodline.score', 'bloodline.grade'],
         category: 'source_verified',
         confidence: 'high',
         sources: ['TSR 3129 Havens of the Great Bay pp.24–25, 30, 34, 47'],
-        rationale: 'Tabletop identities and lineages. Unlisted blood abilities omitted.',
+        rationale: 'Tabletop identities and lineages.',
+      },
+      {
+        paths: ['bloodline.abilities'],
+        category: 'reconstructed',
+        confidence: 'low',
+        sources: ['TSR 3129 Havens of the Great Bay pp.24–25, 30, 34, 47', 'RULES.TXT §234', 'CHARACTERS.md#hd-blood-abilities'],
+        rationale: person.bloodReason,
       },
       {
         paths: ['original', 'reconstruction', 'inventory', 'knownRealmSpells'],

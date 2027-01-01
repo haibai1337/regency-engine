@@ -81,17 +81,18 @@ function contentForReport(id: ReportId, state: StoredCampaign, scenario: Scenari
   if (isBirthright15Campaign(state)) {
     const r = state.realms.find((r) => r.id === state.playerRealm)!;
     if (id === 'adventure-news') {
-      const ledger = state.courtActions15?.state.adventures;
+      const court = state.courtActions15?.state;
+      const ledger = court?.adventuresDisabled ? undefined : court?.adventures;
       const sites = ledger ? validateAdventureAdmission(ledger.catalog).sites.filter(site => ledger.available[site.index] === 1) : [];
       return {
         title: 'Adventure News',
         identity: realmName(scenario, r.id),
-        summary: ledger ? 'Open Adventure on the map to assemble a party.' : 'Open Adventure on the map to enable discoveries or prepare the Ruidewash tutorial.',
+        summary: ledger ? 'Open Adventure on the map to assemble a party.' : court ? 'Turn on Adventures in Options.' : 'Reports begin after the opening Council.',
         source: season(state.turn),
         sections: [{
           title: 'Discoveries',
-          rows: sites.map(site => ({ label: site.name, value: site.realmName + ([5,13].includes(site.index) ? ' · Expedition' : ' · No open route') })),
-          empty: ledger ? 'No discoveries this season.' : 'Discoveries are off.',
+          rows: sites.map(site => ({ label: site.name, value: site.realmName })),
+          empty: ledger ? 'No discoveries this season.' : court ? 'Adventures are off.' : 'No reports yet.',
         }],
       };
     }

@@ -13,6 +13,7 @@ import { currentEditorValues, originalEditorValues } from './character-editor';
 
 import { characterEdit } from './character-editor-state';
 import { abilityModifier35 } from './character-rules35';
+import { bloodIds15 } from './blood-abilities15';
 import { characterDeceased15 } from './character-lifecycle15';
 import { serializeCampaign } from './persistence';
 import { overlayFingerprint, sameJSONForm } from './overlay-fingerprint';
@@ -102,6 +103,14 @@ function liveParticipant(
     const withoutItems = derivedSheet35({ ...sheet, editorValues: { ...values, inventory: [] } })!;
     return qualify(data, withoutItems.combat.melee, {
       hash: data.campaignHash, turn: data.turn, editorRevision: state.characterEditor?.revisions.length ?? 0,
+      // Capture the same edited powers for every party member. A later campaign
+      // revision cannot alter a replay or retroactively add a boss ability.
+      opposition: ([[130,'033'],[134,'051'],[137,'057'],[571,'052']] as const).flatMap(([type,n])=>{
+        const key='anuire-regent-'+n;
+        if (!overlays.characters!.records.some(r=>r.id===key)) return [];
+        const foe=character35(overlays.characters!,key,state);
+        return [{type,level:Math.max(1,derivedSheet35(foe)?.level??1),abilities:bloodIds15(foe.bloodline)}];
+      }),
     });
   }
   return validateAdventureParticipant({ ...data, fingerprint: overlayFingerprint(data) });

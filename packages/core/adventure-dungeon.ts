@@ -1,4 +1,5 @@
-import {heroAttack, heroArmor, resistsFire,type AdventureParty, createParty,copyParty,activeHero,animate,issueParty,capture,advanceParty,continueParty,hurt,weaponDamage,partyResult} from './adventure-party';
+import { disabledFoe15, blindPenalty15 } from './adventure-magic15';
+import {scale15,timeStopped15,slowFall15,hovering15,jumpFactor15,resolveOffense15,partyHasKey15,protection15,heroAttack, heroArmor, resistsFire,type AdventureParty, createParty,copyParty,activeHero,animate,issueParty,capture,advanceParty,continueParty,hurt,weaponDamage,partyResult} from './adventure-party';
 import { z } from 'zod';
 import { createPersonalWorld, PERSONAL_RECOVERY, PERSONAL_REACH } from './adventure-encounter';
 import {
@@ -100,14 +101,15 @@ export interface DungeonState {
   hp: number;
   defending: boolean;
   nextAttack: number;
-  guards: {
+  guards: (import('./adventure-magic15').FoeMagic15 & {
     thing: number;
     hp: number;
     maximumHP: number;
     nextAttack: number;
+    afraidUntil?: number;
     action: 'stand' | 'attack' | 'expire' | 'dead';
     actionTick: number;
-  }[];
+  })[];
   doors: Record<number, { height: number; goal: number }>;
   taken: number[];
   potions: number;
@@ -205,12 +207,15 @@ const clone = (s: DungeonState): DungeonState => ({
 export function dungeonMotion(s: DungeonState): AdventureMotion {
   return {
     ceilings: Object.fromEntries(Object.entries(s.doors).map(([k, v]) => [k, v.height])),
-    height: bodyHeight(s.crouching),
+    height: bodyHeight(s.crouching)*scale15(s.team),
+    scale:scale15(s.team),
     feet: s.exploration.position.floor,
     airborne: s.flightTicks > 0 || s.velocity !== 0,
     ticks: DUNGEON_TICKS,
     inputs: DUNGEON_INPUTS,
-    speedMultiplier: s.team&&activeHero(s).effects.some(e=>e.name==='speed')?2:s.utility.stridingTicks>0||s.team&&activeHero(s).effects.some(e=>['striding','haste'].includes(e.name))?1.5:1,
+    speedMultiplier: s.team&&hovering15(activeHero(s))?(s.exploration.held.run?0.5:1):
+      s.team&&s.velocity&&!s.utility.stridingTicks?jumpFactor15(activeHero(s)):
+      s.team&&activeHero(s).effects.some(e=>e.name==='speed')?2:s.utility.stridingTicks>0||s.team&&activeHero(s).effects.some(e=>['striding','haste'].includes(e.name))?1.5:1,
   };
 }
 export const DUNGEON_ITEMS: Record<number, string> = {
@@ -227,7 +232,7 @@ const ITEM_DETAILS: Record<number, string> = {
   199: 'Opens the silver lock automatically when you use its door.',
   214: 'Fly for 120 active seconds. Hold jump to rise or crouch to descend.',
   282: 'One use: 60 active seconds of 50% faster movement and triple unobstructed jump range. Low ceilings still limit jumps.',
-  325: 'Eight charges. Face a goblin with a clear path to fire a 2d6 missile.',
+  325: 'Eight charges. Face a goblin with a clear path to fire a 2d6 blast.',
   347: 'Wear to prevent lava damage. Remove to end its protection.',
   378: 'Three uses. Each illuminates the dungeon for 180 active seconds.',
   396: 'Quest objective recovered. Choose Complete adventure to record success.',
@@ -323,7 +328,9 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
   const c = parsed.data,
     n = clone(s),
     tick = s.exploration.tick;
-  if(c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
+  if(timeStopped15(s.team)&&['attack','missile','take','fly','utility-item','fire-ring'].includes(c.kind))
+    return reject('Time Stop · move or open a door.');
+  if(c.kind==='blood'||c.kind==='travel'||c.kind==='control'||c.kind==='order'||c.kind==='give'||c.kind==='cast'||c.kind==='equip'||c.kind==='activate'||c.kind==='pack'){
     const error=issueParty(n,w.exploration,c);
     if(error)return reject(error);
   }
@@ -372,7 +379,7 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
       !c.held &&
       w.exploration.wad.sectors[s.exploration.position.sector]!.ceiling -
         s.exploration.position.floor <
-        70
+        70*scale15(s.team)
     )
       return reject('Move clear of the low tunnel before standing.');
     n.crouching = c.held;
@@ -383,28 +390,33 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
       w.exploration.wad.sectors[s.exploration.position.sector]!.floor
     )
       // 1.5x horizontal speed and 2x airtime give the retail-help 3x nominal range.
-      n.velocity = jumpSpeed * (s.utility.stridingTicks > 0 || activeHero(s).effects.some(e=>e.name==='striding'||e.name==='jumping') ? 2 : 1);
+      n.velocity = jumpSpeed * (s.utility.stridingTicks > 0 || activeHero(s).effects.some(e=>e.name==='striding') ? 2 : 1);
     else return reject('Land before jumping again.');
   } else if (c.kind === 'defend') {
     n.defending = true;
     animate(activeHero(n),'D',tick,12);
     n.feedback = 'Defending: +4 AC.';
-  } else if (c.kind === 'attack' || c.kind === 'missile') {
-    const g = dungeonTarget(s, w, c.kind === 'missile' ? 900 : activeHero(s).gear.weapon===116?600:PERSONAL_REACH);
+  } else if (c.kind === 'missile') {
+    const g = dungeonTarget(s, w, 900);
     if (!g) return reject('Face a living goblin within reach with a clear line of sight.');
     if (tick < s.nextAttack) return reject('Your attack is recovering.');
-    if (c.kind === 'missile' && !s.missiles)
-      return reject('Collect the Necklace of Missiles first; no charges remain.');
+    if (!s.missiles) return reject('Collect the Necklace of Missiles first. No charges remain.');
+    const hero = activeHero(n);
+    const error = resolveOffense15(n, w.exploration, hero, 'fireball', 50, 1, 13, g.thing);
+    if (error) return reject(error);
+    n.missiles--;
+    n.nextAttack = hero.next = tick + PERSONAL_RECOVERY;
+    n.defending = false;
+    animate(hero, 'F', tick, 15);
+  } else if (c.kind === 'attack') {
+    const g = dungeonTarget(s, w, activeHero(s).gear.weapon===116?600:PERSONAL_REACH);
+    if (!g) return reject('Face a living goblin within reach with a clear line of sight.');
+    if (tick < s.nextAttack) return reject('Your attack is recovering.');
     const target = n.guards.find((a) => a.thing === g.thing)!,
       p = activeHero(s).sheet;
-    const roll = c.kind === 'attack' ? randomInt(n, 1, 20) : 20,
-      hit = roll === 20 || (roll !== 1 && roll + heroAttack(activeHero(n)) >= w.guard.armorClass);
-    const damage = hit
-      ? c.kind === 'missile'
-        ? randomInt(n, 1, 6) + randomInt(n, 1, 6)
-        : weaponDamage(n,p)
-      : 0;
-    if (c.kind === 'missile') n.missiles--;
+    const roll = randomInt(n, 1, 20),
+      hit = roll === 20 || (roll !== 1 && roll + heroAttack(activeHero(n))+blindPenalty15(g,tick) >= w.guard.armorClass);
+    const damage = hit ? weaponDamage(n,p) : 0;
     target.hp = Math.max(0, target.hp - damage);
     n.nextAttack = tick + PERSONAL_RECOVERY;
     n.defending = false;
@@ -418,7 +430,8 @@ export function issueDungeon(s: DungeonState, w: DungeonWorld, input: unknown) {
     const target = adventureTarget(w.exploration, s.exploration, dungeonMotion(s));
     const door = target && w.doors.find((d) => d.lines.includes(target.line));
     if (!door) return reject('Face a door or the wall switch within 100 map units.');
-    if (door.sector === 12 && !s.taken.includes(11))
+    if(timeStopped15(s.team)&&door.sector===25)return reject('Time Stop prevents using switches.');
+    if (door.sector === 12 && !s.taken.includes(11) && !partyHasKey15(s.team,w.exploration,199))
       return reject('Locked: a Silver Key is required. Collect the key to the left.');
     const d = n.doors[door.sector]!;
     d.goal = door.open; // HD latched-open/no-crush policy for this tutorial
@@ -451,14 +464,15 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
       Math.sign(state.goal - state.height) * Math.min(Math.abs(state.goal - state.height), d.rate);
   }
   const sector = w.exploration.wad.sectors[s.exploration.position.sector]!,
-    top = (s.doors[sector.id]?.height ?? sector.ceiling) - bodyHeight(s.crouching);
+    top = (s.doors[sector.id]?.height ?? sector.ceiling) - bodyHeight(s.crouching)*scale15(s.team);
   let feet = s.exploration.position.floor;
   if (s.flightTicks) {
     s.flightTicks--;
-    feet = Math.max(sector.floor, Math.min(top, feet + s.vertical * 4));
+    const fading=activeHero(s).effects.some(e=>e.name==='fly')&&s.flightTicks<200;
+    feet = Math.max(sector.floor, Math.min(top, feet + (fading?Math.min(-1,4*s.vertical,-(feet-sector.floor)/(1+s.flightTicks)):s.vertical*4)));
     s.velocity = 0;
   } else {
-    feet = stepGravity(s, feet, sector.floor, top);
+    feet = hovering15(activeHero(s))?Math.min(top,sector.floor+6):stepGravity(s, feet, sector.floor, top,slowFall15(activeHero(s)));
   }
   s.exploration.position.floor = feet;
   const before = s.exploration.position;
@@ -480,8 +494,15 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
   }
   advanceParty(s,w.exploration,prior.exploration.position);
   for (const g of s.guards) {
+    if(timeStopped15(s.team)){
+      if(g.nextAttack)g.nextAttack++;
+      g.actionTick++;
+      continue;
+    }
+    if(disabledFoe15(g,tick))continue;
     if (g.action === 'expire' && tick - g.actionTick >= 20) g.action = 'dead';
     if (g.action === 'attack' && tick - g.actionTick >= 13) g.action = 'stand';
+    if ((g.afraidUntil ?? 0) > tick) continue;
     const t = w.exploration.wad.things[g.thing]!,
       member=s.team!.members.filter(m=>m.hp&&Math.hypot(m.position.x-t.x,m.position.y-t.y)<=PERSONAL_REACH&&
         adventureLineClear(w.exploration,{...s.exploration,position:m.position},t,m.position,{...dungeonMotion(s),feet:m.position.floor}))
@@ -498,7 +519,7 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
         hit =
           roll === 20 ||
           (roll !== 1 &&
-            roll + w.guard.attack >= heroArmor(member,w.exploration) + (member.defending ? 4 : 0));
+            roll + w.guard.attack - blindPenalty15(g,tick) - protection15(s.team,124) >= heroArmor(member,w.exploration) + (member.defending ? 4 : 0));
       const damage = hit&&!member.effects.some(e=>e.name==='invulnerable') ? randomInt(s, 1, 6) + 1 : 0;
       if(member===activeHero(s))s.hp = Math.max(0, s.hp - damage);
       else hurt(member,damage,tick);
@@ -510,7 +531,7 @@ export function stepDungeon(prior: DungeonState, w: DungeonWorld) {
   }
   const ground = w.exploration.wad.sectors[s.exploration.position.sector]!;
   if (
-    ground.special === 62 &&
+    !s.flightTicks && !timeStopped15(s.team) && !hovering15(activeHero(s)) && ground.special === 62 &&
     s.exploration.position.floor <= ground.floor + 1 &&
     !resistsFire(activeHero(s)) &&
     tick % 20 === 0

@@ -242,6 +242,7 @@ export const courtProjection15Codec = z.strictObject({
   idleWars: z.array(z.strictObject({ a: id, b: id, seasons: count.min(1).max(7) })).optional(),
   campaigns: z.array(campaignPlan15Codec).max(64).optional(),
   adventures: adventureDiscovery15Codec.optional(),
+  adventuresDisabled: z.literal(true).optional(),
   adventureCheckpoints: z.array(adventureCheckpoint15Codec).optional(),
   toolkit: dmToolkitSchema.optional(),
   strategicItems: strategicItems15Codec.optional(),
@@ -340,7 +341,7 @@ export const courtEvent15Codec = z.strictObject({
   strategicItemsVersion: z.literal(1).optional(),
   lifecycleVersion: z.literal(1).optional(),
   // Increment 6: end-of-round encounters, own occupation, staged pillage and controller slots.
-  militaryVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).optional(),
+  militaryVersion: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]).optional(),
   // 4 Nov: payroll settles its own reservation; the first such event settles older ones.
   payrollVersion: z.literal(1).optional(),
   id,

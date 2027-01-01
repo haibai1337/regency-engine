@@ -32,20 +32,23 @@ export function enableAdventureSites15(s: State, sc: Scenario, catalogInput: unk
   if (p.orders.some(o => ['reserved', 'committed'].includes(o.status)) || p.awaitingMaintenance || s.adventureHealth15?.pending)
     throw Error('Finish the pending order or encounter before enabling discoveries.');
   const catalog = validateAdventureAdmission(catalogInput), proof = validateDiscoveryProof(proofInput),
-    home = sc.realms.find(r => r.id === s.playerRealm)?.original?.index;
-  // Actual imported realm identity is required; no ID-prefix or name inference.
-  if (!Number.isSafeInteger(home)) throw Error('A recovered native home-realm identity is required.');
+    realm = sc.realms.find(r => r.id === s.playerRealm), home = realm?.original?.index;
+  // Playable HD additions have no home sites in the Sierra catalog.
+  const addedRealm = sc.id === 'anuire-template' && realm?.technicalPlayable &&
+    !realm.original && sc.selection?.overrides?.[realm.id] === true;
+  if (!addedRealm && !Number.isSafeInteger(home)) throw Error('A recovered native home-realm identity is required.');
   const a: Sites = { version: 1, policy: 'retail-season-discovery-v1', catalog: json(catalog), proof: json(proof),
     enabledSeason: s.turn, homeRealm: s.playerRealm,
     available: catalog.sites.map(site => site.realmIndex === home ? -1 : 0),
     counts: Array.from({ length: 26 }, () => 0), boundaries: [] };
   p.adventures = a;
+  delete p.adventuresDisabled;
   // New campaigns match native date0. Existing saves opt in now, without invented past discoveries.
   selectSite(s, a, s.turn - 1, reference, true);
 }
 export function advanceAdventureSites15(s: State, reference: string) {
   const a = s.courtActions15?.state.adventures;
-  if (!a) return; // Existing saves and replay streams retain their RNG sequence.
+  if (!a || s.courtActions15?.state.adventuresDisabled) return;
   selectSite(s, a, s.turn - 1, reference, false);
 }
 export function adventureSiteProblem15(s: State, siteId: string, scene: string): string | undefined {
@@ -53,7 +56,7 @@ export function adventureSiteProblem15(s: State, siteId: string, scene: string):
     return s.scenarioId === 'anuire-template' && s.seawardInvitation15 === 'seaward-letter-first-action-v1'
       ? undefined : 'This campaign has no sea passage to Seaward.';
   const a = s.courtActions15?.state.adventures;
-  if (!a) return 'Enable verified original Adventure discoveries first.';
+  if (!a) return 'Turn on Adventures in Options first.';
   const c = validateAdventureAdmission(a.catalog), site = c.sites.find(site => site.id === siteId);
   if (!site || site.scene !== scene) return 'The site and recovered scene do not match.';
   if (a.available[site.index] !== 1) return a.available[site.index] === -1

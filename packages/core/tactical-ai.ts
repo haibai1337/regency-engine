@@ -9,6 +9,7 @@ import type {
 import { neighbours, type Side } from './tactical-movement';
 import { COMBAT_PROFILES, hasFieldMajority } from './tactical-profiles';
 import { tacticalMagicProfile } from './tactical-magic';
+import { battleActions } from './tactical-commanders';
 import { routeTicks, terrainAt, type TacticalSceneId } from './tactical-terrain';
 
 type Rules = {
@@ -210,12 +211,7 @@ export function planTacticalSide(s: CombatState, side: Side, rules: Rules) {
     const c = u.commander;
     const spells =
       c && c.magicReadyAt <= s.tick
-        ? [
-            ...Array.from(new Set(c.prepared), (magic) => ({ magic })),
-            ...c.items
-              .filter((i) => (i.charges ?? 0) > 0)
-              .map((i) => ({ magic: i.nativeId, itemId: i.instanceId })),
-          ]
+        ? battleActions(c)
         : [];
     type Bid = {
       command: CombatCommand;
