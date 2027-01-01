@@ -6,6 +6,7 @@ import {
   charterFare,
   strategicArmy,
   strategicStacks,
+  observedForces15,
   type Birthright15Campaign,
   type Scenario,
 } from '../../../packages/core';
@@ -16,10 +17,11 @@ export function mapMarch15(
   realm: string,
   armyId: string,
   canOrder: boolean,
+  display = observedForces15(state, realm),
 ) {
-  const army = strategicArmy(state, armyId);
+  const army = strategicArmy(display, armyId);
   if (!army) return;
-  const local = strategicStacks(state).filter((a) => a.provinceId === army.provinceId);
+  const local = strategicStacks(display).filter((a) => a.provinceId === army.provinceId);
   const position = local.findIndex((a) => a.id === armyId);
   const readOnly = army.realmId !== realm
     ? 'Foreign stack · Inspection only'

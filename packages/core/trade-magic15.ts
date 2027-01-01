@@ -8,6 +8,7 @@ import {
   placeNewUnits15,
 } from './military-ordering15';
 import { strategicGrievance15 } from './strategic-actions15';
+import { spotted15 } from './spotting15';
 import { transportItemSupport15 } from './strategic-items15';
 import { holdingContact15, activeHoldingLevel15 } from './holding-status15';
 import type {
@@ -758,6 +759,7 @@ export function quoteTradeMagic15(
       throw new Error('Distinct unit targets within caster limit required');
     for (const id of o.unitIds)
       if (
+        !spotted15(s, a.realmId, id) ||
         !s.armies.some(
           (army) =>
             army.provinceId === o.provinceId &&
@@ -808,7 +810,7 @@ export function quoteTradeMagic15(
       throw new Error('Choose 1-15 distinct military units in the casting province');
     for (const id of ids) {
       const army = s.armies.find((x) => x.provinceId === o.provinceId && x.units.some((u) => u.id === id));
-      if (!army)
+      if (!army || !spotted15(s, a.realmId, id))
         throw new Error('Transport targets must be actual military units in the casting province, never characters');
       owners.add(army.realmId);
     }

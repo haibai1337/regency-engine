@@ -9,6 +9,7 @@ import { diplomaticReaction, gorgonDiplomacyBlocked15 } from './diplomacy';
 import { armyPower, relation, relationsFor } from './selectors';
 import { allied, defendsAlly15, mayInvade, hostileFortLevel, investitureGarrison } from './warfare';
 import { provinceController } from './domains';
+import { observedForces15 } from './spotting15';
 import { warTargetAvailable15 } from './warfare15';
 import { charterBetween, militaryDestinations15 } from './maritime';
 import { compareIds } from './order';
@@ -198,6 +199,7 @@ export function warAllowed15(s: State) {
 /** One bounded record per actor. Re-evaluate the live front even with an unexpired
  * objective. No other realm's reserves, future choices, missions or RNG are read. */
 export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays35, actor: string, version = 3) {
+  const observed = observedForces15(s, actor);
   // Recorded slot endings must still derive the same memory before an A/B fork.
   const current = version >= 2, regional = version >= 3;
   const p = npcPersonality15(s, sc, b, actor, version);
@@ -215,7 +217,7 @@ export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays3
   const largest = new Map<string, number>();
   for (const t of s.provinces) count.set(t.owner, (count.get(t.owner) ?? 0) + 1);
   let units = 0;
-  for (const a of s.armies) {
+  for (const a of observed.armies) {
     const power = armyPower(a, sc);
     forces.set(a.realmId, (forces.get(a.realmId) ?? 0) + power);
     if (a.realmId === actor) {
@@ -271,7 +273,7 @@ export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays3
     borders.clear();
     const queue = own.filter(t => provinceController(t) === actor).map(t => ({ t, depth: 0 }));
     const seen = new Set(queue.map(x => x.t.id));
-    for (const a of s.armies) {
+    for (const a of observed.armies) {
       const t = byId.get(a.provinceId);
       if (a.realmId === actor && a.units.length && t && !seen.has(t.id) &&
           allied(s, actor, provinceController(t)) && t.owner !== actor && t.occupiedBy !== actor) {
@@ -434,7 +436,7 @@ export function campaignStrategy15(s: State, sc: Scenario, b: CharacterOverlays3
       const counter = current ? adjacent(t).reduce((max, near) =>
         byId.get(near)?.owner === id ? Math.max(max, largest.get(near) ?? 0) : max, 0) : 0;
       if (current && (defence * p.margin >= STACK_CAPACITY * 15 ||
-          s.armies.some(a => a.provinceId === t.id && a.units.length && a.realmId !== id &&
+          observed.armies.some(a => a.provinceId === t.id && a.units.length && a.realmId !== id &&
             !allied(s, actor, a.realmId) && !mayInvade(s, actor, a.realmId) &&
             !(regional && defendsAlly15(s, t, actor, a.realmId))))) return [];
       if (

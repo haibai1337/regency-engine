@@ -11,11 +11,13 @@ import {
   fealtyTo,
   formatGold,
   formatRegency,
+  goldFromLegacyGB,
   goldUnits,
   gorgonDiplomacyBlocked15,
   playerAuthorization15,
   playerCommandRealm15,
   playerControls,
+  spotted15,
   regencyResources15,
   relation,
   rulingRegent,
@@ -89,6 +91,7 @@ export function DiplomacySummary15({
   revision?: DiplomaticProgress15['diplomaticImprovement'];
 }) {
   const summary = diplomacySummary15(props.state, props.scenario, proposer, order, quote);
+  const viewer = playerCommandRealm15(props.state, props.scenario);
   const original = revision?.status === 'revised'
     ? diplomacySummary15(props.state, props.scenario, proposer, revision.originalOrder, revision.originalQuote)
     : undefined;
@@ -121,30 +124,33 @@ export function DiplomacySummary15({
       ))}
       {quote.diplomatic?.assets
         ?.filter((a) => a.includeArmies)
-        .map((asset) => (
-          <details key={asset.id}>
-            <summary>
-              Stationed troops included:{' '}
-              {(asset.armies ?? []).reduce((n, a) => n + a.units.length, 0)}
-            </summary>
-            {(asset.armies ?? []).map((army) => (
-              <p key={army.id}>
-                {realmName15(props.scenario, asset.from)}:{' '}
-                {army.units
-                  .map(
-                    (u) =>
-                      `${props.scenario.units.find((p) => p.id === u.type)?.name ?? 'Unit'} (${u.strength}%)`,
-                  )
-                  .join(', ')}{' '}
-                · muster value {formatGold(goldUnits(BigInt(army.musterValueUnits)))}
+        .map((asset) => {
+          const troops = (asset.armies ?? []).flatMap(army => {
+            const units = army.units.filter(unit => spotted15(props.state, viewer, unit.id));
+            const value = units.reduce((sum, u) =>
+              sum + goldFromLegacyGB(props.scenario.units.find(p => p.id === u.type)!.cost), 0n);
+            return units.length ? [{ id: army.id, units, value }] : [];
+          });
+          return (
+            <details key={asset.id}>
+              <summary>
+                Stationed troops included: {troops.reduce((n, a) => n + a.units.length, 0)} identified
+              </summary>
+              {troops.map((army) => (
+                <p key={army.id}>
+                  {realmName15(props.scenario, asset.from)}:{' '}
+                  {army.units.map((u) =>
+                    `${props.scenario.units.find((p) => p.id === u.type)?.name ?? 'Unit'} (${u.strength}%)`,
+                  ).join(', ')} · muster value {formatGold(goldUnits(army.value))}
+                </p>
+              ))}
+              <p>
+                All troops of the selling ruler stationed here transfer, including any unseen units.
+                They retain their movement and paid support. The recipient pays future upkeep.
               </p>
-            ))}
-            <p>
-              Only the listed owner's troops accompany this province. Used movement and paid
-              coverage persist; the recipient assumes future upkeep.
-            </p>
-          </details>
-        ))}
+            </details>
+          );
+        })}
       {order.offerTribute === undefined && order.demandTribute === undefined && (
         <p className="diplomacy-muted">Existing tribute obligations are retained.</p>
       )}

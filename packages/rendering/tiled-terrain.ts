@@ -1,33 +1,47 @@
 import exterior from './exterior-scenery.json';
-import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Container, ImageSource, Rectangle, Sprite, Texture } from 'pixi.js';
 import type { Scenario } from '../core/schema';
 import {
   TERRAIN_CACHE_BYTES,
   TERRAIN_GUTTER,
+  cachedTerrainPage,
   terrainPageKey,
-  visibleTerrainPages,
+  terrainPageQueue,
+  terrainPageBytes,
   type TerrainMaterial,
   type TerrainPage,
   type TerrainPilotPatch,
 } from './base-terrain';
-import type { TerrainWorkerReply, TerrainWorkerRequest } from './base-terrain.worker';
+import type { TerrainBitmap } from './base-terrain.worker';
+import { TerrainReader, closeTerrain, fetchTerrainCatalog } from './terrain-reader';
+import { TerrainCache } from './terrain-cache';
+import { TerrainMotion, TERRAIN_SETTLE_MS, terrainReadLimit, type TerrainCamera } from './terrain-camera';
+import { landscapeBoundsFor } from './landscape-extent';
 import type { TerrainAnchor } from './terrain-placement';
 import type { LandscapeMaterials } from './connected-terrain';
 import type { SceneryRegion } from './source-geography';
-import { landscapeBoundsFor } from './landscape-extent';
 
 interface CachedPage {
   page: TerrainPage;
   ground: Sprite;
   water: Sprite | null;
-  bitmaps: ImageBitmap[];
+  data: TerrainBitmap;
   textures: Texture[];
   bytes: number;
   used: number;
 }
-/** Two detail levels, one background worker, bounded LRU. The complete painted
+const bytes = (data: TerrainBitmap) => 4 * (
+  data.ground.width * data.ground.height +
+  (data.water && data.water !== data.ground ? data.water.width * data.water.height : 0)
+);
+const frameBudget = Math.max(terrainPageBytes(4), 4 * terrainPageBytes(2));
+const extentKey = (pages: TerrainPage[]) => pages.length
+  ? terrainPageKey(pages[0]!) + '/' + terrainPageKey(pages.at(-1)!) : '';
+
+/** Progressive detail, asynchronous reads and a bounded LRU. The complete painted
  * overview is always present, so a cold page never leaves a hole in the map. */
 export class TiledTerrainBase {
+  readonly disk = new TerrainCache();
   readonly ground = new Container();
   readonly water = new Container();
   waterTexture: Texture | null = null;
@@ -35,20 +49,40 @@ export class TiledTerrainBase {
   private preview: CachedPage | null = null;
   private fallbackWater = new Map<string, Sprite>();
   private fallbackTextures: Texture[] = [];
-  private worker: Worker | null = null;
+  private reader?: TerrainReader;
+  private readonly lifetime = new AbortController();
+  private index?: ReturnType<typeof fetchTerrainCatalog>;
   private cache = new Map<string, CachedPage>();
   private wanted = new Map<string, TerrainPage>();
-  private active: string | null = null;
-  private coverage = '';
-  private stopped = false;
-  private clock = 0;
+  private queue = new Map<string, TerrainPage>();
+  private active = new Map<string, AbortController>();
+  private decoded = new Map<string, TerrainBitmap>();
+  private motion = new TerrainMotion();
+  private camera?: TerrainCamera;
   private width = 0;
   private height = 0;
-  private originX = 0;
-  private originY = 0;
-  private failure = '';
-  private rejectLoad: ((error: Error) => void) | null = null;
+  private coverage = '';
+  private blockedAt = 0;
+  private settleTimer?: number;
+  private frame?: number;
+  private lost = false;
+  private restore = new Set<CachedPage>();
+  private stopped = false;
+  private clock = 0;
+  private limit = 1;
   stats = {
+    disk: this.disk.stats,
+    synthesis: undefined as TerrainReader['synthesis'] | undefined,
+    layoutMs: 0,
+    layoutCached: false,
+    memoryHits: 0,
+    memoryRequests: 0,
+    packed: false,
+    reads: 0,
+    fallbacks: 0,
+    cancelled: 0,
+    peakBytes: 0,
+    peakUpload: 0,
     opaque: true,
     resident: 0,
     visible: 0,
@@ -71,12 +105,17 @@ export class TiledTerrainBase {
     landscapeLinks: 0,
     crossProvinceLinks: 0,
   };
-  constructor(private changed: () => void) {}
+  constructor(
+    private changed: () => void,
+    private upload: (source: ImageSource) => void = () => {},
+  ) {}
+
+  preload(count: number) {
+    this.index = fetchTerrainCatalog(count, this.lifetime.signal);
+  }
 
   async load(
-    pixels: Uint8ClampedArray,
-    width: number,
-    height: number,
+    source: TerrainMaterial,
     water: Uint8Array,
     provinces: Scenario['provinces'],
     material: TerrainMaterial,
@@ -85,6 +124,7 @@ export class TiledTerrainBase {
     landscape?: LandscapeMaterials,
     scenery: SceneryRegion[] = [],
     expanded = false,
+    mapHash?: string,
   ) {
     this.stats.pilot = Boolean(pilot);
     this.stats.terrainFirst = Boolean(landscape);
@@ -99,262 +139,362 @@ export class TiledTerrainBase {
     this.stats.sceneryObjects = anchors.filter(
       (a) => !a.provinceId && a.policy?.startsWith('sierra-scenery:'),
     ).length;
-    const bounds = expanded
-      ? landscapeBoundsFor(provinces, width, height)
-      : { x: 0, y: 0, width, height };
-    this.width = bounds.width;
-    this.height = bounds.height;
-    this.originX = bounds.x;
-    this.originY = bounds.y;
-    const worker = new Worker(new URL('./base-terrain.worker.ts', import.meta.url), {
-      type: 'module',
-    });
-    this.worker = worker;
-    await new Promise<void>((resolve, reject) => {
-      this.rejectLoad = reject;
-      worker.onerror = (e) => this.fail(e.message);
-      worker.onmessage = ({ data }: MessageEvent<TerrainWorkerReply>) => {
-        if (data.type === 'loaded') return initialize();
-        if (data.type === 'error') {
-          this.fail(data.message);
-          return;
-        }
-        if (this.stopped) {
-          data.ground.close();
-          data.water?.close();
-          return;
-        }
-        if (data.type === 'ready') {
-          this.preview = this.install(data, false);
-          this.waterTexture = this.preview.water?.texture ?? null;
-          // A small seamless open-sea material, rather than repeating a cropped
-          // map fragment containing transparent coastal pixels outside the world.
-          const sea = document.createElement('canvas');
-          sea.width = sea.height = 128;
-          const context = sea.getContext('2d')!,
-            image = context.createImageData(128, 128);
-          for (let y = 0; y < 128; y++)
-            for (let x = 0; x < 128; x++) {
-              const phase = (Math.PI * 2) / 128;
-              const light =
-                Math.sin(x * phase + Math.cos(y * phase)) * 0.8 +
-                Math.cos((x + y * 2) * phase) * 0.6;
-              const i = (y * 128 + x) * 4;
-              image.data.set([37 + light, 72 + light, 79 + light, 255], i);
-            }
-          context.putImageData(image, 0, 0);
-          this.oceanTexture = Texture.from(sea);
-          if (this.preview.water) {
-            this.preview.water.visible = false;
-            // Separate views of one shared overview texture let completed detail
-            // pages replace the water mask, including transparent riverbanks.
-            for (let y = bounds.y; y < bounds.y + bounds.height; y += 256)
-              for (let x = bounds.x; x < bounds.x + bounds.width; x += 256) {
-                const w = Math.min(256, bounds.x + bounds.width - x),
-                  h = Math.min(256, bounds.y + bounds.height - y),
-                  r = data.page.resolution;
-                const texture = new Texture({
-                  source: this.waterTexture!.source,
-                  frame: new Rectangle((x - bounds.x) * r, (y - bounds.y) * r, w * r, h * r),
-                });
-                const sprite = new Sprite(texture);
-                sprite.position.set(x, y);
-                sprite.width = w;
-                sprite.height = h;
-                this.water.addChild(sprite);
-                this.fallbackWater.set(`${x}:${y}`, sprite);
-                this.fallbackTextures.push(texture);
-              }
-          }
-          this.stats.initMs = data.ms;
-          this.stats.landscapeLinks = data.landscapeLinks ?? 0;
-          this.stats.crossProvinceLinks = data.crossProvinceLinks ?? 0;
-          this.rejectLoad = null;
-          resolve();
-          return;
-        }
-        this.active = null;
-        this.stats.generated++;
-        this.stats.lastPageMs = data.ms;
-        // A slow page can finish just behind the camera. Keep the work
-        // in the same LRU for the return trip, without drawing a stale tile.
-        if (data.key) {
-          const page = this.install(data, true);
-          page.ground.visible = false;
-          if (page.water) page.water.visible = false;
-          this.cache.set(data.key, page);
-          this.coverage = '';
-        } else {
-          data.ground.close();
-          data.water?.close();
-        }
-        this.trim();
-        this.updateStats();
-        this.changed();
-        this.pump();
-      };
-      const request: TerrainWorkerRequest = {
-        type: 'init',
-        pixels: pixels.slice(),
-        width,
-        height,
-        water: water.slice(),
-        provinces,
-        material,
-        anchors,
-        pilot,
-        landscape,
-        scenery,
-        expanded,
-      };
-      // The engine worker awaits the scenery table before it can receive masks.
-      const initialize = () => worker.postMessage(request, [
-        request.pixels.buffer,
-        request.water.buffer,
-        material.pixels.buffer,
-        ...(pilot ? [pilot.material.pixels.buffer, pilot.mask.buffer] : []),
-        ...(landscape ? [landscape.hills.pixels.buffer, landscape.granite.pixels.buffer] : []),
-        ...(landscape?.ground
-          ? [landscape.ground.lowlands.pixels.buffer, landscape.ground.woodland.pixels.buffer]
-          : []),
-        ...(landscape?.wetland
-          ? [landscape.wetland.marsh.pixels.buffer, landscape.wetland.sierra.pixels.buffer]
-          : []),
-      ]);
-      if (import.meta.env.MODE !== 'engine') initialize();
-    });
+    if (this.stopped) return;
+    const start = performance.now();
+    const { width, height } = source;
+    const reader = this.reader = new TerrainReader({
+      get pixels() { return source.pixels; },
+      width, height, water, provinces, material, anchors, pilot, landscape, scenery, expanded,
+    }, this.disk);
+    await reader.open(this.index, mapHash);
+    this.stats.synthesis = reader.synthesis;
+    this.index = undefined;
+    this.stats.packed = reader.available;
+    if (reader.available || this.stats.layoutCached) {
+      const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 4;
+      this.limit = terrainReadLimit(navigator.hardwareConcurrency || 2, memory);
+    }
+    const bounds = expanded ? landscapeBoundsFor(provinces, width, height) : { x: 0, y: 0, width, height };
+    const data = await reader.read({ ...bounds, resolution: expanded ? 0.5 : 1 }, undefined, true);
+    if (this.stopped) {
+      closeTerrain(data);
+      return;
+    }
+    this.preview = this.install(data, false);
+    this.waterTexture = this.preview.water?.texture ?? null;
+    // A small seamless open-sea material, rather than repeating a cropped
+    // map fragment containing transparent coastal pixels outside the world.
+    const sea = document.createElement('canvas');
+    sea.width = sea.height = 128;
+    const context = sea.getContext('2d')!,
+      image = context.createImageData(128, 128);
+    for (let y = 0; y < 128; y++)
+      for (let x = 0; x < 128; x++) {
+        const phase = (Math.PI * 2) / 128;
+        const light =
+          Math.sin(x * phase + Math.cos(y * phase)) * 0.8 +
+          Math.cos((x + y * 2) * phase) * 0.6;
+        const i = (y * 128 + x) * 4;
+        image.data.set([37 + light, 72 + light, 79 + light, 255], i);
+      }
+    context.putImageData(image, 0, 0);
+    this.oceanTexture = Texture.from(sea);
+    this.stats.initMs = performance.now() - start;
+    this.stats.reads = reader.hits;
+    this.stats.fallbacks = reader.fallbacks;
+    this.stats.landscapeLinks = data.landscapeLinks;
+    this.stats.crossProvinceLinks = data.crossProvinceLinks;
   }
-  private install(
-    data: Exclude<TerrainWorkerReply, { type: 'error' | 'loaded' }>,
-    tiled: boolean,
-  ): CachedPage {
-    const textures: Texture[] = [],
-      bitmaps = [data.ground, ...(data.water ? [data.water] : [])];
-    const sprite = (bitmap: ImageBitmap, host: Container) => {
-      const full = Texture.from(bitmap);
-      full.source.scaleMode = 'linear';
-      const texture = tiled
-        ? new Texture({
-            source: full.source,
-            frame: new Rectangle(
-              TERRAIN_GUTTER,
-              TERRAIN_GUTTER,
-              data.page.width * data.page.resolution,
-              data.page.height * data.page.resolution,
-            ),
-          })
-        : full;
-      if (tiled) full.destroy(false);
+
+  private install(data: TerrainBitmap, tiled: boolean): CachedPage {
+    const textures: Texture[] = [];
+    const gutter = tiled ? TERRAIN_GUTTER : 0;
+    const { page } = data;
+    const width = page.width * page.resolution, height = page.height * page.resolution;
+    const source = (resource: ImageBitmap) => {
+      const image = new ImageSource({ resource, scaleMode: 'linear' });
+      if (tiled) this.upload(image);
+      return image;
+    };
+    const sprite = (image: ImageSource, host: Container, offset = 0) => {
+      const texture = new Texture({
+        source: image, frame: new Rectangle(gutter, gutter + offset, width, height),
+      });
       textures.push(texture);
       const s = new Sprite(texture);
-      s.position.set(data.page.x, data.page.y);
-      s.width = data.page.width;
-      s.height = data.page.height;
+      s.position.set(page.x, page.y);
+      s.width = page.width;
+      s.height = page.height;
+      s.visible = !tiled;
       host.addChild(s);
       return s;
     };
+    const ground = source(data.ground);
     return {
-      page: data.page,
-      ground: sprite(data.ground, this.ground),
-      water: data.water ? sprite(data.water, this.water) : null,
-      textures,
-      bitmaps,
-      bytes: bitmaps.reduce((n, b) => n + b.width * b.height * 4, 0),
+      data, page, textures,
+      ground: sprite(ground, this.ground),
+      water: !data.water ? null : data.water === data.ground
+        ? sprite(ground, this.water, height + 2 * gutter)
+        : sprite(source(data.water), this.water),
+      bytes: bytes(data),
       used: ++this.clock,
     };
   }
-  private fail(message: string) {
-    this.failure = message;
-    this.stats.error = message;
-    this.active = null;
-    this.rejectLoad?.(Error(message));
-    this.rejectLoad = null;
-    this.worker?.terminate();
-    this.worker = null;
-    this.changed();
-  }
+
   private release(page: CachedPage) {
+    this.restore.delete(page);
     if (!page.ground.destroyed) page.ground.destroy();
     if (page.water && !page.water.destroyed) page.water.destroy();
-    for (const texture of page.textures) texture.destroy(true);
-    for (const bitmap of page.bitmaps) bitmap.close();
+    const sources = new Set(page.textures.map(t => t.source));
+    for (const texture of page.textures) texture.destroy(false);
+    for (const source of sources) source.destroy();
+    closeTerrain(page.data);
   }
-  private trim() {
-    let bytes = [...this.cache.values()].reduce((n, p) => n + p.bytes, 0);
-    for (const [key, page] of [...this.cache].sort((a, b) => a[1].used - b[1].used)) {
-      if (bytes <= TERRAIN_CACHE_BYTES) break;
-      if (this.wanted.has(key)) continue;
+
+  // Reserve before allocating a texture. A speculative page can never evict a
+  // visible pair or its requested replacement, even when both levels coexist.
+  private reserve(data: TerrainBitmap) {
+    let extra = this.stats.bytes + bytes(data) - TERRAIN_CACHE_BYTES;
+    if (extra <= 0) return true;
+    const { x, y } = data.page;
+    const replace = this.wanted.has(terrainPageKey(data.page));
+    const victims = [...this.cache].filter(([key, p]) => {
+      if (this.wanted.has(key)) return false;
+      if (replace && p.page.x === x && p.page.y === y) return true;
+      // A 2x substitute just uploaded in this batch isn't visible until present().
+      if (p.ground.visible) return false;
+      return !this.visibleCell(p.page) || this.cache.has(
+        terrainPageKey({ ...p.page, resolution: this.stats.resolution }),
+      );
+    });
+    victims.sort(([, a], [, b]) =>
+      Number(a.ground.visible) - Number(b.ground.visible) || a.used - b.used,
+    );
+    let n = 0;
+    while (extra > 0 && n < victims.length) extra -= victims[n++]![1].bytes;
+    if (extra > 0) return false;
+    for (const [key, page] of victims.slice(0, n)) {
       this.release(page);
       this.cache.delete(key);
-      bytes -= page.bytes;
+      this.stats.bytes -= page.bytes;
+    }
+    return true;
+  }
+
+  private visibleCell(page: TerrainPage) {
+    return this.wanted.has(terrainPageKey({ ...page, resolution: this.stats.resolution }));
+  }
+
+  private pump() {
+    if (this.stopped || this.lost || !this.reader) return;
+    for (const [key, page] of this.queue) {
+      if (this.active.size >= this.limit || this.active.size + this.decoded.size >= this.limit + 1) break;
+      if (this.active.has(key) || this.decoded.has(key)) continue;
+      const controller = new AbortController();
+      this.active.set(key, controller);
+      const start = performance.now();
+      this.reader.read(page, controller.signal).then(data => {
+        if (this.stopped || !this.queue.has(key)) return closeTerrain(data);
+        this.stats.lastPageMs = performance.now() - start;
+        this.decoded.set(key, data);
+        this.frame ??= requestAnimationFrame(this.flush);
+      }).catch((error: Error) => {
+        if (controller.signal.aborted || this.stopped) return;
+        this.queue.delete(key);
+        this.stats.error = error.message;
+        this.changed();
+      }).finally(() => {
+        this.active.delete(key);
+        this.pump();
+      });
     }
   }
-  private updateStats() {
-    this.stats.resident = this.cache.size;
-    this.stats.visible = [...this.cache].filter(([key]) => this.wanted.has(key)).length;
-    this.stats.bytes = [...this.cache.values()].reduce((n, p) => n + p.bytes, 0);
-    this.stats.pending = [...this.wanted.keys()].filter((key) => !this.cache.has(key)).length;
+
+  contextLost(lost: boolean) {
+    this.lost = lost;
+    if (lost || this.stopped || !this.preview || !this.reader) return;
+    // Pixi has invalidated its GL handles. Keep the bitmaps and re-admit
+    // visible pairs through the same bounded queue as ordinary uploads.
+    this.restore = new Set(this.cache.values());
+    this.present();
+    this.frame ??= requestAnimationFrame(this.flush);
+    this.changed();
   }
-  private pump() {
-    if (this.active || !this.worker || this.stopped || this.failure) return;
-    const next = [...this.wanted].find(([key]) => !this.cache.has(key));
-    if (!next) return;
-    this.active = next[0];
-    const request: TerrainWorkerRequest = { type: 'page', key: next[0], page: next[1] };
-    this.worker.postMessage(request);
-  }
-  view(x: number, y: number, scale: number, width: number, height: number) {
-    if (!this.preview || this.stopped) return;
-    const pages = visibleTerrainPages(
-      this.width,
-      this.height,
-      x,
-      y,
-      scale,
-      width,
-      height,
-      this.originX,
-      this.originY,
-    );
-    // The row-major rectangle changes only as a tile edge or LOD is crossed.
-    // Re-sort and update sprites once per change, including worker completions.
-    const coverage = pages.length
-      ? terrainPageKey(pages[0]!) + '/' + terrainPageKey(pages[pages.length - 1]!)
-      : 'overview';
-    if (coverage === this.coverage) return;
-    this.coverage = coverage;
-    const cx = (width / 2 - x) / scale,
-      cy = (height / 2 - y) / scale;
-    pages.sort(
-      (a, b) =>
-        Math.hypot(a.x + a.width / 2 - cx, a.y + a.height / 2 - cy) -
-        Math.hypot(b.x + b.width / 2 - cx, b.y + b.height / 2 - cy),
-    );
-    this.wanted = new Map(pages.map((p) => [terrainPageKey(p), p]));
-    this.preview.ground.visible =
-      pages.length === 0 || pages.some((p) => !this.cache.has(terrainPageKey(p)));
-    this.stats.resolution = pages[0]?.resolution ?? 1;
-    const complete = new Set<string>();
-    for (const [key, page] of this.cache) {
-      const visible = this.wanted.has(key);
-      page.ground.visible = visible;
-      if (page.water) page.water.visible = visible;
-      if (visible) {
-        page.used = ++this.clock;
-        complete.add(`${page.page.x}:${page.page.y}`);
+
+  private flush = () => {
+    this.frame = undefined;
+    if (this.stopped || this.lost) return;
+    let uploaded = 0, redraw = false;
+    if (this.restore.size) {
+      for (const target of this.wanted.values()) {
+        const page = this.resident(target);
+        if (!page || !this.restore.has(page)) continue;
+        if (uploaded + page.bytes > frameBudget) break;
+        for (const source of new Set(page.textures.map(t => t.source))) this.upload(source as ImageSource);
+        this.restore.delete(page);
+        uploaded += page.bytes;
+        redraw = true;
       }
     }
-    for (const [key, sprite] of this.fallbackWater) sprite.visible = !complete.has(key);
-    this.trim();
-    this.updateStats();
+    // Process decoded pages in current priority order, not network completion order.
+    for (const key of this.queue.keys()) {
+      const data = this.decoded.get(key);
+      if (!data) continue;
+      if (uploaded + bytes(data) > frameBudget) break;
+      this.decoded.delete(key);
+      this.queue.delete(key);
+      if (!this.reserve(data)) {
+        closeTerrain(data);
+        // On zoom-out a viewport full of pinned 4× substitutes can leave no
+        // room for new cells. Let smaller replacements through before retrying.
+        if (this.wanted.has(key)) this.blockedAt ||= this.stats.pending;
+        continue;
+      }
+      const cached = this.install(data, true);
+      this.cache.set(key, cached);
+      this.stats.bytes += cached.bytes;
+      this.stats.generated++;
+      uploaded += cached.bytes;
+      redraw ||= this.visibleCell(data.page);
+    }
+    this.stats.peakUpload = Math.max(this.stats.peakUpload, uploaded);
+    this.stats.peakBytes = Math.max(this.stats.peakBytes, this.stats.bytes);
+    this.stats.resident = this.cache.size;
+    this.stats.reads = this.reader!.hits;
+    this.stats.fallbacks = this.reader!.fallbacks;
+    if (redraw) {
+      this.present();
+      this.changed();
+    }
+    // Retry only after progress. Camera changes and settling replan separately.
+    if (!this.queue.size && this.stats.pending < this.blockedAt &&
+        !this.motion.moving && !this.motion.target) this.plan(true);
+    if (this.decoded.size) this.frame ??= requestAnimationFrame(this.flush);
+    this.pump();
+  };
+
+  // Create views of the shared water mask only for holes in partial coverage.
+  // Drawing the whole mask behind detail would fill in transparent riverbanks.
+  private showOverviewWater({ x, y, width, height }: TerrainPage) {
+    const key = `${x}:${y}`;
+    let sprite = this.fallbackWater.get(key);
+    if (!sprite) {
+      const { x: ox, y: oy, resolution: r } = this.preview!.page;
+      const texture = new Texture({
+        source: this.waterTexture!.source,
+        frame: new Rectangle((x - ox) * r, this.waterTexture!.frame.y + (y - oy) * r, width * r, height * r),
+      });
+      sprite = new Sprite(texture);
+      sprite.position.set(x, y);
+      sprite.width = width;
+      sprite.height = height;
+      this.water.addChild(sprite);
+      this.fallbackWater.set(key, sprite);
+      this.fallbackTextures.push(texture);
+    }
+    sprite.visible = true;
+  }
+  private resident(target: TerrainPage) {
+    const high = this.motion.moving && this.cache.get(terrainPageKey({ ...target, resolution: 4 }));
+    return high || cachedTerrainPage(this.cache, target);
+  }
+
+  private present() {
+    const preview = this.preview!;
+    const missing: TerrainPage[] = [];
+    const visible = new Set<CachedPage>();
+    this.stats.pending = 0;
+    for (const target of this.wanted.values()) {
+      let page = this.resident(target);
+      if (page && this.restore.has(page)) {
+        this.frame ??= requestAnimationFrame(this.flush);
+        page = undefined;
+      }
+      if (!page || !this.cache.has(terrainPageKey(target))) this.stats.pending++;
+      if (!page) {
+        missing.push(target);
+        continue;
+      }
+      page.used = ++this.clock;
+      visible.add(page);
+    }
+    for (const page of this.cache.values()) {
+      page.ground.visible = visible.has(page);
+      if (page.water) page.water.visible = page.ground.visible;
+    }
+    this.stats.visible = visible.size;
+    preview.ground.visible = !this.wanted.size || missing.length > 0;
+    if (preview.water) {
+      for (const sprite of this.fallbackWater.values()) sprite.visible = false;
+      preview.water.visible = !this.stats.visible;
+      if (this.stats.visible) for (const page of missing) this.showOverviewWater(page);
+    }
+  }
+  predict(target?: TerrainCamera) {
+    const previous = this.motion.target;
+    this.motion.target = target;
+    if (this.camera && (target || (previous && !this.motion.moving))) this.plan(true);
+  }
+
+  view(x: number, y: number, scale: number, width: number, height: number) {
+    if (!this.preview || this.stopped) return;
+    const camera = { x, y, scale };
+    const opening = !this.camera && this.stats.packed && scale >= 0.55 && scale < 0.8;
+    const moved = this.motion.update(camera, performance.now());
+    if (!moved && width === this.width && height === this.height) return;
+    this.camera = camera;
+    this.width = width;
+    this.height = height;
+    window.clearTimeout(this.settleTimer);
+    if (this.motion.moving) {
+      this.settleTimer = window.setTimeout(() => {
+        this.motion.settle();
+        this.plan(true);
+        this.changed();
+      }, TERRAIN_SETTLE_MS);
+    }
+    if (opening) {
+      // The first campaign view is usually just below detail zoom. Warm the
+      // opening province's Focus footprint only, never the entire overview.
+      const focus = 1.1;
+      this.motion.target = {
+        x: width / 2 - (width / 2 - x) * focus / scale,
+        y: height / 2 - (height / 2 - y) * focus / scale,
+        scale: focus,
+      };
+    }
+    this.plan();
+    if (opening) this.motion.target = undefined;
+  }
+
+  private plan(force = false) {
+    if (!this.preview || this.stopped || !this.camera) return;
+    const bounds = this.preview.page;
+    const { visible, forecast } = this.motion.plan(this.camera, this.width, this.height, bounds);
+    const coverage = [extentKey(visible), extentKey(forecast.ahead), forecast.moving].join('|');
+    if (!force && coverage === this.coverage) return;
+    this.coverage = coverage;
+    this.blockedAt = 0;
+    const next = new Map(visible.map(p => [terrainPageKey(p), p]));
+    for (const key of next.keys()) {
+      if (this.wanted.has(key)) continue;
+      this.stats.memoryRequests++;
+      if (this.cache.has(key)) this.stats.memoryHits++;
+    }
+    this.wanted = next;
+    this.stats.resolution = visible[0]?.resolution ?? bounds.resolution;
+    const { x, y, scale } = this.camera;
+    const cursor = this.motion.target?.cursor;
+    const jobs = terrainPageQueue(visible, this.cache, bounds,
+      ((cursor?.[0] ?? this.width / 2) - x) / scale,
+      ((cursor?.[1] ?? this.height / 2) - y) / scale, forecast);
+    this.queue = new Map(jobs.map(p => [terrainPageKey(p), p]));
+    for (const [key, controller] of this.active) {
+      if (!this.queue.has(key) && !controller.signal.aborted) {
+        controller.abort();
+        this.stats.cancelled++;
+      }
+    }
+    for (const [key, data] of this.decoded) {
+      if (this.queue.has(key)) continue;
+      this.decoded.delete(key);
+      closeTerrain(data);
+    }
+    this.present();
     this.pump();
   }
+
   destroy() {
     this.stopped = true;
-    this.worker?.terminate();
-    this.worker = null;
-    this.rejectLoad?.(Error('Terrain renderer disposed'));
-    this.rejectLoad = null;
+    this.lifetime.abort();
+    window.clearTimeout(this.settleTimer);
+    if (this.frame !== undefined) cancelAnimationFrame(this.frame);
+    for (const controller of this.active.values()) controller.abort();
+    this.reader?.destroy();
+    this.reader = undefined;
+    for (const data of this.decoded.values()) closeTerrain(data);
+    this.decoded.clear();
+    this.queue.clear();
     for (const page of this.cache.values()) this.release(page);
     for (const sprite of this.fallbackWater.values()) {
       if (!sprite.destroyed) sprite.destroy();

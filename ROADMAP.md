@@ -1,8 +1,8 @@
 # Roadmap
 
-## 0.9-b3.2 — Beta 3 Patch 2
+## 0.9-b3.3 — Beta 3 Patch 3
 
-[Patch 2](RELEASE_NOTES.md) adds blood abilities, expands Adventure magic and revises officer survival and AI succession. It includes the Patch 1 campaign expansion to Kiergard. The signed Preview update takes Patch 1 to engine 0.9-b3.2 while keeping HD 0.9-b3.1.
+[Patch 3](RELEASE_NOTES.md) adds fog of war, dated financial intelligence and terrain caching. It includes both previous patches. The signed Preview update takes Patch 1 or Patch 2 to engine 0.9-b3.3 while keeping HD 0.9-b3.1.
 
 ## 1.0-rc1 — Release Candidate
 

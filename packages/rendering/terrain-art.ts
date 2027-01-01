@@ -1,8 +1,10 @@
-import { Assets, Container, Rectangle, Sprite, Texture } from 'pixi.js';
+import { Assets, Container, Rectangle, Sprite, Texture, type ImageSource } from 'pixi.js';
+import type { TerrainCamera } from './terrain-camera';
 import type { Scenario } from '../core/schema';
 import { provinceRings } from '../core/geometry';
 import { TiledTerrainBase } from './tiled-terrain';
-import { shorelineDistance, type TerrainPilotPatch } from './base-terrain';
+import { terrainLayout } from './terrain-layout-cache';
+import { shorelineDistance, type TerrainMaterial, type TerrainPilotPatch } from './base-terrain';
 import { createThoralinarPilot, thoralinarPilot } from './terrain-pilot';
 import { keepsReliefOverlay, type LandscapeMaterials } from './connected-terrain';
 import { forestCharacterAt, forestClearings } from './terrain-regions';
@@ -13,8 +15,6 @@ import { exteriorTerrainAnchors, landscapeBoundsFor } from './landscape-extent';
 import { charcoalMasonry } from './castle-palette';
 
 import {
-  traceTerrain,
-  traceWater,
   terrainFrameBounds,
   terrainFootprint,
   type TerrainAnchor,
@@ -38,6 +38,27 @@ const forestVariants = [
   '/art/anuire/woodland-dread-atlas.png',
   '/art/anuire/woodland-blighted-atlas.png',
 ];
+
+// Pixi already owns these textures. Keep a single CPU copy while verifying
+// the index and recreate it only if the fallback worker needs the buffer.
+function terrainRaster(texture: Texture, discard: Array<() => void>): TerrainMaterial {
+  const { width, height } = texture;
+  let rgba: Uint8ClampedArray | undefined;
+  discard.push(() => { rgba = undefined; });
+  return {
+    width, height,
+    get pixels() {
+      if (!rgba) {
+        const canvas = new OffscreenCanvas(width, height);
+        const cx = canvas.getContext('2d', { willReadFrequently: true })!;
+        cx.drawImage(texture.source.resource as HTMLImageElement, 0, 0);
+        rgba = cx.getImageData(0, 0, width, height).data;
+        canvas.width = 0;
+      }
+      return rgba;
+    },
+  };
+}
 /** Shared atlas frames reference a single GPU texture; transparent margins are trimmed per cell. */
 function atlasFrames(texture: Texture, columns: number, rows: number, findGaps = rows === 3) {
   const image = texture.source.resource as HTMLImageElement;
@@ -47,7 +68,8 @@ function atlasFrames(texture: Texture, columns: number, rows: number, findGaps =
   const context = canvas.getContext('2d', { willReadFrequently: true })!;
   context.drawImage(image, 0, 0);
   const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  return terrainFrameBounds(data, canvas.width, canvas.height, columns, rows, findGaps).map(
+  canvas.width = 0;
+  return terrainFrameBounds(data, texture.width, texture.height, columns, rows, findGaps).map(
     (b) =>
       new Texture({ source: texture.source, frame: new Rectangle(b.x, b.y, b.width, b.height) }),
   );
@@ -68,7 +90,7 @@ function clearingBounds(province: Scenario['provinces'][number]) {
 
 export class TerrainIllustration {
   readonly objects = new Container();
-  private readonly base = new TiledTerrainBase(() => this.changed());
+  private readonly base = new TiledTerrainBase(() => this.changed(), source => this.upload(source));
   readonly ground = this.base.ground;
   readonly water = this.base.water;
   anchors: TerrainAnchor[] = [];
@@ -82,7 +104,17 @@ export class TerrainIllustration {
   get baseStats() {
     return this.base.stats;
   }
-  constructor(private changed: () => void = () => {}) {}
+  constructor(
+    private changed: () => void = () => {},
+    private upload: (source: ImageSource) => void = () => {},
+  ) {}
+  predict(target?: TerrainCamera) {
+    this.base.predict(target);
+  }
+
+  contextLost(lost: boolean) {
+    this.base.contextLost(lost);
+  }
   private buildings: Texture[] = [];
   private landmarks = new Map<string, Texture>();
   private blendedTrees = new Map<string, Texture>();
@@ -325,7 +357,7 @@ export class TerrainIllustration {
       resolution = 4;
     canvas.width = Math.ceil(anchor.width * resolution);
     canvas.height = Math.ceil(bounds.height * resolution);
-    const cx = canvas.getContext('2d')!,
+    const cx = canvas.getContext('2d', { willReadFrequently: Boolean(edge) })!,
       f = source.frame;
     cx.drawImage(
       source.source.resource as HTMLImageElement,
@@ -382,7 +414,7 @@ export class TerrainIllustration {
     const canvas = document.createElement('canvas');
     canvas.width = frame.width;
     canvas.height = frame.height;
-    const cx = canvas.getContext('2d')!;
+    const cx = canvas.getContext('2d', { willReadFrequently: true })!;
     cx.drawImage(
       source.source.resource as HTMLImageElement,
       frame.x,
@@ -410,6 +442,7 @@ export class TerrainIllustration {
     return texture;
   }
   async load(base: Texture, scenario: Scenario) {
+    this.base.preload(scenario.provinces.length);
     const locations = await fetch('/original/relief/locations.json');
     if (locations.ok) {
       const input = await locations.json();
@@ -459,13 +492,8 @@ export class TerrainIllustration {
         this.landmarks.set(key, atlasFrames(texture, 1, 1)[0]!);
       }),
     );
-    const canvas = document.createElement('canvas');
-    canvas.width = base.width;
-    canvas.height = base.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true })!;
-    context.drawImage(base.source.resource as HTMLImageElement, 0, 0);
-    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    const water = traceWater(pixels, canvas.width, canvas.height, scenario.provinces);
+    const discard: Array<() => void> = [];
+    const canvas = terrainRaster(base, discard);
     const scenery =
       new URLSearchParams(window.location.search).get('sourceGeography') === 'off'
         ? []
@@ -476,21 +504,14 @@ export class TerrainIllustration {
     };
     const bounds = landscapeBoundsFor(scenario.provinces, canvas.width, canvas.height);
     const expanded = bounds.x !== 0;
-    this.anchors = traceTerrain(
-      pixels,
-      canvas.width,
-      canvas.height,
-      scenario,
-      water,
-      aspects,
-      scenery,
+    const layoutStart = performance.now();
+    const { anchors, water, mapHash, cached } = await terrainLayout(
+      this.base.disk, canvas, scenario, aspects, scenery, expanded,
     );
+    this.base.stats.layoutMs = performance.now() - layoutStart;
+    this.base.stats.layoutCached = cached;
+    this.anchors = anchors;
     if (expanded) this.anchors.push(...exteriorTerrainAnchors(aspects,bounds));
-    const materialCanvas = document.createElement('canvas');
-    materialCanvas.width = ground!.width;
-    materialCanvas.height = ground!.height;
-    const materialContext = materialCanvas.getContext('2d', { willReadFrequently: true })!;
-    materialContext.drawImage(ground!.source.resource as HTMLImageElement, 0, 0);
     let pilot: TerrainPilotPatch | undefined;
     let landscape: LandscapeMaterials | undefined;
     const query = new URLSearchParams(window.location.search);
@@ -500,19 +521,8 @@ export class TerrainIllustration {
       scenario.provinces.some((p) => p.id === 'anuire-province-070') &&
       query.get('terrainFirst') !== 'off'
     ) {
-      const readMaterial = async (url: string) => {
-        const art = await Assets.load<Texture>(url),
-          patch = document.createElement('canvas');
-        patch.width = art.width;
-        patch.height = art.height;
-        const cx = patch.getContext('2d', { willReadFrequently: true })!;
-        cx.drawImage(art.source.resource as HTMLImageElement, 0, 0);
-        return {
-          width: patch.width,
-          height: patch.height,
-          pixels: cx.getImageData(0, 0, patch.width, patch.height).data,
-        };
-      };
+      const readMaterial = async (url: string) =>
+        terrainRaster(await Assets.load<Texture>(url), discard);
       // A load failure restores the complete previous presentation together,
       // never a half-converted map with missing hill overlays.
       try {
@@ -572,25 +582,18 @@ export class TerrainIllustration {
         // An unavailable experimental plate retains all three existing hill sprites.
       }
     }
-    // The worker needs only the transferred material buffers. Prepare the
-    // independent canopy and crest sprites while it synthesizes the overview.
+    // The canopy and crest sprites remain independent of the static ground.
     const preview = this.base.load(
-      pixels,
-      canvas.width,
-      canvas.height,
+      canvas,
       water,
       scenario.provinces,
-      {
-        width: materialCanvas.width,
-        height: materialCanvas.height,
-        pixels: materialContext.getImageData(0, 0, materialCanvas.width, materialCanvas.height)
-          .data,
-      },
+      terrainRaster(ground!, discard),
       this.anchors,
       pilot,
       landscape,
       scenery,
       expanded,
+      mapHash,
     );
     this.objects.sortableChildren = true;
     const continuousSpiderfell = this.spiderfellCanopy(scenario, treeArt[1]!, water, canvas.width);
@@ -653,6 +656,7 @@ export class TerrainIllustration {
       this.environmental.push({ sprite, bounds: footprint });
     }
     await preview;
+    for (const release of discard) release();
   }
   site(
     index: number | string,

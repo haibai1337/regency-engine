@@ -2,6 +2,7 @@ import { actionChance, checkResult, usePercentageOdds } from './action-chance';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   actionOpportunitySummary15,
+  observedForces15,
   actionThreshold15,
   regencyResources15,
   playerCommandRealm15,
@@ -1013,7 +1014,7 @@ export function Orders15(
             <label>
               Target units
               <select multiple value={units} onChange={(e) => setUnits(multi(e))}>
-                {s.armies
+                {observedForces15(s, actingRealm).armies
                   .filter(
                     (a) =>
                       a.provinceId === props.selected &&

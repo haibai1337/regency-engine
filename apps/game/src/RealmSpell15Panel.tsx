@@ -4,6 +4,7 @@ import {
   formatGold,
   formatRegency,
   holdingContact15,
+  observedForces15,
   playerCommandRealm15,
   regencyResources15,
   realmEffectActive15,
@@ -171,7 +172,8 @@ export function RealmSpell15Panel(props: ActionProps15) {
     }
     return `${local.map((h) => `${h.type === 'source' ? 'Source' : 'Temple'} ${h.level}${!holdingContact15(h) ? ' (contested or suppressed)' : ''}`).join(' · ')}${power !== undefined ? ` · reachable Source ${power}` : ''}`;
   };
-  const targetUnits = s.armies
+  const visible = observedForces15(s, realm);
+  const targetUnits = visible.armies
     .filter(
       (a) =>
         a.provinceId === province &&
@@ -187,7 +189,7 @@ export function RealmSpell15Panel(props: ActionProps15) {
       realmEffectActive15(s, e) &&
       (e.provinceId === province ||
         (e.kind === 'bless-army' &&
-          s.armies.some(
+          visible.armies.some(
             (a) =>
               a.provinceId === province && a.units.some((u) => e.cast15?.unitIds.includes(u.id)),
           ))),

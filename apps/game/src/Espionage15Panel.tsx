@@ -189,7 +189,8 @@ export function Espionage15Panel(
                   : `${formatGold(result.quote.gold)} · ${formatRegency(result.quote.rp)}`}
                 .
               </p>
-              <IntelligenceReports15 state={s} scenario={sc} realmId={realm} />
+              <IntelligenceReports15 state={s} scenario={sc} realmId={realm}
+                latest={result.authorization.realmId === realm && result.order.kind === 'spy-units' && result.status === 'completed'} />
             </section>
           ) : quoted ? (
             <>
@@ -367,7 +368,7 @@ export function Espionage15Panel(
                       <p>
                         Attempt: 1 GB plus RP influence.{' '}
                         {kind === 'spy-units'
-                          ? 'Success acquires a saved operational dossier.'
+                          ? 'Success reveals local forces and records the ruler’s treasury, net income forecast and RP.'
                           : 'Locate an agent, then resolve a separate lethal check.'}
                       </p>
                       {preview?.reason && <p role="status">{preview.reason}</p>}
@@ -375,9 +376,10 @@ export function Espionage15Panel(
                         <summary>Mission and information limits</summary>
                         <p>{strategicAllowance15(s, sc, flow.authorization, kind)}</p>
                         <p>
-                          Honest Dealing prevents Espionage. Foreign Treasury, private RP and future
-                          plans are not revealed. Dossiers preserve observations; tracked location
-                          does not refresh historical readiness.
+                          Honest Dealing prevents Espionage. Reinforcements joining a known army
+                          become visible. A successful spy mission reveals all forces in this province.
+                          Only spotted targets can be assassinated. Locations stay current. Finances
+                          and readiness reflect the date of the report.
                         </p>
                         <p>
                           Military success removes only the selected unit. Character death removes

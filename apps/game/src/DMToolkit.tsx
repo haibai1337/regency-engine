@@ -47,7 +47,7 @@ export function DMToolkit({
         lands; human orders use that realm’s own action slot.
       </p>
       <p>
-        DM CONTROL allows unlimited supported actions and action resources. Hold Action ends its
+        <strong>Developer option · DM CONTROL</strong> allows unlimited supported actions and action resources. Hold Action ends its
         slot. Ownership, character abilities, geography, battles and seasonal upkeep retain their
         existing rules.
       </p>

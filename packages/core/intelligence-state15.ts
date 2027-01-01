@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { goldQuantityCodec, nonnegativeGoldQuantityCodec, regencyQuantityCodec } from './quantities.ts';
 
 const id = z
   .string()
@@ -6,6 +7,8 @@ const id = z
   .max(100)
   .regex(/^[a-z0-9][a-z0-9_-]*$/);
 const count = z.number().int().safe().nonnegative();
+// Public stacks need no rows. Other stacks retain the same observers on each member.
+export const spotting15Codec = z.array(z.strictObject({ id, seenBy: z.array(id) }));
 export const intelligence15Codec = z.strictObject({
   version: z.literal(1),
   missions: z.array(
@@ -18,6 +21,13 @@ export const intelligence15Codec = z.strictObject({
       season: count.positive(),
       round: count.min(1).max(3),
       success: z.boolean(),
+      finances: z.strictObject({
+        realmId: id,
+        treasury: nonnegativeGoldQuantityCodec,
+        regency: regencyQuantityCodec,
+        netIncome: goldQuantityCodec.nullable(),
+      }).optional(),
+      officers: z.array(z.strictObject({ deploymentId: id, characterId: id, realmId: id, provinceId: id })).optional(),
       units: z.array(
         z.strictObject({
           unitId: id,

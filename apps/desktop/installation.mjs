@@ -218,6 +218,10 @@ export function contentFile(installation, key) {
   if (key === cardFile) return { json: installation.combined };
   if (Object.hasOwn(installation.tables, key)) return { json: installation.tables[key] };
   if (installation.hd.index.has(key)) return { bytes: installation.hd.read(key) };
+  // Beta 3 packs have no precomputed Relief pages. Tell the renderer to use
+  // local terrain synthesis without reporting an installation error.
+  if (key === 'enhancements/terrain-224.json' || key === 'enhancements/terrain-206.json')
+    return { json: 'null' };
   if (!key.startsWith('original/') || key.startsWith('original/enhanced/')) return null;
   const name = key.slice(9);
   if (name === 'manifest.json' || !installation.files.has(name)) return null;

@@ -3,6 +3,7 @@ import { checkResult } from './action-chance';
 import {
   economicHoldingGroups15,
   holdingContact15,
+  observedForces15,
   previewDevelopmentOrder15,
   regencyResources15,
   goldFromGB,
@@ -138,6 +139,7 @@ export function strategicChoices15(
   b: CharacterOverlays35,
   a: RegencyAuthorization15,
 ) {
+  const visible = observedForces15(s, a.realmId);
   return {
     spies: s.provinces
       .filter((p) => p.owner !== a.realmId)
@@ -151,7 +153,7 @@ export function strategicChoices15(
           bid: regencyPoints(0n),
         }),
       })),
-    characters: (s.characters ?? [])
+    characters: (visible.characters ?? [])
       .filter((c) => c.realmId !== a.realmId && c.regentId && !characterDeceased15(s, c.regentId))
       .map((c) => ({
         id: c.regentId!,
@@ -203,7 +205,7 @@ export function strategicChoices15(
             .reduce((n, g) => n + Number(g.activeLevel), 0),
         };
       }),
-    units: s.armies
+    units: visible.armies
       .filter((army) => army.realmId !== a.realmId)
       .flatMap((army) =>
         army.units.map((u) => ({

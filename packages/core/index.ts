@@ -20,6 +20,7 @@ export * from './maintenance15';
 export * from './trade-magic-state15';
 export * from './trade-magic15';
 export * from './intelligence15';
+export * from './spotting15';
 export * from './character-lifecycle15';
 export * from './character-experience15';
 export * from './lieutenants15';

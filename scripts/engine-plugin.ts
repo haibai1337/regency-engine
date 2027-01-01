@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 
+import { terrainTransform } from './terrain-revision.ts';
 
 // Resolved by the same loader in the app and simulation worker. Only fixed
 // resource names are allowed. A new private JSON import must be classified.
@@ -17,6 +18,7 @@ const prefix = '\0regency:';
 export function engineContent(): Plugin {
   return {
     name: 'regency-content',
+    transform: terrainTransform,
     enforce: 'pre',
     resolveId(source, importer) {
       if (!importer || importer.includes('/node_modules/')) return;

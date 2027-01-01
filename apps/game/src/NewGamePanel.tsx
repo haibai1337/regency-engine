@@ -141,6 +141,7 @@ export function NewGamePanel({
                 </button>)}
               </div>
             </>}
+            {domain15 && <h3>{access.developer}</h3>}
             {domain15 && <label><input type="checkbox" checked={allowIncorporation} onChange={event => onIncorporation?.(event.target.checked)} />
               Allow landed vassal incorporation</label>}
             {domain15 && <label>
@@ -162,7 +163,7 @@ export function NewGamePanel({
           </section>
           {eventOptions && difficulty && onCampaignChange && campaignEventGroups.map(({heading, keys}) =>
             <section key={heading} aria-label={heading}>
-              <h3>{heading}</h3>
+              <h3>{heading} · Developer</h3>
               {keys.map(key => <label key={key}>
                 <input type="checkbox" checked={eventOptions[key]} onChange={event => onCampaignChange({...eventOptions, [key]:event.target.checked}, difficulty)} />
                 {campaignEventLabels[key].label}
@@ -261,7 +262,7 @@ export function NewGamePanel({
                 onChange={(event) => onRuleset(event.target.value as RulesetId)}
               >
                 <option value="ENHANCED">{domain15 && expireIdleWars
-                  ? 'Enhanced · 8 idle seasons' : 'Enhanced · persistent wars'}</option>
+                  ? 'Enhanced · Developer · 8 idle seasons' : 'Enhanced · Developer · persistent wars'}</option>
                 <option value="CLASSIC">Classic · seasonal wars</option>
               </select>
             </label>
@@ -285,7 +286,7 @@ export function NewGamePanel({
             <label>Faction access
               <select aria-label="Faction access" value={selectionMode} onChange={event=>onAccess(event.target.value as SelectionMode)}>
                 <option value="CLASSIC">CLASSIC · {domain15 && scenario.maritimeRoutes ? 'standard domains' : 'original domains'}</option>
-                <option value="UNRESTRICTED">UNRESTRICTED · all landed</option>
+                <option value="UNRESTRICTED">UNRESTRICTED · Developer · all landed</option>
               </select>
             </label>
             <p className="campaign-goal">

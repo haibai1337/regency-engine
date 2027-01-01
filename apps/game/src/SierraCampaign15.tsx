@@ -21,6 +21,7 @@ import {
   campaignCharacter,
   strategicArmy,
   strategicStacks,
+  observedForces15,
   charterBetween,
   dmControls,
   type Birthright15Campaign as State,
@@ -159,12 +160,13 @@ export function SierraCampaign15(props: SierraProps15) {
     const r = latestMarch;
     if (!r || lastMilitary.current === r.id) return;
     lastMilitary.current = r.id;
-    if (r.armyId && r.kind !== 'withdraw' && !props.autoplayActive && playerControls(s, sc, r.realmId)) {
+    if (!playerControls(s, sc, r.realmId)) return;
+    if (r.armyId && r.kind !== 'withdraw' && !props.autoplayActive) {
       const army = strategicArmy(s, r.armyId);
       if (army && (r.entries.some(e => e.code === 'army.engaged') || localArmies15(s, army).length))
         setMeetingId(army.id);
     }
-    const cost = r.kind === 'march' && r.to && playerControls(s, sc, r.realmId)
+    const cost = r.kind === 'march' && r.to
       ? ' ' + provinceName15(sc, r.to) + ' · ' + formatGold(r.gold) : '';
     setMovementNotice(
       `${realmName15(sc, r.realmId)}: Troops are on the march.${cost} ${r.entries
@@ -206,6 +208,8 @@ export function SierraCampaign15(props: SierraProps15) {
   const [showHoldings, setShowHoldings] = useState(false);
   const [mapLabels, setMapLabels] = useState(props.settings.labels);
   const actingRealm = playerCommandRealm15(s, sc);
+  const observed = useMemo(() => observedForces15(s, actingRealm), [s, actingRealm]);
+  const display = props.settings.showAllUnits ? s : observed;
   const campaignDispatches = s.log.filter((e) => e.turn === s.turn && e.code.startsWith('event.') && playerControls(s, sc, e.realmId));
   const ruler = rulingRegent(sc, actingRealm, s)!;
   const realm = s.realms.find((r) => r.id === actingRealm)!;
@@ -243,22 +247,18 @@ export function SierraCampaign15(props: SierraProps15) {
   const panel = opened !== 'response' ? opened : responseOpen ? 'action' : null;
   useEffect(() => setPicking(false), [panel]);
   const foreignDevelopments = useMemo(() => {
+    // A muster can create a separate hidden stack. Its receipt has no
+    // deployment IDs with which to check who actually saw it.
+    const known = new Map(observed.armies.map(a => [a.id, a]));
     const military = (p?.military?.reports ?? [])
-      .filter(
-        (r) =>
-          r.season === s.turn &&
-          !playerControls(s, sc, r.realmId) &&
-          ['march', 'withdraw', 'muster', 'besiege'].includes(r.kind),
-      )
+      .filter((r) => {
+        const army = r.armyId && known.get(r.armyId);
+        return army && army.realmId === r.realmId && army.provinceId === r.to &&
+          r.season === s.turn && !playerControls(s, sc, r.realmId) &&
+          ['march', 'withdraw', 'besiege'].includes(r.kind);
+      })
       .slice(-4)
-      .map(
-        (r) =>
-          `${realmName15(sc, r.realmId)}: ${
-            r.entries.length
-              ? r.entries.map((e) => militaryReportText15(e, sc)).join(' ')
-              : `Troops moved to ${provinceName15(sc, r.to ?? '')}.`
-          }`,
-      );
+      .map((r) => `${realmName15(sc, r.realmId)}: ${r.kind === 'besiege' ? 'Siege at' : 'Troops observed in'} ${provinceName15(sc, r.to!)}.`);
     const political = (p?.orders ?? [])
       .filter(
         (o) =>
@@ -277,7 +277,7 @@ export function SierraCampaign15(props: SierraProps15) {
         return `${name}: Investiture ${o.results[0]?.success ? 'succeeded' : 'failed'}.`;
       });
     return [...political, ...military];
-  }, [p, s.turn, sc]);
+  }, [s, sc, p, observed.armies]);
   const suspended = !!(p?.military?.tactical?.pending || s.adventureRun15?.pending);
   const ownSlot =
     !suspended && s.seasonFlow?.phase === 'actions' && current === actingRealm && playerControls(s, sc, actingRealm) && !p?.awaitingMaintenance;
@@ -287,8 +287,8 @@ export function SierraCampaign15(props: SierraProps15) {
     if (!canMarch) setMeetingId(undefined);
   }, [canMarch]);
   const march = useMemo(() => panel === 'stack' && selectedArmy && showUnits
-    ? mapMarch15(s, sc, actingRealm, selectedArmy, canMarch)
-    : undefined, [s, sc, panel, selectedArmy, actingRealm, showUnits, canMarch]);
+    ? mapMarch15(s, sc, actingRealm, selectedArmy, canMarch, display)
+    : undefined, [s, sc, panel, selectedArmy, actingRealm, showUnits, canMarch, display]);
   const deselectStack = () => {
     setLanding('');
     setPanel(null);
@@ -512,7 +512,7 @@ export function SierraCampaign15(props: SierraProps15) {
       setPanel('province');
   };
   const selectArmy = (id: string) => {
-    const army = strategicArmy(s, id);
+    const army = strategicArmy(display, id);
     if (!army) return;
     if (panel === 'action' || panel === 'muster') return selectProvince(army.provinceId);
     if (busy || props.autoplayActive || suspended) return;
@@ -721,7 +721,7 @@ export function SierraCampaign15(props: SierraProps15) {
           coveredByCouncil={showCouncil}
           busy={busy}
           onItemRequest={(request) => issue({type:'Court15',request})}
-          state={s}
+          state={display}
           viewerRealm={actingRealm}
           characterOverlays={b}
           onInspectionChange={setCharacterInspection}
@@ -908,7 +908,7 @@ export function SierraCampaign15(props: SierraProps15) {
                     )}
                     <button
                       onClick={() => {
-                        const local = strategicStacks(s).filter(a => a.provinceId === props.selected);
+                        const local = strategicStacks(display).filter(a => a.provinceId === props.selected);
                         setSelectedArmy((local.find(a => a.realmId === actingRealm) ?? local[0])?.id ?? '');
                         manage('military');
                       }}
@@ -975,8 +975,8 @@ export function SierraCampaign15(props: SierraProps15) {
                     </tbody>
                   </table>
                   {!localHoldings.length && <p>No surviving holdings here.</p>}
-                  <h3>Characters and troops</h3>
-                  {s.characters
+                  <h3>Characters and troops in view</h3>
+                  {display.characters
                     ?.filter((c) => c.provinceId === props.selected)
                     .map((c) => (
                       <p key={c.id}>
@@ -985,7 +985,7 @@ export function SierraCampaign15(props: SierraProps15) {
                         · {realmName15(sc, c.realmId)}
                       </p>
                     ))}
-                  {s.armies
+                  {display.armies
                     .filter((a) => a.provinceId === props.selected)
                     .flatMap((a) =>
                       a.units.map((u) => (
@@ -1225,7 +1225,9 @@ export function SierraCampaign15(props: SierraProps15) {
         className="classic-toolbar br15-toolbar sierra-map-controls"
         aria-label="Map and game controls"
       >
-        <span>Map</span>
+        <span title={props.settings.showAllUnits ? 'Developer option · Show all units' : undefined}>
+          {props.settings.showAllUnits ? 'DEV' : 'Map'}
+        </span>
         <button aria-pressed={showUnits} onClick={() => setShowUnits(!showUnits)}>
           Fighting Units
         </button>
@@ -1276,7 +1278,7 @@ export function SierraCampaign15(props: SierraProps15) {
       {showCouncil && (
         <CouncilScreen
           pack={pack}
-          state={s}
+          state={observed}
           scenario={sc}
           courtRealmId={actingRealm}
           factionIndex={typeof definition.original?.index === 'number' ? definition.original.index : undefined}

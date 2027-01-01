@@ -111,9 +111,28 @@ export class WorldMap {
   private routes = new Graphics();
   private sailings = new MaritimeRoutes();
   private roadPreview = new Graphics();
+  private contextLost = false;
+  private terrainRedraw?: number;
+  private onContextLost = () => {
+    this.contextLost = true;
+    this.terrain.contextLost(true);
+  };
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.terrain.contextLost(false);
+  };
+  private drawTerrain = () => {
+    this.terrainRedraw = undefined;
+    if (!this.ready || this.stopped || this.contextLost || this.tween !== null) return;
+    // A tile commit changes neither the camera nor any overlays. A tween
+    // already draws the complete scene on its next animation frame.
+    this.host.dataset.baseTerrain = JSON.stringify(this.terrain.baseStats);
+    this.app?.render();
+  };
   private terrain = new TerrainIllustration(() => {
-    if (this.ready && !this.stopped) this.render();
-  });
+    if (this.drag) this.terrainRedraw ??= requestAnimationFrame(this.drawTerrain);
+    else this.drawTerrain();
+  }, source => this.app?.renderer.texture.initSource(source));
   private ocean: TilingSprite | null = null;
   private reliefReady = false;
   private sceneMarkers = new Map<
@@ -342,6 +361,8 @@ export class WorldMap {
         return;
       }
       this.app = app;
+      app.canvas.addEventListener('webglcontextlost', this.onContextLost);
+      app.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
       this.host.appendChild(app.canvas);
       app.canvas.setAttribute('role', 'img');
       app.canvas.setAttribute(
@@ -641,7 +662,11 @@ export class WorldMap {
     this.host.dataset.terrainBase = this.reliefReady ? 'tiled-reconstruction' : 'original';
     this.host.dataset.baseTerrain = JSON.stringify(this.terrain.baseStats);
     if (this.ocean) this.ocean.visible = this.illustrated;
-    this.app?.render();
+    if (this.terrainRedraw !== undefined) {
+      cancelAnimationFrame(this.terrainRedraw);
+      this.terrainRedraw = undefined;
+    }
+    if (!this.contextLost) this.app?.render();
   }
   fit = (draw = true) => {
     this.stopTween();
@@ -677,6 +702,7 @@ export class WorldMap {
       target,
       x - ((x - this.world.x) * target) / old,
       y - ((y - this.world.y) * target) / old,
+      [x, y],
     );
   }
   focus(id: string) {
@@ -691,25 +717,30 @@ export class WorldMap {
       this.host.clientHeight / 2 - p.center[1] * scale,
     );
   }
+  private constrainedPosition(x: number, y: number, scale: number) {
+    const b = this.landscapeBounds;
+    const clamp = (v: number, origin: number, extent: number, viewport: number) =>
+      extent * scale < viewport
+        ? (viewport - extent * scale) / 2 - origin * scale
+        : Math.max(viewport - (origin + extent) * scale, Math.min(-origin * scale, v));
+    return {
+      x: clamp(x, b.x, b.width, this.host.clientWidth),
+      y: clamp(y, b.y, b.height, this.host.clientHeight),
+    };
+  }
   private constrain() {
-    for (const [axis, origin, extent, viewport] of [
-      ['x', this.landscapeBounds.x, this.landscapeBounds.width, this.host.clientWidth],
-      ['y', this.landscapeBounds.y, this.landscapeBounds.height, this.host.clientHeight],
-    ] as const)
-      this.world[axis] =
-        extent * this.scale < viewport
-          ? (viewport - extent * this.scale) / 2 - origin * this.scale
-          : Math.max(
-              viewport - (origin + extent) * this.scale,
-              Math.min(-origin * this.scale, this.world[axis]),
-            );
+    this.world.position.copyFrom(this.constrainedPosition(this.world.x, this.world.y, this.scale));
   }
   private stopTween() {
     if (this.tween !== null) cancelAnimationFrame(this.tween);
     this.tween = null;
+    this.terrain.predict();
   }
-  private animate(scale: number, x: number, y: number) {
+  private animate(scale: number, x: number, y: number, cursor?: readonly [number, number]) {
     this.stopTween();
+    if (this.illustrated) this.terrain.predict({
+      ...this.constrainedPosition(x, y, scale), scale, cursor,
+    });
     const start = performance.now(),
       oldScale = this.scale,
       ox = this.world.x,
@@ -724,6 +755,7 @@ export class WorldMap {
       this.world.scale.set(this.scale);
       this.world.position.set(ox + (x - ox) * ease, oy + (y - oy) * ease);
       this.constrain();
+      if (progress === 1) this.terrain.predict();
       this.labels();
       this.highlight();
       this.tween = progress < 1 ? requestAnimationFrame(frame) : null;
@@ -2130,6 +2162,9 @@ export class WorldMap {
   }
   destroy() {
     this.stopped = true;
+    if (this.terrainRedraw !== undefined) cancelAnimationFrame(this.terrainRedraw);
+    this.app?.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.app?.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     if (this.marchRAF !== null) cancelAnimationFrame(this.marchRAF);
     this.marchRAF = null;
     this.marches.clear();

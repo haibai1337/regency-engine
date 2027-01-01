@@ -34,6 +34,7 @@ export interface Settings {
   adventures?: boolean;
   tacticalBattles?: boolean;
   percentageOdds?: boolean;
+  showAllUnits?: boolean;
   fullHD?: boolean;
   autosave: boolean;
   largeText: boolean;
@@ -48,6 +49,7 @@ export const defaultSettings: Settings = {
   adventures: true,
   tacticalBattles: true,
   percentageOdds: false,
+  showAllUnits: false,
   fullHD: false,
   autosave: true,
   largeText: false,
@@ -80,6 +82,7 @@ export function loadSettings(): Settings {
     adventures: v.adventures !== false,
     tacticalBattles: v.tacticalBattles !== false,
     percentageOdds: v.percentageOdds === true,
+    showAllUnits: v.showAllUnits === true,
     fullHD: v.fullHD === true,
     autosave: v.autosave,
     largeText: v.largeText,

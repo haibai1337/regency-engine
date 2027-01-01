@@ -20,6 +20,7 @@ import { refreshOccupations } from './warfare';
 import { randomInt } from './random';
 import { compareIds } from './order';
 import { characterDeceased15 } from './character-lifecycle15';
+import { spotted15 } from './spotting15';
 
 export const isStrategicOrder15 = (o: { kind: string }): o is StrategicOrder15 =>
   ['fortify', 'build-road', 'agitate', 'assassinate', 'spy-units', 'assassinate-character'].includes(o.kind);
@@ -231,7 +232,8 @@ export function quoteStrategic15(
       gold: goldFromGB(1n), rp: o.bid, targets, skill: 'none',
       strategic: { kind: o.kind, provinceId: p.id, targetRealmId: realm.id, guildLevel },
     };
-    if (!deployment || characterDeceased15(s, o.characterId)) throw Error('Character is deceased or not deployed');
+    if (!deployment || !spotted15(s, a.realmId, deployment.id) || characterDeceased15(s, o.characterId))
+      throw Error('Choose a spotted, living foreign character');
     if (s.courtActions15!.state.orders.some((order) =>
       ['reserved', 'committed'].includes(order.status) && order.authorization.characterId === o.characterId))
       throw Error('Finish the target character’s pending order before resolving a lethal mission');
@@ -251,6 +253,7 @@ export function quoteStrategic15(
   if (
     !army ||
     !unit ||
+    !spotted15(s, a.realmId, o.unitId) ||
     !def?.pc ||
     !p ||
     army.realmId === a.realmId ||

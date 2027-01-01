@@ -59,7 +59,7 @@ export function Vassals15Panel(
             })
           }
         />
-        Allow Landed Vassal Incorporation · optional HD rule
+        Allow Landed Vassal Incorporation · Developer option
       </label>
       <p>
         Off preserves independent vassalage. Enabling this option never absorbs a subject

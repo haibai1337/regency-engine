@@ -19,6 +19,7 @@ import { sha256Text } from './overlay-fingerprint';
 import { findById, frozenLookup, isImmutableData } from './immutable-data';
 import { controllerSlot15, planSpecialController15, warTargetAvailable15 } from './warfare15';
 import { npcTemplateIndex15 } from './npc-strategy15';
+import { observedForces15 } from './spotting15';
 import { inheritedAllianceToRenounce15 } from './npc-negotiations15';
 
 export const ORIGINAL_AI_ATTEMPTS15 = 50; // Two 25-attempt modes, then a bounded HD pass.
@@ -96,6 +97,7 @@ function triggeredMode(
   budget: CashReader15 = npcDecisionForecast15(s, sc, b),
 ) {
   const profile = originalNPCProfile15(sc, actor)!;
+  const { armies } = observedForces15(s, actor);
   const owned = s.provinces.filter((p) => p.owner === actor);
   const ownIds = new Set(owned.map((p) => p.id));
   const defs = new Map(sc.provinces.map((p) => [p.id, p]));
@@ -123,7 +125,7 @@ function triggeredMode(
           0,
           () =>
             !allied(s, actor, target) &&
-            s.armies.some((a) => a.realmId === target && ownIds.has(a.provinceId)),
+            armies.some((a) => a.realmId === target && ownIds.has(a.provinceId)),
         ) ||
         !test(1, () => {
           treaties ??= relationsFor(s.treaties, actor);
@@ -136,7 +138,7 @@ function triggeredMode(
             (p) =>
               p.owner === target &&
               defs.get(p.id)!.adjacent.some((id) => ownIds.has(id)) &&
-              s.armies
+              armies
                 .filter((a) => a.realmId === target && a.provinceId === p.id)
                 .reduce((n, a) => n + a.units.length, 0) > 5,
           ),
@@ -156,7 +158,7 @@ function triggeredMode(
             (p) =>
               p.owner === target &&
               defs.get(p.id)!.adjacent.some((id) => ownIds.has(id)) &&
-              !s.armies.some((a) => a.realmId === target && a.provinceId === p.id),
+              !armies.some((a) => a.realmId === target && a.provinceId === p.id),
           ),
         ) ||
         !test(10, () => income(target) > income(actor)) ||

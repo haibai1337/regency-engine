@@ -107,6 +107,7 @@
   padding: 30px;
 }
 .options-tabs button,
+.options-clear-cache,
 .update-actions button,
 .options-event-toolbar button {
   min-height: 40px;
@@ -470,7 +471,11 @@
   min-height: 28px;
 }
 @media (min-width: 761px) and (max-height: 850px) {
+  .options-access { padding-block: 8px; }
+  .options-access .options-setting { padding-block: 5px; }
+  .options-access .options-setting p { line-height: 1.25; margin-top: 3px; }
   .options-grid:has(.options-game) { padding-block: 8px; }
+  .options-grid:has(.options-clear-cache) { grid-template-columns: 1fr 1fr; }
   .options-game .options-setting { padding-block: 4px; }
   .options-audio .options-soundtrack { padding-block: 0 3px; }
   .options-audio .options-volume { padding-block: 3px; }

@@ -90,6 +90,7 @@ import { initializeDomainTurn, nextDomainRound } from './domain-turn';
 import { domainResponseOrder, rollDomainCheck } from './domain-actions';
 import { compareIds } from './order';
 import { recordIntelligence15, recordCharacterDeath15 } from './intelligence15';
+import { deploymentIds15, refreshSpotting15 } from './spotting15';
 import { openRecruitRoster15, recruitQuote15, recruitLieutenant15 } from './lieutenants15';
 import { applySettlement15 } from './adventure-settlement15';
 import { recoverCharacters15, trainComputerActors15, advanceCharacter15, personalDraft15, writePersonal15 } from './character-advancement15';
@@ -1807,7 +1808,7 @@ function reduceCore(
       result.success = false; // A passed response, even at a winning roll, is not owner consent.
     o.results.push({ provinceId: t.provinceId, ...result, threshold: threshold.toString() });
     if (o.order.kind === 'spy-units' && o.quote.strategic?.kind === 'spy-units') {
-      const unitIds = recordIntelligence15(s, scenario, o.authorization, o.id, 'spy', t.provinceId, result.success);
+      const unitIds = recordIntelligence15(s, scenario, o.authorization, o.id, 'spy', t.provinceId, result.success, b);
       o.execution = { kind: 'strategic', assetIds: unitIds, output: goldUnits(0n) };
       o.index++; o.responseIndex = 0; o.status = 'completed';
       return;
@@ -2175,6 +2176,8 @@ function reduce(
   // allocate and compare the entire order ledger twice for every selector and step.
   const prior = lifecycleVersion && r.kind === 'resolve' ? orderProgress15(s) : undefined;
   const priorDeaths = projection(s).intelligence?.deaths.length ?? 0;
+  const before = ['original-npc-intent', 'reserve', 'commit', 'release', 'respond', 'npc-response',
+    'diplomatic-response'].includes(r.kind) ? undefined : deploymentIds15(s);
   reduceCore(s, scenario, b, eventId, r, f, lifecycleVersion, militaryVersion);
   // A single round boundary can resolve several battles and successions.
   // The financial journal must see the final ruler set exactly once.
@@ -2248,6 +2251,7 @@ function reduce(
   }
   refreshPoliticalMilitary15(s, scenario, b);
   if (projection(s).incorporations?.length) refreshTitlePermissions15(s, scenario, b);
+  if (before) refreshSpotting15(s, scenario, before);
 }
 function openingProjection(open: CourtActionsState15['opening'], scenario?: Scenario): CourtProjection15 {
   return {

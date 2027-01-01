@@ -2,28 +2,26 @@
 
 An open-source engine for *Birthright: The Gorgon's Alliance* (1997). The standard Birthright 1.5 campaign spans **224 provinces**, including Mieres and Kiergard.
 
-**0.9-b3.2 · Beta 3 Patch 2**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
+**0.9-b3.3 · Beta 3 Patch 3**  |  Windows 10/11 x64  |  Portable ZIP  |  GPL-2.0-or-later
 
-## [Download Regency Engine 0.9-b3.2 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip)
+## [Download Regency Engine 0.9-b3.3 for Windows x64](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip)
 
-**Already playing Patch 1?** Open **Settings → Updates** at the main menu, choose **Preview** and click **Check for updates**. Choose **Update and restart**. The launcher shows **Engine 0.9-b3.2** and **HD 0.9-b3.1** after the update.
+**Already playing Patch 1 or Patch 2?** Open **Settings → Updates** at the main menu, choose **Preview** and click **Check for updates**. Choose **Update and restart**. The launcher shows **Engine 0.9-b3.3** and **HD 0.9-b3.1** after the update.
 
-The [full ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip) includes the Windows runtime, HD artwork and both patches. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2.zip.sha256)
+The [full ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip) includes the Windows runtime, HD artwork and all three patches. [Full ZIP SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3.zip.sha256)
 
-For a manual upgrade from any Beta 3 installation, use the [cumulative Patch 2 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.2/RegencyEngine-0.9-b3.2-patch.zip.sha256).
+For a manual upgrade from any Beta 3 installation, use the [cumulative Patch 3 ZIP](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3-patch.zip) · [Patch SHA-256](https://github.com/haibai1337/regency-engine/releases/download/0.9-b3.3/RegencyEngine-0.9-b3.3-patch.zip.sha256).
 
-[Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Patch 2 on GitHub](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.2) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
+[Install and play](INSTALLATION.md) · [Release notes](RELEASE_NOTES.md) · [Patch 3 on GitHub](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.3) · [All releases](https://github.com/haibai1337/regency-engine/releases) · [Known issues](KNOWN_ISSUES.md) · [Build from source](BUILDING.md)
 
-**Back up your saves and start a new Birthright 1.5 campaign, even if you played Patch 1.** The new starting blood abilities change campaign data. All betas share `%LOCALAPPDATA%\RegencyEngine\saves`. Copy the whole folder, including `.previous` files, before updating. Keep your existing Beta 3 disc import.
+**Back up your saves before updating.** Copy `%LOCALAPPDATA%\RegencyEngine\saves`, including `.previous` files. Start a new Birthright 1.5 campaign for fog of war from the opening turn. Keep your existing Beta 3 disc import.
 
-## What’s new in Patch 2
+## What’s new in Patch 3
 
-- **Blood abilities** give your choice of regent, envoy and expedition leader more weight. All nine characters from Mieres and Kiergard have their own starting powers.
-- **Adventure magic** expands the spellbook, map targeting and equipment effects. Use Locate Object to track your goal or Travel to bring your party back to explored ground.
-- **Adventure music** follows the current map and switches during fights. Leaving the adventure resumes the campaign track where it paused.
-- **Auto battles** can leave defeated officers wounded. AI realms can find a new ruler through Land’s Choice or enter an interregnum.
-- **Map and battle improvements** make borders, realm names, wars, rebellions and occupations easier to spot. Tactical battles favor visible units when loading HD artwork.
-- **Game & Audio** lets you toggle Adventures and Tactical Battles independently. Kiergard and Mieres can now leave the opening Council with Adventures enabled.
+- **Fog of war in Birthright 1.5.** You can see the starting armies. A new army can stay hidden, even in a province where you know another force. Reinforcements joining a known army become visible and stay identified after a split.
+- **Scouting and espionage.** Scouts can spot forces across land borders. A successful **Spy on Units** mission also records the province ruler’s treasury, regency and projected net income. Check the season and round on the report. Those figures can change.
+- **Relief map.** The map loads visible terrain first, anticipates your next view and fills in finer detail when you stop moving. It reuses terrain across sessions. Clear it under **Game & Audio → Relief map cache** without touching your saves.
+- **Developer options.** In **Campaign Access**, turn on **Show all units** to inspect the map. This setting stays on your device. It leaves hidden units undiscovered and ineligible for targeting.
 
 See [all changes](CHANGELOG.md) for previous releases.
 
@@ -31,10 +29,10 @@ See [all changes](CHANGELOG.md) for previous releases.
 
 You need your own legally obtained copy of the original PC game. Final Beta supports the BIRTHV10 disc layout as a BIN, a single-track BIN/CUE pair or a compatible ISO.
 
-1. Close the game. Extract the **full ZIP** to a new writable folder. For the **manual patch**, copy everything inside the extracted `RegencyEngine-0.9-b3.2-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
+1. Close the game. Extract the **full ZIP** to a new writable folder. For the **manual patch**, copy everything inside the extracted `RegencyEngine-0.9-b3.3-patch` folder into your Beta 3 folder beside `RegencyEngine.exe`. Merge folders and replace matching files.
 2. Run `RegencyEngine.exe`. New players should select their game image and choose **Import & Continue**. Players upgrading from Beta 2 or earlier need to reimport via **Repair game files**. A complete Beta 3 import still works.
 
-The Windows executable is unsigned and Windows may show a warning. See the [installation guide](INSTALLATION.md) for disk space, verification and repair. [Patch 1](https://github.com/haibai1337/regency-engine/releases/tag/0.9-b3.1) remains available for earlier campaigns.
+The Windows executable is unsigned and Windows may show a warning. See the [installation guide](INSTALLATION.md) for disk space, verification and repair. [Earlier releases](https://github.com/haibai1337/regency-engine/releases) remain available for older campaigns.
 
 ## A return to Anuire
 

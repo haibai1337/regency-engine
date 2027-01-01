@@ -4,6 +4,7 @@ import type { RegencyAuthorization15 } from './regency-state15';
 import type { RegencyRequest15 } from './regency15';
 import type { MilitaryAction15 } from './warfare-state15';
 import { charterBetween } from './maritime';
+import { refreshSpotting15 } from './spotting15';
 import type { CourtRequest15 } from './court-actions-state15';
 import {
   militaryProblem,
@@ -609,6 +610,10 @@ export function executeMilitary15(
         !s.armies.includes(army!)
       )
         break;
+      if (destination !== action.destination && cp.spotting?.length) {
+        syncStackCharacters(s);
+        refreshSpotting15(s, sc);
+      }
       origin = destination;
     }
   } else if (action.kind === 'march' || action.kind === 'travel') {
@@ -621,6 +626,10 @@ export function executeMilitary15(
         s.provinces.find((p) => p.id === destination)!,
         autoResolve,
       );
+      if (destination !== action.destination && cp.spotting?.length) {
+        syncStackCharacters(s);
+        refreshSpotting15(s, sc);
+      }
     }
     if (s.log.slice(at).some((l) => l.code.startsWith('battle.'))) {
       for (const prep of cp.politics!.preparations)

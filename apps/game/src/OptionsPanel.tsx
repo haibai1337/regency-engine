@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { originalAudio } from './audio';
+import { clearTerrainCache } from '../../../packages/rendering/terrain-cache';
 import { UpdateStatus, type DesktopUpdates } from './DesktopUpdates';
 import type { OriginalAssets } from './original-assets';
 import type { Settings } from './storage';
@@ -89,6 +90,7 @@ export function OptionsPanel({
 }) {
   const [tab, setTab] = useState<'general' | 'events' | 'access' | 'updates'>('general');
   const [playback, setPlayback] = useState(originalAudio.status);
+  const [cacheStatus, setCacheStatus] = useState('');
   useEffect(() => originalAudio.subscribe(() => setPlayback(originalAudio.status)), []);
   useEffect(() => {
     if (tab === 'updates' && updates?.status.next) updates.dismiss();
@@ -177,7 +179,15 @@ export function OptionsPanel({
       ) : tab === 'access' ? (
         <div className="options-grid options-access">
           <section className="options-group" aria-label={access.title}>
-            <h3>{access.title}</h3>
+            <h3>{access.developer} · {access.title}</h3>
+            {campaignModes && <div className="options-setting">
+              <div>
+                <strong>{access.showAllUnits}</strong>
+                <p>{access.showAllUnitsDescription}</p>
+              </div>
+              <Toggle label={access.showAllUnits} checked={!!settings.showAllUnits}
+                onChange={showAllUnits => onChange({ ...settings, showAllUnits })} />
+            </div>}
             <div className="options-setting">
               <div>
                 <strong>{access.selection}</strong>
@@ -292,7 +302,7 @@ export function OptionsPanel({
           </div>
           {campaignEventGroups.map(({ heading, keys }) => (
             <section className="options-group" key={heading} aria-label={heading}>
-              <h3>{heading}</h3>
+              <h3>{heading} · Developer</h3>
               {keys.map((key) => (
                 <div className="options-setting" key={key}>
                   <div>
@@ -347,6 +357,20 @@ export function OptionsPanel({
                 />
               </div>
             ))}
+            <div className="options-setting">
+              <div>
+                <strong>Relief map cache</strong>
+                <p role="status">{cacheStatus || 'Keeps saves and installed art intact.'}</p>
+              </div>
+              <button type="button" className="options-clear-cache" aria-label="Clear Relief map cache"
+                disabled={cacheStatus === 'Clearing…'} onClick={async () => {
+                  setCacheStatus('Clearing…');
+                  try {
+                    await clearTerrainCache();
+                    setCacheStatus('Local terrain cache cleared.');
+                  } catch { setCacheStatus('Storage unavailable. Try again later.'); }
+                }}>Clear</button>
+            </div>
           </section>
           <section className="options-group options-audio" aria-labelledby="options-audio-heading">
             <h3 id="options-audio-heading">

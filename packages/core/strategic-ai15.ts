@@ -9,6 +9,7 @@ import { actionOpportunitySummary15, actionThreshold15, previewDevelopmentOrder1
 import { courtEventCount15 } from './journal-sharing15';
 import { STACK_CAPACITY, stackSize, strategicStacks } from './army-stacks';
 import { hasStrategicItem15 } from './strategic-items15';
+import { observedForces15 } from './spotting15';
 import { engagedAttacker15, pendingAttackersAt15 } from './military-ordering15';
 import { militaryActionQuote15 } from './warfare15';
 import { militaryDue15 } from './military-payment15';
@@ -207,7 +208,8 @@ function militaryContext15(s: State, sc: Scenario, b: CharacterOverlays35, actor
   const { free, allowFree } = freeOrders15(s, actor);
   const provinces = new Map(s.provinces.map((p) => [p.id, p]));
   const at = new Map<string, Army[]>();
-  for (const army of s.armies) {
+  const observed = observedForces15(s, actor);
+  for (const army of observed.armies) {
     if (!army.units.length) continue;
     const list = at.get(army.provinceId);
     if (list) list.push(army);
@@ -289,8 +291,8 @@ function militaryContext15(s: State, sc: Scenario, b: CharacterOverlays35, actor
     let rulerMargin = 0;
     if (strategy && ruler && a.characterIds?.includes(ruler.id)) {
       // Troop-only estimates miss independent defenders and unusually powerful officers.
-      if (s.characters?.some(d => d.provinceId === id && d.realmId !== actor))
-        defenders.push(...strategicStacks(s).filter(d => !d.units.length && d.provinceId === id &&
+      if (observed.characters?.some(d => d.provinceId === id && d.realmId !== actor))
+        defenders.push(...strategicStacks(observed).filter(d => !d.units.length && d.provinceId === id &&
           fieldStack15(s, d, true) && fieldOpponents15(s, provinces.get(id)!, actor, d.realmId)));
       if (defenders.length) {
         if (autoPower15(s, sc, defenders) > 1.5 * autoPower15(s, sc, [a])) return false;
@@ -1237,7 +1239,7 @@ export function planStrategicNPC15(
         return owner === actor ? 0 : treaty && ['alliance', 'vassal'].includes(treaty.kind) ? 1
           : own.some((p) => adjacent(p.id).includes(provinceId)) ? 2 : 3;
       };
-      const targets = s.armies
+      const targets = observedForces15(s, actor).armies
         .filter(
           (a) =>
             a.realmId !== actor &&

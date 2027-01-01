@@ -24,7 +24,7 @@ import {
 } from './fealty-state15.ts';
 import { diplomaticOrder15Codec, diplomaticQuote15Codec } from './diplomacy-state15.ts';
 import { strategicOrders15, strategicQuote15Codec } from './strategic-actions-state15.ts';
-import { intelligence15Codec } from './intelligence-state15.ts';
+import { intelligence15Codec, spotting15Codec } from './intelligence-state15.ts';
 import { characterProgress15Codec } from './character-progress-state15.ts';
 import { maintenanceRequests15, maintenanceProjection15Codec } from './maintenance-state15.ts';
 import { activeHoldingLevel15 } from './holding-status15.ts';
@@ -248,6 +248,7 @@ export const courtProjection15Codec = z.strictObject({
   strategicItems: strategicItems15Codec.optional(),
   characterProgress: characterProgress15Codec.optional(),
   intelligence: intelligence15Codec.optional(),
+  spotting: spotting15Codec.optional(),
   campaignEvents: campaignEventsProjection15Codec.optional(),
   originalAI: z
     .strictObject({

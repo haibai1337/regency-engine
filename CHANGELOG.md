@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9-b3.3 · Beta 3 Patch 3
+
+- **Fog of war in Birthright 1.5.** You can see the starting armies. A new army can stay hidden, even in a province where you know another force. Reinforcements joining a known army become visible and stay identified after a split.
+- **Scouting and espionage.** Scouts can spot forces across land borders. A successful **Spy on Units** mission also records the province ruler’s treasury, regency and projected net income. Check the season and round on the report. Those figures can change.
+- **Relief map.** The map loads visible terrain first, anticipates your next view and fills in finer detail when you stop moving. It reuses terrain across sessions. Clear it under **Game & Audio → Relief map cache** without touching your saves.
+- **Developer options.** In **Campaign Access**, turn on **Show all units** to inspect the map. This setting stays on your device. It leaves hidden units undiscovered and ineligible for targeting.
+- **Orders and AI.** Map inspection, assassination, individual spell targets and AI threat estimates respect what each realm can see. Battles still include all participating forces.
+- **Upgrades.** Patch 1 and Patch 2 can update through Preview. The cumulative manual patch works with both the original and corrected Beta 3 downloads. All three installation methods keep HD 0.9-b3.1.
+
 ## 0.9-b3.2 · Beta 3 Patch 2
 
 - **Opening Council.** As Kiergard or Mieres, you can now choose **Done** to reach the strategic map with Adventures enabled.

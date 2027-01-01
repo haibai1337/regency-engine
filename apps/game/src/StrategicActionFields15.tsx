@@ -115,9 +115,9 @@ export function StrategicActionFields15({
             </select>
           </label>
           <p>
-            On success, acquire an operational dossier on foreign troops currently in this province:
-            readiness, payroll policy, recorded marches and last recorded support. Discovered units
-            remain tracked; detailed readiness becomes historical when conditions change.
+            Success identifies foreign troops and officers in this province. You can follow them
+            from then on. The dated report records readiness, payroll, marches and support,
+            plus the ruler’s treasury, projected net income and RP.
           </p>
           {!choices.spies.some((p) => !p.reason) && <p>No eligible foreign province.</p>}
         </>

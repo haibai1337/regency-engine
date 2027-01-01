@@ -325,6 +325,7 @@ export function MapPanel({
           <ProvinceFortifications state={state} scenario={scenario} provinceId={hoverDef.id} />
           <ProvincePalaces15 state={state} scenario={scenario} provinceId={hoverDef.id} />
           <span>{hoverTroops === 1 ? '1 unit' : `${hoverTroops} units`}
+            {isBirthright15Campaign(state) && ' in view'}
             {!!hoverForces.length && ` · ${hoverForces.join(' · ')}`}
           </span>
           {!!hoverState?.occupiedBy && (

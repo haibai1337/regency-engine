@@ -348,7 +348,9 @@ export function recoveredCouncilReport(
         })),
       ),
     ];
-    result.source += ' · original public aggregate counts; no foreign readiness or locations';
+    result.source += isBirthright15Campaign(state)
+      ? ' · identified troops only. Separate enemy armies may still be hidden.'
+      : ' · original public aggregate counts; no foreign readiness or locations';
   } else if (id === 'war-report') {
     result.summary = original(3757);
     const priority = (r: string) =>

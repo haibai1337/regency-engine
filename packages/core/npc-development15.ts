@@ -4,6 +4,7 @@ import type { CourtRequest15, DevelopmentOrder15 } from './court-actions-state15
 import { courtQuote15, legalCourtSeat15 } from './court-actions-state15';
 import type { RegencyAuthorization15 } from './regency-state15';
 import { injured15, type Strategy15 } from './npc-strategy15';
+import { observedForces15 } from './spotting15';
 import { allied } from './warfare';
 import { compareIds } from './order';
 import { relation, sourcePotential } from './selectors';
@@ -303,6 +304,7 @@ export function strategicProjects15(
   }
   const enemy = objective && objective.owner !== actor ? objective.owner : strategy.memory.rival;
   const intel = cp.intelligence?.missions ?? [];
+  const observed = observedForces15(s, actor);
   if (
     enemy &&
     !allied(s, actor, enemy) &&
@@ -318,8 +320,8 @@ export function strategicProjects15(
     const target = s.provinces.find(
       (t) =>
         t.owner === enemy &&
-        s.armies.some((a) => a.realmId === enemy && a.provinceId === t.id) &&
-        (contacts.has(t.id) || objective?.id === t.id),
+        (objective?.id === t.id || (contacts.has(t.id) &&
+          observed.armies.some((a) => a.realmId === enemy && a.provinceId === t.id))),
     );
     if (target) {
       const q =
@@ -339,7 +341,7 @@ export function strategicProjects15(
     if (q) return q;
   }
   if (enemy && wars.includes(enemy) && objective?.owner === enemy) {
-    const units = s.armies.filter(a => a.provinceId === objective.id && a.realmId === enemy)
+    const units = observed.armies.filter(a => a.provinceId === objective.id && a.realmId === enemy)
       .flatMap(a => a.units).sort((a,b) => (findById(sc.units, b.type)?.power ?? 0) * b.strength -
         (findById(sc.units, a.type)?.power ?? 0) * a.strength || compareIds(a.id,b.id));
     const castle = s.fortifications?.find(f => f.provinceId === objective.id &&

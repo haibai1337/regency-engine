@@ -31,7 +31,9 @@ import {
   terrainProfiles,
 } from './terrain-regions';
 
-export const TERRAIN_TILE_SIZE = 256;
+// Keep even a 4x job small enough for a new camera position to take priority
+// after at most one 516 x 516 bitmap pair (including the gutters).
+export const TERRAIN_TILE_SIZE = 128;
 export const TERRAIN_GUTTER = 2;
 export const TERRAIN_CACHE_BYTES = 80 * 1024 * 1024;
 const STEP = 4,
@@ -663,7 +665,7 @@ export function paintTerrainPage(
   page: TerrainPage,
   gutter = TERRAIN_GUTTER,
 ) {
-  const { resolution: r } = page,
+  const { resolution: r, x: originX, y: originY } = page,
     width = page.width * r + gutter * 2,
     height = page.height * r + gutter * 2;
   const ground = new Uint8ClampedArray(width * height * 4),
@@ -677,8 +679,9 @@ export function paintTerrainPage(
     hillColor = new Float32Array(3),
     rockColor = new Float32Array(3),
     surfaceColor = new Float32Array(3);
-  const mat = native.materials[Math.min(materialLevel, native.materials.length - 1)]!,
-    mip = 2 ** materialLevel;
+  const { width: matWidth, height: matHeight, pixels } =
+    native.materials[Math.min(materialLevel, native.materials.length - 1)]!;
+  const mip = 2 ** materialLevel;
   // Keep the fallback shader out of the unified material loop. Reuse
   // scratch storage for all samples of this page, including its gutters.
   const legacy = new Float64Array(3);
@@ -804,278 +807,286 @@ export function paintTerrainPage(
     legacy[2] = blue;
   }
   let waterPixels = 0;
-  for (let py = 0; py < height; py++)
-    for (let px = 0; px < width; px++) {
-      const x = page.x + (px - gutter + 0.5) / r,
-        y = page.y + (py - gutter + 0.5) / r;
-      const model =
-        x < 0 || y < 0 || x >= native.width || y >= native.height
-          ? (native.exterior ?? native)
-          : native;
-      const lx = x - (model.origin?.[0] ?? 0),
-        ly = y - (model.origin?.[1] ?? 0);
-      const fx = clamp(lx / (model.step ?? STEP), 0, model.columns - 1),
-        fy = clamp(ly / (model.step ?? STEP), 0, model.rows - 1),
-        ix = Math.floor(fx),
-        iy = Math.floor(fy),
-        u = fx - ix,
-        v = fy - iy;
-      const a = (iy * model.columns + ix) * CHANNELS,
-        b = (iy * model.columns + Math.min(ix + 1, model.columns - 1)) * CHANNELS;
-      const c = (Math.min(iy + 1, model.rows - 1) * model.columns + ix) * CHANNELS,
-        d =
-          (Math.min(iy + 1, model.rows - 1) * model.columns + Math.min(ix + 1, model.columns - 1)) *
-          CHANNELS;
-      for (let k = 0; k < CHANNELS; k++)
-        f[k] =
-          (model.fields[a + k]! * (1 - u) + model.fields[b + k]! * u) * (1 - v) +
-          (model.fields[c + k]! * (1 - u) + model.fields[d + k]! * u) * v;
-      const dist = model.distanceStep
-        ? bilinear(
-            model.distance,
-            model.distanceColumns ?? model.columns,
-            model.distanceRows ?? model.rows,
-            lx / model.distanceStep,
-            ly / model.distanceStep,
-          )
-        : bilinear(model.distance, model.width, model.height, x - 0.5, y - 0.5);
-      const shallow = 1 - smooth(0, 24, -dist),
-        ripple = (f[6]! - 0.5) * 6;
-      const foam = (1 - smooth(0.3, 1.1, Math.abs(dist + 1.2))) * 6;
-      const wr = 37 + shallow * 18 + ripple + foam,
-        wg = 72 + shallow * 25 + ripple + foam,
-        wb = 79 + shallow * 15 + ripple + foam;
-      const i = (py * width + px) * 4;
-      // In an opaque water sample, all land terms have zero weight.
-      // Keep exactly the same sea colour in both layers, including gutters.
-      if (dist <= -0.45) {
-        ground[i] = water[i] = wr;
-        ground[i + 1] = water[i + 1] = wg;
-        ground[i + 2] = water[i + 2] = wb;
-        ground[i + 3] = water[i + 3] = 255;
-        waterPixels++;
-        continue;
-      }
-      const unified =
-        model.transitions &&
-        (!model.transitions.coverage ||
-          model.transitions.coverage[
-            clamp(Math.floor(y), 0, model.height - 1) * model.width +
-              clamp(Math.floor(x), 0, model.width - 1)
-          ]);
-      const waterAlpha = 1 - smooth(-0.45, 0.45, dist);
-      const m1 =
-        (mirror((y * 3.6 + f[7]! * 90) / mip, mat.height) * mat.width +
-          mirror((x * 3.6 + f[6]! * 90) / mip, mat.width)) *
-        4;
-      const m2 =
-        (mirror((y * 1.3 + x * 0.73 + 853) / mip, mat.height) * mat.width +
-          mirror((x * 1.3 - y * 0.73 + 1731) / mip, mat.width)) *
-        4;
-      const mr = mat.pixels[m1]! * 0.7 + mat.pixels[m2]! * 0.3,
-        mg = mat.pixels[m1 + 1]! * 0.7 + mat.pixels[m2 + 1]! * 0.3,
-        mb = mat.pixels[m1 + 2]! * 0.7 + mat.pixels[m2 + 2]! * 0.3;
-      const detail = (mr + mg + mb - 300) * 0.14,
-        broad = (f[6]! - 0.5) * 12,
-        wood = unified ? 0 : f[0]!,
-        arid = f[2]! * (1 - wood * 0.65);
-      let red = mr * 0.82 + 21 + broad,
-        green = mg * 0.86 + 25 + broad,
-        blue = mb * 0.85 + 17 + broad;
-      const dread = Math.max(0, -f[10]!),
-        blight = Math.max(0, f[10]!);
-      red += (58 - dread * 19 + blight + detail - red) * wood * 0.85;
-      green += (80 - dread * 28 - blight * 26 + detail - green) * wood * 0.85;
-      blue += (43 - dread * 3 + blight * 2 + detail - blue) * wood * 0.85;
-      red += (157 + detail + broad - red) * arid;
-      green += (119 + detail + broad - green) * arid;
-      blue += (92 + detail + broad - blue) * arid;
-      const gravel = f[1]! * (1 - wood * 0.5) * 0.7;
-      red += ((arid ? 155 : 123) + detail * 1.7 - red) * gravel;
-      green += ((arid ? 121 : 119) + detail * 1.5 - green) * gravel;
-      blue += ((arid ? 100 : 91) + detail * 1.3 - blue) * gravel;
-      if (!unified) {
-        red += (70 + detail - red) * f[3]! * 0.55;
-        green += (103 + detail - green) * f[3]! * 0.55;
-        blue += (65 + detail - blue) * f[3]! * 0.55;
-      }
-      const hillShade = (f[7]! - 0.5) * f[4]! * 18 + f[9]! * 24;
-      if (!unified) {
-        paintLegacy(
-          model,
-          x,
-          y,
-          fx,
-          fy,
-          a,
-          b,
-          c,
-          d,
-          u,
-          v,
-          red,
-          green,
-          blue,
-          waterAlpha,
-          wood,
-          arid,
-          dread,
-          blight,
-          hillShade,
-        );
-        red = legacy[0]!;
-        green = legacy[1]!;
-        blue = legacy[2]!;
-      } else {
-        const source = model.transitions!.fields,
-          la = (a / CHANNELS) * TRANSITION_CHANNELS,
-          lb = (b / CHANNELS) * TRANSITION_CHANNELS,
-          lc = (c / CHANNELS) * TRANSITION_CHANNELS,
-          ld = (d / CHANNELS) * TRANSITION_CHANNELS;
-        for (let k = 0; k < TRANSITION_CHANNELS; k++)
-          transition[k] =
-            (source[la + k]! * (1 - u) + source[lb + k]! * u) * (1 - v) +
-            (source[lc + k]! * (1 - u) + source[ld + k]! * u) * v;
-        const landscape = model.landscape!,
-          materials = landscape.materials,
-          wx = x + (f[6]! - 0.5) * 12,
-          wy = y + (f[7]! - 0.5) * 10,
-          farms = transition[6]!,
-          moisture = transition[5]!,
-          dry = clamp(arid * 0.75 + (f[7]! - 0.45) * 0.3);
-        const l = (k: number) =>
-          (landscape.fields[(a / CHANNELS) * 4 + k]! * (1 - u) +
-            landscape.fields[(b / CHANNELS) * 4 + k]! * u) *
-            (1 - v) +
-          (landscape.fields[(c / CHANNELS) * 4 + k]! * (1 - u) +
-            landscape.fields[(d / CHANNELS) * 4 + k]! * u) *
-            v;
-        const harsh = l(2),
-          shade = l(3) * 24;
-        if (materials.ground && transition[0]! > 0.001) {
-          const mat = materials.ground.lowlands;
-          landscapeSample(mat, (wx / 240) * mat.width, (wy / 160) * mat.height, surfaceColor);
-          const strength = (0.35 + farms * 0.6) * (1 - moisture * 0.5);
-          red += (surfaceColor[0]! * 0.9 + dry * 27 - red) * strength;
-          green += (surfaceColor[1]! * 0.99 - dry * 9 - green) * strength;
-          blue += (surfaceColor[2]! * 1.08 + dry * 12 - blue) * strength;
-        }
-        // Wet meadow is a ground-moisture transition, with pools reserved for
-        // supported marsh interior. No new water alpha or river path is created.
-        red += (76 + detail - red) * moisture * 0.2;
-        green += (96 + detail - green) * moisture * 0.2;
-        blue += (59 + detail - blue) * moisture * 0.2;
-        let rr = red * transition[0]!,
-          gg = green * transition[0]!,
-          bb = blue * transition[0]!;
-        if (transition[1]! > 0.001) {
-          const mat = materials.ground?.woodland;
-          if (mat)
-            landscapeSample(mat, (wx / 132) * mat.width, (wy / 92) * mat.height, surfaceColor);
-          else surfaceColor.set([83 + detail, 94 + detail, 46 + detail]);
-          rr += (surfaceColor[0]! * 0.7 - dread * 11 + blight * 14) * transition[1]!;
-          gg += (surfaceColor[1]! * 0.85 - dread * 14 - blight * 16) * transition[1]!;
-          bb += (surfaceColor[2]! * 1.04 + dread * 2 + blight * 7) * transition[1]!;
-        }
-        if (transition[2]! > 0.001) {
-          const mat = materials.hills;
-          landscapeSample(mat, (wx / 224) * mat.width, (wy / 160) * mat.height, hillColor);
-          rr += (hillColor[0]! * 0.9 + harsh * 13 + shade) * transition[2]!;
-          gg += (hillColor[1]! * 0.97 - harsh * 11 + shade) * transition[2]!;
-          bb += (hillColor[2]! * 1.08 + harsh * 3 + shade) * transition[2]!;
-        }
-        if (transition[3]! > 0.001) {
-          const mat = materials.granite;
-          landscapeSample(
-            mat,
-            ((wx + wy * 0.08) / 238) * mat.width,
-            (wy / 168) * mat.height,
-            rockColor,
-          );
-          rr += (rockColor[0]! * 0.97 + harsh * 18 + shade) * transition[3]!;
-          gg += (rockColor[1]! * (0.97 - harsh * 0.14) + shade) * transition[3]!;
-          bb += (rockColor[2]! * (1.05 - harsh * 0.16) + shade) * transition[3]!;
-        }
-        if (transition[4]! > 0.001) {
-          const mat = materials.wetland!.marsh,
-            sierra = materials.wetland!.sierra;
-          landscapeSample(mat, (wx / 148) * mat.width, (wy / 104) * mat.height, wetColor);
-          // Retain the recovered F_SWMP01 surface at a fine secondary frequency;
-          // its palette/grain is supporting detail, never geographic evidence.
-          landscapeSample(sierra, x * 3.1, y * 3.1, sierraColor);
-          const grain = ((sierraColor[0]! + sierraColor[1]! + sierraColor[2]!) / 3 - 45) * 0.06,
-            pool =
-              smooth(2, 16, wetColor[2]! - wetColor[0]!) *
-              smooth(2, 20, wetColor[1]! - wetColor[0]!),
-            dryPool = pool * (1 - transition[7]!),
-            peat = (f[7]! - 0.5) * 9;
-          // Open marsh receives more ambient light than the sheltered woodland
-          // reference. Keep peat dark, but let reeds and shallow water read at
-          // the primary laptop scale without recolouring surrounding terrain.
-          rr +=
-            (wetColor[0]! * (1 - dryPool) + (66 + detail) * dryPool + grain + peat + 12) *
-            transition[4]!;
-          gg +=
-            (wetColor[1]! * (1 - dryPool) + (82 + detail) * dryPool + grain - peat * 0.4 + 14) *
-            transition[4]!;
-          bb +=
-            (wetColor[2]! * (1 - dryPool) + (44 + detail) * dryPool + grain + 9) * transition[4]!;
-        }
-        red = (rr + hillShade) * (1 - f[8]!);
-        green = (gg + hillShade) * (1 - f[8]!);
-        blue = (bb + hillShade) * (1 - f[8]!);
-      }
-      const pilot = model.pilot;
-      if (
-        pilot &&
-        x >= pilot.x &&
-        y >= pilot.y &&
-        x < pilot.x + pilot.worldWidth &&
-        y < pilot.y + pilot.worldHeight
-      ) {
-        // World-aligned illustrated relief, sampled afresh at every LOD. Existing
-        // geometry supplies the inner feather; water and strategic overlays stay later.
-        const lx = x - pilot.x,
-          ly = y - pilot.y,
-          weight = bilinear(pilot.mask, pilot.worldWidth, pilot.worldHeight, lx - 0.5, ly - 0.5),
-          art = pilot.material,
-          sx = clamp((lx / pilot.worldWidth) * art.width - 0.5, 0, art.width - 1),
-          sy = clamp((ly / pilot.worldHeight) * art.height - 0.5, 0, art.height - 1),
-          ax = Math.floor(sx),
-          ay = Math.floor(sy),
-          bx = Math.min(ax + 1, art.width - 1),
-          by = Math.min(ay + 1, art.height - 1),
-          u = sx - ax,
-          v = sy - ay;
-        const channel = (c: number) =>
-          (art.pixels[(ay * art.width + ax) * 4 + c]! * (1 - u) +
-            art.pixels[(ay * art.width + bx) * 4 + c]! * u) *
-            (1 - v) +
-          (art.pixels[(by * art.width + ax) * 4 + c]! * (1 - u) +
-            art.pixels[(by * art.width + bx) * 4 + c]! * u) *
-            v;
-        red += (channel(0) * (pilot.gain?.[0] ?? 1) - red) * weight;
-        green += (channel(1) * (pilot.gain?.[1] ?? 1) - green) * weight;
-        blue += (channel(2) * (pilot.gain?.[2] ?? 1) - blue) * weight;
-      }
-      const sea = smooth(0.22, 0.6, f[5]!),
-        bank = (1 - smooth(0.4, 2 + sea * 2.2, dist)) * (1 - waterAlpha);
-      const dampBank = unified ? transition[5]! : 0;
-      red += (115 + sea * 59 + detail - dampBank * 47 - red) * bank;
-      green += (124 + sea * 28 + detail - dampBank * 39 - green) * bank;
-      blue += (86 + sea * 23 + detail - dampBank * 32 - blue) * bank;
-      ground[i] = red * (1 - waterAlpha) + wr * waterAlpha;
-      ground[i + 1] = green * (1 - waterAlpha) + wg * waterAlpha;
-      ground[i + 2] = blue * (1 - waterAlpha) + wb * waterAlpha;
-      ground[i + 3] = 255;
-      water[i] = wr;
-      water[i + 1] = wg;
-      water[i + 2] = wb;
-      water[i + 3] = Math.round(waterAlpha * 255);
-      if (waterAlpha > 0) waterPixels++;
+  // Keep the hot sampler independent of the changing bitmap dimensions.
+  // Overview and detail jobs share the same world-coordinate calculation.
+  function paintPixel(x: number, y: number, i: number) {
+    const model =
+      x < 0 || y < 0 || x >= native.width || y >= native.height
+        ? (native.exterior ?? native)
+        : native;
+    const lx = x - (model.origin?.[0] ?? 0),
+      ly = y - (model.origin?.[1] ?? 0);
+    const fx = clamp(lx / (model.step ?? STEP), 0, model.columns - 1),
+      fy = clamp(ly / (model.step ?? STEP), 0, model.rows - 1),
+      ix = Math.floor(fx),
+      iy = Math.floor(fy),
+      u = fx - ix,
+      v = fy - iy;
+    const a = (iy * model.columns + ix) * CHANNELS,
+      b = (iy * model.columns + Math.min(ix + 1, model.columns - 1)) * CHANNELS;
+    const c = (Math.min(iy + 1, model.rows - 1) * model.columns + ix) * CHANNELS,
+      d =
+        (Math.min(iy + 1, model.rows - 1) * model.columns + Math.min(ix + 1, model.columns - 1)) *
+        CHANNELS;
+    for (let k = 0; k < CHANNELS; k++)
+      f[k] =
+        (model.fields[a + k]! * (1 - u) + model.fields[b + k]! * u) * (1 - v) +
+        (model.fields[c + k]! * (1 - u) + model.fields[d + k]! * u) * v;
+    const dist = model.distanceStep
+      ? bilinear(
+          model.distance,
+          model.distanceColumns ?? model.columns,
+          model.distanceRows ?? model.rows,
+          lx / model.distanceStep,
+          ly / model.distanceStep,
+        )
+      : bilinear(model.distance, model.width, model.height, x - 0.5, y - 0.5);
+    const shallow = 1 - smooth(0, 24, -dist),
+      ripple = (f[6]! - 0.5) * 6;
+    const foam = (1 - smooth(0.3, 1.1, Math.abs(dist + 1.2))) * 6;
+    const wr = 37 + shallow * 18 + ripple + foam,
+      wg = 72 + shallow * 25 + ripple + foam,
+      wb = 79 + shallow * 15 + ripple + foam;
+    // In an opaque water sample, all land terms have zero weight.
+    // Keep exactly the same sea colour in both layers, including gutters.
+    if (dist <= -0.45) {
+      ground[i] = water[i] = wr;
+      ground[i + 1] = water[i + 1] = wg;
+      ground[i + 2] = water[i + 2] = wb;
+      ground[i + 3] = water[i + 3] = 255;
+      waterPixels++;
+      return;
     }
+    const unified =
+      model.transitions &&
+      (!model.transitions.coverage ||
+        model.transitions.coverage[
+          clamp(Math.floor(y), 0, model.height - 1) * model.width +
+            clamp(Math.floor(x), 0, model.width - 1)
+        ]);
+    const waterAlpha = 1 - smooth(-0.45, 0.45, dist);
+    const m1 =
+      (mirror((y * 3.6 + f[7]! * 90) / mip, matHeight) * matWidth +
+        mirror((x * 3.6 + f[6]! * 90) / mip, matWidth)) *
+      4;
+    const m2 =
+      (mirror((y * 1.3 + x * 0.73 + 853) / mip, matHeight) * matWidth +
+        mirror((x * 1.3 - y * 0.73 + 1731) / mip, matWidth)) *
+      4;
+    const mr = pixels[m1]! * 0.7 + pixels[m2]! * 0.3,
+      mg = pixels[m1 + 1]! * 0.7 + pixels[m2 + 1]! * 0.3,
+      mb = pixels[m1 + 2]! * 0.7 + pixels[m2 + 2]! * 0.3;
+    const detail = (mr + mg + mb - 300) * 0.14,
+      broad = (f[6]! - 0.5) * 12,
+      wood = unified ? 0 : f[0]!,
+      arid = f[2]! * (1 - wood * 0.65);
+    let red = mr * 0.82 + 21 + broad,
+      green = mg * 0.86 + 25 + broad,
+      blue = mb * 0.85 + 17 + broad;
+    const dread = Math.max(0, -f[10]!),
+      blight = Math.max(0, f[10]!);
+    red += (58 - dread * 19 + blight + detail - red) * wood * 0.85;
+    green += (80 - dread * 28 - blight * 26 + detail - green) * wood * 0.85;
+    blue += (43 - dread * 3 + blight * 2 + detail - blue) * wood * 0.85;
+    red += (157 + detail + broad - red) * arid;
+    green += (119 + detail + broad - green) * arid;
+    blue += (92 + detail + broad - blue) * arid;
+    const gravel = f[1]! * (1 - wood * 0.5) * 0.7;
+    red += ((arid ? 155 : 123) + detail * 1.7 - red) * gravel;
+    green += ((arid ? 121 : 119) + detail * 1.5 - green) * gravel;
+    blue += ((arid ? 100 : 91) + detail * 1.3 - blue) * gravel;
+    if (!unified) {
+      red += (70 + detail - red) * f[3]! * 0.55;
+      green += (103 + detail - green) * f[3]! * 0.55;
+      blue += (65 + detail - blue) * f[3]! * 0.55;
+    }
+    const hillShade = (f[7]! - 0.5) * f[4]! * 18 + f[9]! * 24;
+    if (!unified) {
+      paintLegacy(
+        model,
+        x,
+        y,
+        fx,
+        fy,
+        a,
+        b,
+        c,
+        d,
+        u,
+        v,
+        red,
+        green,
+        blue,
+        waterAlpha,
+        wood,
+        arid,
+        dread,
+        blight,
+        hillShade,
+      );
+      red = legacy[0]!;
+      green = legacy[1]!;
+      blue = legacy[2]!;
+    } else {
+      const source = model.transitions!.fields,
+        la = (a / CHANNELS) * TRANSITION_CHANNELS,
+        lb = (b / CHANNELS) * TRANSITION_CHANNELS,
+        lc = (c / CHANNELS) * TRANSITION_CHANNELS,
+        ld = (d / CHANNELS) * TRANSITION_CHANNELS;
+      for (let k = 0; k < TRANSITION_CHANNELS; k++)
+        transition[k] =
+          (source[la + k]! * (1 - u) + source[lb + k]! * u) * (1 - v) +
+          (source[lc + k]! * (1 - u) + source[ld + k]! * u) * v;
+      const landscape = model.landscape!,
+        materials = landscape.materials,
+        wx = x + (f[6]! - 0.5) * 12,
+        wy = y + (f[7]! - 0.5) * 10,
+        farms = transition[6]!,
+        moisture = transition[5]!,
+        dry = clamp(arid * 0.75 + (f[7]! - 0.45) * 0.3);
+      const l = (k: number) =>
+        (landscape.fields[(a / CHANNELS) * 4 + k]! * (1 - u) +
+          landscape.fields[(b / CHANNELS) * 4 + k]! * u) *
+          (1 - v) +
+        (landscape.fields[(c / CHANNELS) * 4 + k]! * (1 - u) +
+          landscape.fields[(d / CHANNELS) * 4 + k]! * u) *
+          v;
+      const harsh = l(2),
+        shade = l(3) * 24;
+      if (materials.ground && transition[0]! > 0.001) {
+        const mat = materials.ground.lowlands;
+        landscapeSample(mat, (wx / 240) * mat.width, (wy / 160) * mat.height, surfaceColor);
+        const strength = (0.35 + farms * 0.6) * (1 - moisture * 0.5);
+        red += (surfaceColor[0]! * 0.9 + dry * 27 - red) * strength;
+        green += (surfaceColor[1]! * 0.99 - dry * 9 - green) * strength;
+        blue += (surfaceColor[2]! * 1.08 + dry * 12 - blue) * strength;
+      }
+      // Wet meadow is a ground-moisture transition, with pools reserved for
+      // supported marsh interior. No new water alpha or river path is created.
+      red += (76 + detail - red) * moisture * 0.2;
+      green += (96 + detail - green) * moisture * 0.2;
+      blue += (59 + detail - blue) * moisture * 0.2;
+      let rr = red * transition[0]!,
+        gg = green * transition[0]!,
+        bb = blue * transition[0]!;
+      if (transition[1]! > 0.001) {
+        const mat = materials.ground?.woodland;
+        if (mat)
+          landscapeSample(mat, (wx / 132) * mat.width, (wy / 92) * mat.height, surfaceColor);
+        else surfaceColor.set([83 + detail, 94 + detail, 46 + detail]);
+        rr += (surfaceColor[0]! * 0.7 - dread * 11 + blight * 14) * transition[1]!;
+        gg += (surfaceColor[1]! * 0.85 - dread * 14 - blight * 16) * transition[1]!;
+        bb += (surfaceColor[2]! * 1.04 + dread * 2 + blight * 7) * transition[1]!;
+      }
+      if (transition[2]! > 0.001) {
+        const mat = materials.hills;
+        landscapeSample(mat, (wx / 224) * mat.width, (wy / 160) * mat.height, hillColor);
+        rr += (hillColor[0]! * 0.9 + harsh * 13 + shade) * transition[2]!;
+        gg += (hillColor[1]! * 0.97 - harsh * 11 + shade) * transition[2]!;
+        bb += (hillColor[2]! * 1.08 + harsh * 3 + shade) * transition[2]!;
+      }
+      if (transition[3]! > 0.001) {
+        const mat = materials.granite;
+        landscapeSample(
+          mat,
+          ((wx + wy * 0.08) / 238) * mat.width,
+          (wy / 168) * mat.height,
+          rockColor,
+        );
+        rr += (rockColor[0]! * 0.97 + harsh * 18 + shade) * transition[3]!;
+        gg += (rockColor[1]! * (0.97 - harsh * 0.14) + shade) * transition[3]!;
+        bb += (rockColor[2]! * (1.05 - harsh * 0.16) + shade) * transition[3]!;
+      }
+      if (transition[4]! > 0.001) {
+        const mat = materials.wetland!.marsh,
+          sierra = materials.wetland!.sierra;
+        landscapeSample(mat, (wx / 148) * mat.width, (wy / 104) * mat.height, wetColor);
+        // Retain the recovered F_SWMP01 surface at a fine secondary frequency;
+        // its palette/grain is supporting detail, never geographic evidence.
+        landscapeSample(sierra, x * 3.1, y * 3.1, sierraColor);
+        const grain = ((sierraColor[0]! + sierraColor[1]! + sierraColor[2]!) / 3 - 45) * 0.06,
+          pool =
+            smooth(2, 16, wetColor[2]! - wetColor[0]!) *
+            smooth(2, 20, wetColor[1]! - wetColor[0]!),
+          dryPool = pool * (1 - transition[7]!),
+          peat = (f[7]! - 0.5) * 9;
+        // Open marsh receives more ambient light than the sheltered woodland
+        // reference. Keep peat dark, but let reeds and shallow water read at
+        // the primary laptop scale without recolouring surrounding terrain.
+        rr +=
+          (wetColor[0]! * (1 - dryPool) + (66 + detail) * dryPool + grain + peat + 12) *
+          transition[4]!;
+        gg +=
+          (wetColor[1]! * (1 - dryPool) + (82 + detail) * dryPool + grain - peat * 0.4 + 14) *
+          transition[4]!;
+        bb +=
+          (wetColor[2]! * (1 - dryPool) + (44 + detail) * dryPool + grain + 9) * transition[4]!;
+      }
+      red = (rr + hillShade) * (1 - f[8]!);
+      green = (gg + hillShade) * (1 - f[8]!);
+      blue = (bb + hillShade) * (1 - f[8]!);
+    }
+    const pilot = model.pilot;
+    if (
+      pilot &&
+      x >= pilot.x &&
+      y >= pilot.y &&
+      x < pilot.x + pilot.worldWidth &&
+      y < pilot.y + pilot.worldHeight
+    ) {
+      // World-aligned illustrated relief, sampled afresh at every LOD. Existing
+      // geometry supplies the inner feather; water and strategic overlays stay later.
+      const lx = x - pilot.x,
+        ly = y - pilot.y,
+        weight = bilinear(pilot.mask, pilot.worldWidth, pilot.worldHeight, lx - 0.5, ly - 0.5),
+        art = pilot.material,
+        sx = clamp((lx / pilot.worldWidth) * art.width - 0.5, 0, art.width - 1),
+        sy = clamp((ly / pilot.worldHeight) * art.height - 0.5, 0, art.height - 1),
+        ax = Math.floor(sx),
+        ay = Math.floor(sy),
+        bx = Math.min(ax + 1, art.width - 1),
+        by = Math.min(ay + 1, art.height - 1),
+        u = sx - ax,
+        v = sy - ay;
+      const channel = (c: number) =>
+        (art.pixels[(ay * art.width + ax) * 4 + c]! * (1 - u) +
+          art.pixels[(ay * art.width + bx) * 4 + c]! * u) *
+          (1 - v) +
+        (art.pixels[(by * art.width + ax) * 4 + c]! * (1 - u) +
+          art.pixels[(by * art.width + bx) * 4 + c]! * u) *
+          v;
+      red += (channel(0) * (pilot.gain?.[0] ?? 1) - red) * weight;
+      green += (channel(1) * (pilot.gain?.[1] ?? 1) - green) * weight;
+      blue += (channel(2) * (pilot.gain?.[2] ?? 1) - blue) * weight;
+    }
+    const sea = smooth(0.22, 0.6, f[5]!),
+      bank = (1 - smooth(0.4, 2 + sea * 2.2, dist)) * (1 - waterAlpha);
+    const dampBank = unified ? transition[5]! : 0;
+    red += (115 + sea * 59 + detail - dampBank * 47 - red) * bank;
+    green += (124 + sea * 28 + detail - dampBank * 39 - green) * bank;
+    blue += (86 + sea * 23 + detail - dampBank * 32 - blue) * bank;
+    ground[i] = red * (1 - waterAlpha) + wr * waterAlpha;
+    ground[i + 1] = green * (1 - waterAlpha) + wg * waterAlpha;
+    ground[i + 2] = blue * (1 - waterAlpha) + wb * waterAlpha;
+    ground[i + 3] = 255;
+    water[i] = wr;
+    water[i + 1] = wg;
+    water[i + 2] = wb;
+    water[i + 3] = Math.round(waterAlpha * 255);
+    if (waterAlpha > 0) waterPixels++;
+  }
+  for (let py = 0; py < height; py++) {
+    const y = originY + (py - gutter + 0.5) / r;
+    for (let px = 0; px < width; px++)
+      paintPixel(originX + (px - gutter + 0.5) / r, y, (py * width + px) * 4);
+  }
   return { width, height, ground, water: waterPixels ? water : null };
 }
+
+// Runtime paging
+// Both RGBA planes can be present, including on an otherwise dry tile with a wet gutter.
+export const terrainPageBytes = (resolution: number) =>
+  (TERRAIN_TILE_SIZE * resolution + TERRAIN_GUTTER * 2) ** 2 * 8;
 
 export function visibleTerrainPages(
   width: number,
@@ -1087,7 +1098,20 @@ export function visibleTerrainPages(
   viewportHeight: number,
   originX = 0,
   originY = 0,
+  requested = scale < 0.8 ? 0 : scale > 1.6 ? 4 : 2,
 ) {
+  const pages: TerrainPage[] = [];
+  if (!requested || scale <= 0 || viewportWidth <= 0 || viewportHeight <= 0) return pages;
+  // Budget for the worst alignment at this zoom. A small pan must not repeatedly
+  // switch the entire viewport between resolutions when an edge tile enters.
+  const span = (world: number, viewport: number) =>
+    Math.min(Math.ceil(world / TERRAIN_TILE_SIZE), Math.ceil(viewport / scale / TERRAIN_TILE_SIZE) + 1);
+  const count = span(width, viewportWidth) * span(height, viewportHeight);
+  let resolution = requested;
+  while (count * terrainPageBytes(resolution) > TERRAIN_CACHE_BYTES) {
+    if (resolution === 1) return pages;
+    resolution /= 2;
+  }
   const x0 = Math.max(
       Math.floor(originX / TERRAIN_TILE_SIZE),
       Math.floor(-x / scale / TERRAIN_TILE_SIZE),
@@ -1104,14 +1128,6 @@ export function visibleTerrainPages(
       Math.ceil((originY + height) / TERRAIN_TILE_SIZE),
       Math.ceil((viewportHeight - y) / scale / TERRAIN_TILE_SIZE),
     );
-  let resolution = scale > 1.6 ? 4 : 2;
-  if (
-    (x1 - x0) * (y1 - y0) * (TERRAIN_TILE_SIZE * resolution + TERRAIN_GUTTER * 2) ** 2 * 8 >
-    TERRAIN_CACHE_BYTES
-  )
-    resolution = 2;
-  const pages: TerrainPage[] = [];
-  if (scale < 0.8) return pages;
   for (let row = y0; row < y1; row++)
     for (let column = x0; column < x1; column++) {
       const xx = column * TERRAIN_TILE_SIZE,
@@ -1127,3 +1143,89 @@ export function visibleTerrainPages(
   return pages;
 }
 export const terrainPageKey = (p: TerrainPage) => `${p.x}:${p.y}:${p.resolution}`;
+
+/** One complete ground/water pair per cell. Prefer the requested material mip,
+ * but keep another resident level on screen while the worker catches up. */
+export function cachedTerrainPage<T>(cache: ReadonlyMap<string, T>, p: TerrainPage) {
+  const cell = `${p.x}:${p.y}:`;
+  return cache.get(cell + p.resolution) ?? cache.get(cell + 2) ?? cache.get(cell + 4) ?? cache.get(cell + 1);
+}
+
+export interface TerrainForecast {
+  moving: boolean;
+  ahead: TerrainPage[];
+  focusX: number;
+  focusY: number;
+}
+
+/** Visible gaps, visible upgrades, then a constrained look-ahead. During a
+ * fast traverse defer the expensive upgrades until the camera settles. */
+export function terrainPageQueue(
+  pages: TerrainPage[],
+  cache: ReadonlyMap<string, unknown>,
+  bounds: Omit<TerrainPage, 'resolution'>,
+  cx: number,
+  cy: number,
+  forecast?: TerrainForecast,
+) {
+  const size = TERRAIN_TILE_SIZE;
+  const first = pages[0], last = pages.at(-1);
+  const byDistance = (x: number, y: number) => {
+    const distance = (p: TerrainPage) =>
+      (p.x + p.width / 2 - x) ** 2 + (p.y + p.height / 2 - y) ** 2;
+    return (a: TerrainPage, b: TerrainPage) => distance(a) - distance(b);
+  };
+  const nearest = byDistance(cx, cy);
+  const missing: TerrainPage[] = [], refine: TerrainPage[] = [];
+  for (const page of pages) {
+    if (cache.has(terrainPageKey(page))) continue;
+    const resident = cachedTerrainPage(cache, page);
+    if (page.resolution === 4) {
+      // A low-resolution substitute still needs a 2x pass during motion.
+      if (!cache.has(terrainPageKey({ ...page, resolution: 2 }))) {
+        (resident ? refine : missing).push({ ...page, resolution: 2 });
+      }
+      if (!forecast?.moving) refine.push(page);
+    } else if (resident) {
+      if (!forecast?.moving || !cache.has(terrainPageKey({ ...page, resolution: 4 })))
+        refine.push(page);
+    } else missing.push(page);
+  }
+  const queue = [...missing.sort(nearest), ...refine.sort((a,b) => a.resolution - b.resolution || nearest(a,b))];
+  const visible = new Set(pages.map(p => p.x + ':' + p.y));
+  const spare = TERRAIN_CACHE_BYTES - (first ? pages.length * terrainPageBytes(first.resolution) : 0);
+  const resolution = Math.min(2, first?.resolution ?? 2);
+  let budget = spare;
+  const warm = (p: TerrainPage) => {
+    const bytes = terrainPageBytes(p.resolution);
+    const cell = p.x + ':' + p.y;
+    if (budget < bytes || visible.has(cell) || cachedTerrainPage(cache, p)) return;
+    visible.add(cell);
+    budget -= bytes;
+    queue.push(p);
+  };
+  if (forecast) {
+    for (const p of forecast.ahead.slice().sort(byDistance(forecast.focusX, forecast.focusY)))
+      warm({ ...p, resolution: Math.min(2, p.resolution) });
+  }
+  if (!first || !last) return queue;
+  const nearby: TerrainPage[] = [];
+  const add = (x: number, y: number) => {
+    if (x < bounds.x || y < bounds.y || x >= bounds.x + bounds.width || y >= bounds.y + bounds.height) return;
+    nearby.push({
+      x, y, resolution,
+      width: Math.min(size, bounds.x + bounds.width - x),
+      height: Math.min(size, bounds.y + bounds.height - y),
+    });
+  };
+  for (let x = first.x; x <= last.x; x += size) {
+    add(x, first.y - size);
+    add(x, last.y + size);
+  }
+  for (let y = first.y; y <= last.y; y += size) {
+    add(first.x - size, y);
+    add(last.x + size, y);
+  }
+  for (const page of nearby.sort(nearest)) warm(page);
+  return queue;
+}

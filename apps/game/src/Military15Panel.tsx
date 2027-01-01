@@ -19,6 +19,7 @@ import {
   monsterDefinition15,
   monsterProvider15,
   strategicStacks,
+  observedForces15,
   strategicArmy,
   stackSize,
   stackCharacters,
@@ -72,7 +73,8 @@ export function Military15Panel(
   const { state: s, scenario: sc, overlays: b } = props,
     realm = props.actingRealm ?? playerCommandRealm15(s, sc),
     a = playerAuthorization15(s, sc);
-  const stacks = strategicStacks(s);
+  const display = props.settings?.showAllUnits ? s : observedForces15(s, realm);
+  const stacks = strategicStacks(display);
   const [armyId, setArmy] = useState(
     props.initialArmy ??
       stacks.find((a) => a.realmId === realm && a.provinceId === props.selected)?.id ??
@@ -115,7 +117,7 @@ export function Military15Panel(
   const [characterInspection, setCharacterInspection] = useState<string | null>(null);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const status = characterInspection
-    ? characterStatusModel(sc, s, realm, { deploymentId: characterInspection }, b)
+    ? characterStatusModel(sc, display, realm, { deploymentId: characterInspection }, b)
     : null;
   const inventory =
     characterInspection && inventoryOpen
@@ -125,7 +127,7 @@ export function Military15Panel(
     props.onUnitInspectionChange?.(!!inspect || !!status);
     return () => props.onUnitInspectionChange?.(false);
   }, [!!inspect, !!status, props.onUnitInspectionChange]);
-  const army = strategicArmy(s, armyId),
+  const army = strategicArmy(display, armyId),
     cp = s.courtActions15!.state;
   const source = sc.provinces.find(p => p.id === army?.provinceId);
   const neighbors = source ? militaryDestinations15(sc,source) : [];
@@ -230,7 +232,7 @@ export function Military15Panel(
     ? 0n
     : (army?.units.reduce((n, u) => n + militaryDue15(s, sc, army.realmId, u.id), 0n) ?? 0n);
   const order = (request: Parameters<typeof props.issue>[0]) => void props.issue(request);
-  const receipts = cp.military?.reports ?? [];
+  const receipts = cp.military?.reports.filter(r => r.realmId === realm) ?? [];
   const pendingBattles = props.musterOnly ? [] : pendingBattleNotices15(s);
   const recentBattles = !props.musterOnly && armyPage === 'Reports'
     ? playerBattleReports15(s, sc).slice(-8).reverse() : [];
@@ -918,9 +920,9 @@ export function Military15Panel(
           completion
           realmIndex={cardRealmIndex(
             sc,
-            s.armies.find((a) => a.units.some((u) => u.id === inspect.unitId))?.realmId ?? realm,
+            display.armies.find((a) => a.units.some((u) => u.id === inspect.unitId))?.realmId ?? realm,
           )}
-          unit={s.armies.flatMap((a) => a.units).find((u) => u.id === inspect.unitId)}
+          unit={display.armies.flatMap((a) => a.units).find((u) => u.id === inspect.unitId)}
           onClose={() => setInspect(null)}
         />
       )}

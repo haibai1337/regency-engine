@@ -13,6 +13,8 @@ import { characterEdit } from './character-editor-state';
 import { recruitCandidateProblem15 } from './lieutenants15';
 import { provinceController } from './domains';
 import { relationsFor } from './selectors';
+import { npcOperatingForecast15 } from './economy15';
+import { spotMission15, spotted15 } from './spotting15';
 
 function projection(s: State): Intelligence15 {
   return (s.courtActions15!.state.intelligence ??= { version: 1, missions: [], deaths: [] });
@@ -69,6 +71,7 @@ export function recordIntelligence15(
   kind: 'spy' | 'scry',
   provinceId: string,
   success = true,
+  overlays?: CharacterOverlays35,
 ) {
   const p = projection(s);
   if (p.missions.some((m) => m.id === id)) throw Error('Intelligence mission already resolved');
@@ -78,6 +81,12 @@ export function recordIntelligence15(
   );
   const origin = sc.provinces.find((p) => p.id === provinceId)!;
   const units: Intelligence15['missions'][number]['units'] = [];
+  const officers: NonNullable<Intelligence15['missions'][number]['officers']> = [];
+  const scryFinds = (id: string) => {
+    const target = sc.provinces.find(p => p.id === id)!;
+    const distance = Math.floor(Math.hypot(target.center[0] - origin.center[0], target.center[1] - origin.center[1]));
+    return randomInt(s, 0, 599) > distance;
+  };
   const candidates = s.armies
     .filter(
       (army) =>
@@ -95,15 +104,30 @@ export function recordIntelligence15(
         if (army.provinceId !== provinceId) continue;
       } else {
         if (known.has(unit.id)) continue;
-        const target = sc.provinces.find((p) => p.id === army.provinceId)!;
-        const distance = Math.floor(
-          Math.hypot(target.center[0] - origin.center[0], target.center[1] - origin.center[1]),
-        );
         // ACTNMENU::PaintRealmSpell: random(600) > floor(native map distance).
-        if (randomInt(s, 0, 599) <= distance) continue;
+        if (!scryFinds(army.provinceId)) continue;
       }
       units.push(intelligenceUnit15(s, unit.id)!);
     }
+  if (success) {
+    for (const c of s.characters ?? []) {
+      if (!c.regentId || c.realmId === a.realmId || !s.realms.some(r => r.id === c.realmId && !r.eliminated)) continue;
+      if (kind === 'spy' ? c.provinceId !== provinceId : spotted15(s, a.realmId, c.id) || !scryFinds(c.provinceId)) continue;
+      officers.push({ deploymentId: c.id, characterId: c.regentId, realmId: c.realmId, provinceId: c.provinceId });
+    }
+    spotMission15(s, a.realmId, new Set([...units.map(u => u.unitId), ...officers.map(c => c.deploymentId)]));
+  }
+  // The target sovereign's balances are sampled once, after the RP response.
+  // Never derive a historical report from the present-day treasury.
+  let finances: Intelligence15['missions'][number]['finances'];
+  if (success && kind === 'spy') {
+    const owner = s.provinces.find(p => p.id === provinceId)!.owner;
+    const target = s.realms.find(r => r.id === owner)!;
+    if (!overlays) throw Error('A spy report requires the campaign economic inputs');
+    const forecast = npcOperatingForecast15(s, sc, overlays, owner);
+    finances = { realmId: owner, treasury: target.treasury, regency: target.regency,
+      netIncome: forecast.result?.netOperating ?? null };
+  }
   p.missions.push({
     id,
     realmId: a.realmId,
@@ -114,6 +138,8 @@ export function recordIntelligence15(
     round: s.domainTurn!.round,
     success,
     units,
+    ...(finances && { finances }),
+    ...(officers.length && { officers }),
   });
   return units.map((u) => u.unitId);
 }
